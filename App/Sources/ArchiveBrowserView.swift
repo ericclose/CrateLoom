@@ -353,10 +353,6 @@ struct ArchiveBrowserView: View {
                 Task {
                     await viewModel.openArchive(at: url)
                 }
-            case .compress(let request):
-                compressionSheetViewModel = CompressionSheetViewModel(request: request)
-            case .quickCompress(let request):
-                viewModel.runQuickCompression(request)
             case .openOrCompress(let urls):
                 routeIncomingURLs(urls)
             case .extractHere(let archiveURLs):

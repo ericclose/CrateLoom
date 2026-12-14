@@ -297,32 +297,6 @@ final class ArchiveBrowserViewModel {
         }
     }
 
-    // MARK: - Quick Compression
-
-    func runQuickCompression(_ request: CompressionRequest) {
-        guard !isBusy else {
-            errorMessage = "Another operation is currently in progress. Please wait for it to finish."
-            return
-        }
-        let displayName = "\(request.archiveName).\(request.format.fileExtension)"
-        runBusyOperation(label: "Compressing \(displayName)…") { [weak self] in
-            guard let self else { return }
-            do {
-                let engine = try self.engineProvider()
-                let createdURL = try await engine.compress(request) { update in
-                    Task { @MainActor [weak self] in
-                        self?.operationProgress = update
-                    }
-                }
-                NSWorkspace.shared.activateFileViewerSelecting([createdURL])
-            } catch is CancellationError {
-                // Cleanly cancelled
-            } catch {
-                self.errorMessage = error.localizedDescription
-            }
-        }
-    }
-
     // MARK: - Extraction
 
     func extractArchivesFromFinder(

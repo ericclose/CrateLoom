@@ -122,7 +122,7 @@ struct ChecksumResultsSheet: View {
 }
 
 @MainActor
-final class ChecksumWindowController {
+final class ChecksumWindowController: NSObject, NSWindowDelegate {
     static let shared = ChecksumWindowController()
 
     private(set) var window: NSWindow?
@@ -157,6 +157,7 @@ final class ChecksumWindowController {
             newWindow.title = "Checksums"
             newWindow.styleMask = [.titled, .closable, .miniaturizable]
             newWindow.isReleasedWhenClosed = false
+            newWindow.delegate = self
             newWindow.center()
             window = newWindow
             targetWindow = newWindow
@@ -171,6 +172,12 @@ final class ChecksumWindowController {
 
     func close() {
         window?.close()
+    }
+
+    nonisolated func windowWillClose(_ notification: Notification) {
+        Task { @MainActor in
+            self.window?.contentViewController = nil
+        }
     }
 }
 

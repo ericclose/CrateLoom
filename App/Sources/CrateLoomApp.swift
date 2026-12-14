@@ -5,12 +5,16 @@ import SwiftUI
 enum IncomingIntent: Equatable {
     case openOrCompress([URL])
     case openArchive(URL)
-    case compress(CompressionRequest)
-    case quickCompress(CompressionRequest)
     case extractHere([URL])
     case extractToFolder([URL])
     case extractTo([URL])
     case testArchives([URL])
+}
+
+private enum StandaloneWindowAction {
+    case checksum([URL], ChecksumAlgorithm)
+    case compressOptions(CompressionRequest)
+    case quickCompress(CompressionRequest)
 }
 
 struct IncomingPayload: Equatable {
@@ -53,9 +57,16 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
         NSUpdateDynamicServices()
     }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        Task { @MainActor in
+            IncomingFileDelivery.shared.suppressNextEmptyMainWindow = false
+        }
+        return true
+    }
+
     func application(_ application: NSApplication, open urls: [URL]) {
         var handoffIntent: IncomingIntent?
-        var checksumRequest: ([URL], ChecksumAlgorithm)?
+        var standaloneAction: StandaloneWindowAction?
         var directURLs: [URL] = []
 
         for url in urls {
@@ -66,14 +77,14 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
                         handoffIntent = .openArchive(archiveURL)
                     }
                 case .compress(let sources):
-                    if handoffIntent == nil, let request = try? CompressionRequest.makeDefault(for: sources) {
-                        handoffIntent = .compress(request)
+                    if standaloneAction == nil, let request = try? CompressionRequest.makeDefault(for: sources) {
+                        standaloneAction = .compressOptions(request)
                     }
                 case .quickCompress:
-                    if handoffIntent == nil,
+                    if standaloneAction == nil,
                        let request = try? FinderHandoff.makeQuickCompressionRequest(from: url)
                     {
-                        handoffIntent = .quickCompress(request)
+                        standaloneAction = .quickCompress(request)
                     }
                 case .extractHere(let archives):
                     if handoffIntent == nil {
@@ -92,8 +103,8 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
                         handoffIntent = .testArchives(archives)
                     }
                 case .checksum(let targetURLs, let algorithm):
-                    if checksumRequest == nil {
-                        checksumRequest = (targetURLs, algorithm)
+                    if standaloneAction == nil {
+                        standaloneAction = .checksum(targetURLs, algorithm)
                     }
                 }
             } else {
@@ -102,11 +113,18 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let resolvedIntent = handoffIntent
-        let resolvedChecksum = checksumRequest
+        let resolvedStandalone = standaloneAction
         Task { @MainActor in
-            if let (targetURLs, algorithm) = resolvedChecksum {
-                IncomingFileDelivery.shared.suppressNextEmptyMainWindow = true
-                ChecksumWindowController.shared.present(urls: targetURLs, algorithm: algorithm)
+            if let resolvedStandalone {
+                Self.suppressEmptyMainWindowForStandaloneAction()
+                switch resolvedStandalone {
+                case .checksum(let targetURLs, let algorithm):
+                    ChecksumWindowController.shared.present(urls: targetURLs, algorithm: algorithm)
+                case .compressOptions(let request):
+                    CompressionWindowController.shared.presentOptions(request: request)
+                case .quickCompress(let request):
+                    CompressionWindowController.shared.presentQuickCompression(request: request)
+                }
                 Self.hideEmptyMainWindowsIfNeeded()
             } else if let resolvedIntent {
                 IncomingFileDelivery.shared.suppressNextEmptyMainWindow = false
@@ -119,9 +137,23 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @MainActor
-    private static func hideEmptyMainWindowsIfNeeded() {
-        let checksumWindow = ChecksumWindowController.shared.window
-        for window in NSApplication.shared.windows where window !== checksumWindow && window.isVisible {
+    static func suppressEmptyMainWindowForStandaloneAction() {
+        IncomingFileDelivery.shared.suppressNextEmptyMainWindow = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            IncomingFileDelivery.shared.suppressNextEmptyMainWindow = false
+        }
+    }
+
+    @MainActor
+    static func hideEmptyMainWindowsIfNeeded() {
+        let standaloneWindows: [NSWindow?] = [
+            ChecksumWindowController.shared.window,
+            CompressionWindowController.shared.window
+        ]
+        for window in NSApplication.shared.windows where window.isVisible {
+            if standaloneWindows.contains(where: { $0 === window }) {
+                continue
+            }
             if window.title == "CrateLoom" {
                 window.close()
             }
@@ -144,7 +176,9 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
         }
 
         Task { @MainActor in
-            IncomingFileDelivery.shared.deliver(.compress(request))
+            Self.suppressEmptyMainWindowForStandaloneAction()
+            CompressionWindowController.shared.presentOptions(request: request)
+            Self.hideEmptyMainWindowsIfNeeded()
         }
     }
 }
@@ -179,12 +213,7 @@ private struct ArchiveBrowserWindow: View {
                incomingDelivery.pendingPayload == nil {
                 incomingDelivery.suppressNextEmptyMainWindow = false
                 DispatchQueue.main.async {
-                    let checksumWindow = ChecksumWindowController.shared.window
-                    for window in NSApplication.shared.windows where window !== checksumWindow && window.isVisible {
-                        if window.title == "CrateLoom" {
-                            window.close()
-                        }
-                    }
+                    CrateLoomAppDelegate.hideEmptyMainWindowsIfNeeded()
                 }
             }
         }

@@ -1,3 +1,4 @@
+import AppKit
 import CrateLoomCore
 import SwiftUI
 
@@ -153,5 +154,208 @@ struct CompressionRequestSheet: View {
         .padding(20)
         .frame(width: 480)
         .interactiveDismissDisabled(viewModel.isCompressing)
+    }
+}
+
+/// Presents Finder-triggered compression (Quick Compression progress or Compress with Options)
+/// in a standalone compact window without opening the empty main Archive browser window.
+@MainActor
+final class CompressionWindowController: NSObject, NSWindowDelegate {
+    static let shared = CompressionWindowController()
+
+    private(set) var window: NSWindow?
+    private var runID = UUID()
+    private var activeCancelHandler: (() -> Void)?
+
+    func presentOptions(request: CompressionRequest) {
+        activeCancelHandler?()
+        activeCancelHandler = nil
+
+        let sheetViewModel = CompressionSheetViewModel(request: request)
+        activeCancelHandler = { [weak sheetViewModel] in
+            sheetViewModel?.cancelCompression()
+        }
+
+        let rootView = CompressionRequestSheet(
+            viewModel: sheetViewModel,
+            onDismiss: { [weak self] in
+                self?.close()
+            },
+            onCreated: { [weak self] createdURL in
+                self?.activeCancelHandler = nil
+                self?.close()
+                NSWorkspace.shared.activateFileViewerSelecting([createdURL])
+            }
+        )
+        .id(nextRunID())
+
+        present(rootView: AnyView(rootView), title: "Create Archive")
+    }
+
+    func presentQuickCompression(request: CompressionRequest) {
+        activeCancelHandler?()
+        activeCancelHandler = nil
+
+        let archiveFilename = "\(request.archiveName).\(request.format.fileExtension)"
+        let rootView = StandaloneQuickCompressionView(
+            request: request,
+            onClose: { [weak self] in
+                self?.close()
+            },
+            onComplete: { [weak self] createdURL in
+                self?.close()
+                NSWorkspace.shared.activateFileViewerSelecting([createdURL])
+            }
+        )
+        .id(nextRunID())
+
+        present(rootView: AnyView(rootView), title: "Compressing \(archiveFilename)")
+    }
+
+    func close() {
+        activeCancelHandler?()
+        activeCancelHandler = nil
+        window?.close()
+    }
+
+    nonisolated func windowWillClose(_ notification: Notification) {
+        Task { @MainActor in
+            self.activeCancelHandler?()
+            self.activeCancelHandler = nil
+            self.window?.contentViewController = nil
+        }
+    }
+
+    private func nextRunID() -> UUID {
+        let id = UUID()
+        runID = id
+        return id
+    }
+
+    private func present(rootView: AnyView, title: String) {
+        let hostingController = NSHostingController(rootView: rootView)
+        hostingController.sizingOptions = .preferredContentSize
+
+        let targetWindow: NSWindow
+        if let existing = window {
+            existing.contentViewController = hostingController
+            targetWindow = existing
+        } else {
+            let newWindow = NSWindow(contentViewController: hostingController)
+            newWindow.styleMask = [.titled, .closable, .miniaturizable]
+            newWindow.isReleasedWhenClosed = false
+            newWindow.delegate = self
+            window = newWindow
+            targetWindow = newWindow
+        }
+
+        targetWindow.title = title
+        targetWindow.setContentSize(hostingController.view.fittingSize)
+        targetWindow.center()
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        targetWindow.makeKeyAndOrderFront(nil)
+    }
+}
+
+private struct StandaloneQuickCompressionView: View {
+    let request: CompressionRequest
+    let onClose: () -> Void
+    let onComplete: (URL) -> Void
+
+    @State private var progress = CompressionProgress(percentage: 0)
+    @State private var startDate = Date()
+    @State private var errorMessage: String?
+
+    private var archiveFilename: String {
+        "\(request.archiveName).\(request.format.fileExtension)"
+    }
+
+    private var sourceSummary: String {
+        if request.sources.count == 1, let first = request.sources.first {
+            return first.lastPathComponent
+        }
+        return "\(request.sources.count) items"
+    }
+
+    var body: some View {
+        Group {
+            if let errorMessage {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.title2)
+                            .foregroundStyle(.red)
+                        Text("Compression Failed")
+                            .font(.headline)
+                    }
+                    Text(errorMessage)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    HStack {
+                        Spacer()
+                        Button("Close", action: onClose)
+                            .buttonStyle(.borderedProminent)
+                            .keyboardShortcut(.defaultAction)
+                    }
+                }
+                .padding(20)
+                .frame(width: 420)
+            } else {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "archivebox.fill")
+                            .font(.title2)
+                            .foregroundStyle(.tint)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Compressing \(archiveFilename)…")
+                                .font(.headline)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Text(progress.currentEntry ?? sourceSummary)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        Spacer()
+                    }
+
+                    ProgressView(value: Double(progress.percentage), total: 100)
+
+                    HStack {
+                        TimelineView(.periodic(from: startDate, by: 1)) { context in
+                            Text(ElapsedTimeFormatter.format(from: startDate, to: context.date))
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text("\(progress.percentage)%")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        Button("Cancel", role: .cancel, action: onClose)
+                            .controlSize(.small)
+                    }
+                }
+                .padding(20)
+                .frame(width: 440)
+            }
+        }
+        .task {
+            startDate = Date()
+            do {
+                let sevenZipURL = try ArchiveEngine.resolveSevenZipURL()
+                let engine = ArchiveEngine(sevenZipURL: sevenZipURL)
+                let createdURL = try await engine.compress(request) { update in
+                    Task { @MainActor in
+                        progress = update
+                    }
+                }
+                onComplete(createdURL)
+            } catch is CancellationError {
+                // Closed by user
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
     }
 }
