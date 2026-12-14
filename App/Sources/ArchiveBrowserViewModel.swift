@@ -268,111 +268,89 @@ final class ArchiveBrowserViewModel {
     }
 
     func addSources(_ sources: [URL], into targetDirectory: String) {
-        guard !isBusy, contents?.isEditable == true, !sources.isEmpty, let activeSession = session else { return }
+        guard !sources.isEmpty else { return }
         let encoding = selectedEncoding
-        runBusyOperation(label: "Adding to Archive…") { [weak self] in
-            guard let self else { return }
-            do {
-                let updated = try await activeSession.addSources(
-                    sources,
-                    into: targetDirectory,
-                    filenameEncoding: encoding,
-                    onProgress: { update in
-                        Task { @MainActor [weak self] in
-                            self?.operationProgress = update
-                        }
-                    },
-                    onConflict: { conflict in
-                        await self.promptForConflict(conflict)
+        runEditableOperation(
+            label: "Adding to Archive…",
+            unlockMode: .unlockAndAddSources(sources: sources, targetDirectory: targetDirectory)
+        ) { activeSession in
+            try await activeSession.addSources(
+                sources,
+                into: targetDirectory,
+                filenameEncoding: encoding,
+                onProgress: { update in
+                    Task { @MainActor [weak self] in
+                        self?.operationProgress = update
                     }
-                )
-                self.contents = updated
-            } catch ArchiveEngineError.passwordRequired(let lockedURL) {
-                self.passwordPrompt = PasswordPromptState(
-                    archiveURL: lockedURL,
-                    mode: .unlockAndAddSources(sources: sources, targetDirectory: targetDirectory),
-                    errorMessage: nil
-                )
-            } catch is CancellationError {
-                // Cleanly cancelled
-            } catch {
-                self.errorMessage = error.localizedDescription
-            }
+                },
+                onConflict: { conflict in
+                    await self.promptForConflict(conflict)
+                }
+            )
         }
     }
 
     func deleteEntries(_ entryPaths: [String]) {
-        guard !isBusy, contents?.isEditable == true, !entryPaths.isEmpty, let activeSession = session else { return }
+        guard !entryPaths.isEmpty else { return }
         let encoding = selectedEncoding
-        runBusyOperation(label: "Deleting Entries…") { [weak self] in
-            guard let self else { return }
-            do {
-                let updated = try await activeSession.deleteEntries(
-                    entryPaths,
-                    filenameEncoding: encoding,
-                    onProgress: { update in
-                        Task { @MainActor [weak self] in
-                            self?.operationProgress = update
-                        }
+        runEditableOperation(
+            label: "Deleting Entries…",
+            unlockMode: .unlockAndDeleteEntries(paths: entryPaths)
+        ) { activeSession in
+            try await activeSession.deleteEntries(
+                entryPaths,
+                filenameEncoding: encoding,
+                onProgress: { update in
+                    Task { @MainActor [weak self] in
+                        self?.operationProgress = update
                     }
-                )
-                self.contents = updated
-            } catch ArchiveEngineError.passwordRequired(let lockedURL) {
-                self.passwordPrompt = PasswordPromptState(
-                    archiveURL: lockedURL,
-                    mode: .unlockAndDeleteEntries(paths: entryPaths),
-                    errorMessage: nil
-                )
-            } catch is CancellationError {
-                // Cleanly cancelled
-            } catch {
-                self.errorMessage = error.localizedDescription
-            }
+                }
+            )
         }
     }
 
     func renameEntry(at oldPath: String, to newName: String) {
-        guard !isBusy, contents?.isEditable == true, let activeSession = session else { return }
         let encoding = selectedEncoding
-        runBusyOperation(label: "Renaming Entry…") { [weak self] in
-            guard let self else { return }
-            do {
-                let updated = try await activeSession.renameEntry(
-                    at: oldPath,
-                    to: newName,
-                    filenameEncoding: encoding
-                )
-                self.contents = updated
-            } catch ArchiveEngineError.passwordRequired(let lockedURL) {
-                self.passwordPrompt = PasswordPromptState(
-                    archiveURL: lockedURL,
-                    mode: .unlockAndRenameEntry(oldPath: oldPath, newName: newName),
-                    errorMessage: nil
-                )
-            } catch is CancellationError {
-                // Cleanly cancelled
-            } catch {
-                self.errorMessage = error.localizedDescription
-            }
+        runEditableOperation(
+            label: "Renaming Entry…",
+            unlockMode: .unlockAndRenameEntry(oldPath: oldPath, newName: newName)
+        ) { activeSession in
+            try await activeSession.renameEntry(
+                at: oldPath,
+                to: newName,
+                filenameEncoding: encoding
+            )
         }
     }
 
     func createFolder(named name: String, in targetDirectory: String) {
-        guard !isBusy, contents?.isEditable == true, let activeSession = session else { return }
         let encoding = selectedEncoding
-        runBusyOperation(label: "Creating Folder…") { [weak self] in
+        runEditableOperation(
+            label: "Creating Folder…",
+            unlockMode: .unlockAndCreateFolder(name: name, targetDirectory: targetDirectory)
+        ) { activeSession in
+            try await activeSession.createFolder(
+                named: name,
+                in: targetDirectory,
+                filenameEncoding: encoding
+            )
+        }
+    }
+
+    private func runEditableOperation(
+        label: String,
+        unlockMode: PasswordPromptMode,
+        operation: @escaping @MainActor (ArchiveSession) async throws -> ArchiveContents
+    ) {
+        guard !isBusy, contents?.isEditable == true, let activeSession = session else { return }
+        runBusyOperation(label: label) { [weak self] in
             guard let self else { return }
             do {
-                let updated = try await activeSession.createFolder(
-                    named: name,
-                    in: targetDirectory,
-                    filenameEncoding: encoding
-                )
-                self.contents = updated
+                self.contents = try await operation(activeSession)
             } catch ArchiveEngineError.passwordRequired(let lockedURL) {
                 self.passwordPrompt = PasswordPromptState(
                     archiveURL: lockedURL,
-                    mode: .unlockAndCreateFolder(name: name, targetDirectory: targetDirectory),
+                    mode: unlockMode,
                     errorMessage: nil
                 )
             } catch is CancellationError {

@@ -16,7 +16,7 @@ extension ArchiveEngine {
 
         try await performAtomicEdit(on: archiveURL) { tempArchiveURL in
             let currentContents = try await openArchive(at: tempArchiveURL, password: password)
-            let existingPaths = Self.collectAllPaths(in: currentContents.rootEntries)
+            var existingPaths = Self.collectAllPaths(in: currentContents.rootEntries)
             let normalizedTarget = SevenZipListingParser.normalizePath(targetDirectoryPath)
 
             let fm = FileManager.default
@@ -51,7 +51,9 @@ extension ArchiveEngine {
                     switch await resolver.resolve(conflict) {
                     case .replace:
                         finalName = baseName
-                        pathsToDeleteBeforeAdd.append(candidateArchivePath)
+                        if !pathsToDeleteBeforeAdd.contains(candidateArchivePath) {
+                            pathsToDeleteBeforeAdd.append(candidateArchivePath)
+                        }
                     case .keepBoth:
                         finalName = Self.uniqueEntryName(
                             baseName: baseName,
@@ -67,9 +69,15 @@ extension ArchiveEngine {
                 }
 
                 let stagedItemURL = destFolderInStage.appendingPathComponent(finalName)
+                if fm.fileExists(atPath: stagedItemURL.path) {
+                    try fm.removeItem(at: stagedItemURL)
+                }
                 try fm.copyItem(at: source, to: stagedItemURL)
                 let relPath = normalizedTarget.isEmpty ? finalName : "\(normalizedTarget)/\(finalName)"
-                stagedRelativePaths.append(relPath)
+                existingPaths.insert(relPath)
+                if !stagedRelativePaths.contains(relPath) {
+                    stagedRelativePaths.append(relPath)
+                }
             }
 
             guard !stagedRelativePaths.isEmpty else { return }
@@ -92,28 +100,11 @@ extension ArchiveEngine {
             }
 
             var addArgs = ["a", "-t\(format.rawValue)", "-bsp1", "-bb1"]
-            if let password, !password.isEmpty {
-                switch format {
-                case .zip:
-                    addArgs.append("-mem=AES256")
-                case .sevenZip:
-                    addArgs.append("-mhe=on")
-                default:
-                    break
-                }
-                addArgs.append("-p\(password)")
-            }
+            addArgs.append(contentsOf: Self.encryptionArguments(for: format, password: password))
             addArgs.append(tempArchiveURL.path)
             addArgs.append(contentsOf: stagedRelativePaths)
 
-            let progressTracker = SevenZipProgressTracker(onProgress: onProgress)
-            let chunkHandler: (@Sendable (String) -> Void)?
-            if onProgress != nil {
-                chunkHandler = { chunk in progressTracker.consume(chunk) }
-            } else {
-                chunkHandler = nil
-            }
-
+            let (tracker, chunkHandler) = Self.makeProgressHandler(onProgress: onProgress)
             let addResult = try await SevenZipRunner.runStreaming(
                 executableURL: sevenZipURL,
                 arguments: addArgs,
@@ -124,7 +115,7 @@ extension ArchiveEngine {
             guard addResult.exitCode == 0 else {
                 throw classifyFailure(result: addResult, archiveURL: archiveURL, passwordProvided: password != nil)
             }
-            progressTracker.finish()
+            tracker.finish()
         }
     }
 
@@ -147,14 +138,7 @@ extension ArchiveEngine {
             args.append(contentsOf: [tempArchiveURL.path, "--"])
             args.append(contentsOf: entryPaths)
 
-            let progressTracker = SevenZipProgressTracker(onProgress: onProgress)
-            let chunkHandler: (@Sendable (String) -> Void)?
-            if onProgress != nil {
-                chunkHandler = { chunk in progressTracker.consume(chunk) }
-            } else {
-                chunkHandler = nil
-            }
-
+            let (tracker, chunkHandler) = Self.makeProgressHandler(onProgress: onProgress)
             let result = try await SevenZipRunner.runStreaming(
                 executableURL: sevenZipURL,
                 arguments: args,
@@ -164,7 +148,7 @@ extension ArchiveEngine {
             guard result.exitCode == 0 else {
                 throw classifyFailure(result: result, archiveURL: archiveURL, passwordProvided: password != nil)
             }
-            progressTracker.finish()
+            tracker.finish()
         }
     }
 
@@ -174,10 +158,7 @@ extension ArchiveEngine {
         in archiveURL: URL,
         password: String? = nil
     ) async throws {
-        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !trimmed.contains("/"), !trimmed.contains("\\"), trimmed != ".", trimmed != ".." else {
-            throw ArchiveEngineError.invalidEntryName(newName)
-        }
+        let trimmed = try Self.validateEntryName(newName)
         _ = try requireEditableFormat(for: archiveURL)
 
         let normalizedOld = SevenZipListingParser.normalizePath(oldPath)
@@ -209,10 +190,7 @@ extension ArchiveEngine {
         of archiveURL: URL,
         password: String? = nil
     ) async throws {
-        let trimmed = folderName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !trimmed.contains("/"), !trimmed.contains("\\"), trimmed != ".", trimmed != ".." else {
-            throw ArchiveEngineError.invalidEntryName(folderName)
-        }
+        let trimmed = try Self.validateEntryName(folderName)
         let format = try requireEditableFormat(for: archiveURL)
         let normalizedTarget = SevenZipListingParser.normalizePath(targetDirectoryPath)
         let relativeFolderPath = normalizedTarget.isEmpty ? trimmed : "\(normalizedTarget)/\(trimmed)"
@@ -226,14 +204,7 @@ extension ArchiveEngine {
             defer { try? fm.removeItem(at: stageDir) }
 
             var args = ["a", "-t\(format.rawValue)"]
-            if let password, !password.isEmpty {
-                if format == .zip {
-                    args.append("-mem=AES256")
-                } else if format == .sevenZip {
-                    args.append("-mhe=on")
-                }
-                args.append("-p\(password)")
-            }
+            args.append(contentsOf: Self.encryptionArguments(for: format, password: password))
             args.append(tempArchiveURL.path)
             args.append(relativeFolderPath)
 
@@ -281,6 +252,39 @@ extension ArchiveEngine {
             try Task.checkCancellation()
             _ = try fm.replaceItemAt(archiveURL, withItemAt: tempCopyURL)
         }
+    }
+
+    private static func validateEntryName(_ raw: String) throws -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains("/"), !trimmed.contains("\\"), trimmed != ".", trimmed != ".." else {
+            throw ArchiveEngineError.invalidEntryName(raw)
+        }
+        return trimmed
+    }
+
+    private static func encryptionArguments(for format: ArchiveFormat, password: String?) -> [String] {
+        guard let password, !password.isEmpty else { return [] }
+        switch format {
+        case .zip:
+            return ["-mem=AES256", "-p\(password)"]
+        case .sevenZip:
+            return ["-mhe=on", "-p\(password)"]
+        default:
+            return []
+        }
+    }
+
+    private static func makeProgressHandler(
+        onProgress: (@Sendable (OperationProgress) -> Void)?
+    ) -> (SevenZipProgressTracker, (@Sendable (String) -> Void)?) {
+        let tracker = SevenZipProgressTracker(onProgress: onProgress)
+        let chunkHandler: (@Sendable (String) -> Void)?
+        if onProgress != nil {
+            chunkHandler = { chunk in tracker.consume(chunk) }
+        } else {
+            chunkHandler = nil
+        }
+        return (tracker, chunkHandler)
     }
 
     private static func collectAllPaths(in entries: [ArchiveEntry]) -> Set<String> {

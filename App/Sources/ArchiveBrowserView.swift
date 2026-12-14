@@ -338,7 +338,10 @@ struct ArchiveBrowserView: View {
         }
     }
 
-    private func handleDroppedProviders(_ providers: [NSItemProvider]) -> Bool {
+    private func handleDroppedProviders(
+        _ providers: [NSItemProvider],
+        targetDirectoryOverride: String? = nil
+    ) -> Bool {
         let fileProviders = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
         guard !fileProviders.isEmpty else { return false }
 
@@ -352,7 +355,7 @@ struct ArchiveBrowserView: View {
             if !urls.isEmpty {
                 await MainActor.run {
                     if viewModel.contents?.isEditable == true {
-                        viewModel.addSources(urls, into: selectedTargetDirectory)
+                        viewModel.addSources(urls, into: targetDirectoryOverride ?? selectedTargetDirectory)
                     } else {
                         routeIncomingURLs(urls)
                     }
@@ -409,6 +412,11 @@ struct ArchiveBrowserView: View {
                             .foregroundStyle(.secondary)
                             .help("Encrypted Entry")
                     }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+                    guard contents.isEditable, entry.isDirectory else { return false }
+                    return handleDroppedProviders(providers, targetDirectoryOverride: entry.path)
                 }
             }
             .width(min: 240, ideal: 340)
