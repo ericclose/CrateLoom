@@ -3,11 +3,11 @@ import SwiftUI
 
 @MainActor
 @Observable
-final class IncomingFileQueue {
-    static let shared = IncomingFileQueue()
+final class IncomingFileDelivery {
+    static let shared = IncomingFileDelivery()
     private(set) var pendingURLs: [URL] = []
 
-    func enqueue(_ urls: [URL]) {
+    func deliver(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
         pendingURLs = urls
     }
@@ -20,7 +20,7 @@ final class IncomingFileQueue {
 final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         Task { @MainActor in
-            IncomingFileQueue.shared.enqueue(urls)
+            IncomingFileDelivery.shared.deliver(urls)
             application.activate(ignoringOtherApps: true)
         }
     }
@@ -39,13 +39,13 @@ private extension FocusedValues {
 
 private struct ArchiveBrowserWindow: View {
     @State private var viewModel = ArchiveBrowserViewModel()
-    @State private var incomingQueue = IncomingFileQueue.shared
+    @State private var incomingDelivery = IncomingFileDelivery.shared
 
     var body: some View {
         ArchiveBrowserView(
             viewModel: viewModel,
-            incomingURLs: incomingQueue.pendingURLs,
-            onConsumeIncomingURLs: { incomingQueue.clear() }
+            incomingURLs: incomingDelivery.pendingURLs,
+            onConsumeIncomingURLs: { incomingDelivery.clear() }
         )
         .focusedSceneValue(\.openArchiveAction) {
             viewModel.presentOpenPanel()

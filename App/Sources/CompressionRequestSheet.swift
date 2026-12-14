@@ -7,10 +7,10 @@ struct CompressionRequestSheet: View {
     let onCreated: (URL) -> Void
 
     private var sourceSummary: String {
-        if viewModel.sources.count == 1, let first = viewModel.sources.first {
+        if viewModel.request.sources.count == 1, let first = viewModel.request.sources.first {
             return first.lastPathComponent
         }
-        return "\(viewModel.sources.count) items selected"
+        return "\(viewModel.request.sources.count) items selected"
     }
 
     var body: some View {
@@ -30,10 +30,16 @@ struct CompressionRequestSheet: View {
             }
 
             Form {
-                TextField("Archive Name", text: $viewModel.archiveName)
-                    .disabled(viewModel.isCompressing)
+                TextField(
+                    "Archive Name",
+                    text: Binding(
+                        get: { viewModel.request.archiveName },
+                        set: { viewModel.updateArchiveName($0) }
+                    )
+                )
+                .disabled(viewModel.isCompressing)
 
-                Picker("Format", selection: $viewModel.format) {
+                Picker("Format", selection: $viewModel.request.format) {
                     ForEach(EditableArchiveFormat.allCases) { format in
                         Text(format.displayName).tag(format)
                     }
@@ -43,7 +49,7 @@ struct CompressionRequestSheet: View {
 
                 LabeledContent("Destination") {
                     HStack(spacing: 8) {
-                        Text(viewModel.destinationDirectory.path)
+                        Text(viewModel.request.destinationDirectory.path)
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .foregroundStyle(.secondary)
@@ -54,7 +60,7 @@ struct CompressionRequestSheet: View {
                     }
                 }
 
-                Toggle("Exclude macOS metadata (.DS_Store, __MACOSX, ._*)", isOn: $viewModel.excludeMacOSMetadata)
+                Toggle("Exclude macOS metadata (.DS_Store, __MACOSX, ._*)", isOn: $viewModel.request.excludeMacOSMetadata)
                     .disabled(viewModel.isCompressing)
             }
             .formStyle(.grouped)
@@ -108,5 +114,6 @@ struct CompressionRequestSheet: View {
         }
         .padding(20)
         .frame(width: 480)
+        .interactiveDismissDisabled(viewModel.isCompressing)
     }
 }

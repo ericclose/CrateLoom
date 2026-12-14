@@ -261,8 +261,11 @@ public struct ArchiveEngine: Sendable {
             format: request.format,
             in: request.destinationDirectory
         )
-        let finalURL = request.destinationDirectory
-            .appendingPathComponent("\(finalName).\(request.format.fileExtension)")
+        let finalURL = CompressionRequest.archiveURL(
+            name: finalName,
+            format: request.format,
+            in: request.destinationDirectory
+        )
         try fm.moveItem(at: tempURL, to: finalURL)
         progressTracker.finish()
         return finalURL
@@ -274,6 +277,7 @@ private final class CompressionProgressTracker: @unchecked Sendable {
     private let onProgress: (@Sendable (CompressionProgress) -> Void)?
     private var lastPercentage = 0
     private var lastEntry: String?
+    private var buffer = ""
 
     init(onProgress: (@Sendable (CompressionProgress) -> Void)?) {
         self.onProgress = onProgress
@@ -281,39 +285,70 @@ private final class CompressionProgressTracker: @unchecked Sendable {
 
     func consume(_ chunk: String) {
         guard let onProgress else { return }
-        // Split on newlines, carriage returns, and backspace runs emitted by 7zz -bsp1
-        let tokens = chunk.components(separatedBy: CharacterSet(charactersIn: "\r\n\u{08}"))
-        for raw in tokens {
-            let trimmed = raw.trimmingCharacters(in: .whitespaces)
-            guard !trimmed.isEmpty else { continue }
+        let separators = CharacterSet(charactersIn: "\r\n\u{08}")
 
-            var updated = false
-            lock.lock()
-            if trimmed.hasPrefix("+ ") {
-                let entryPath = String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespaces)
-                if !entryPath.isEmpty {
-                    lastEntry = entryPath
-                    updated = true
-                }
-            } else if trimmed.hasSuffix("%"), let pct = Int(trimmed.dropLast().trimmingCharacters(in: .whitespaces)) {
-                lastPercentage = max(0, min(100, pct))
-                updated = true
-            }
-            let snapshot = CompressionProgress(percentage: lastPercentage, currentEntry: lastEntry)
-            lock.unlock()
+        lock.lock()
+        buffer.append(chunk)
+        var emitted: [CompressionProgress] = []
 
-            if updated {
-                onProgress(snapshot)
+        // Keep any trailing partial segment in `buffer` until a delimiter arrives
+        while let range = buffer.rangeOfCharacter(from: separators) {
+            let segment = String(buffer[..<range.lowerBound])
+            buffer.removeSubrange(..<range.upperBound)
+            if let snapshot = parseSegmentLocked(segment) {
+                emitted.append(snapshot)
             }
+        }
+        lock.unlock()
+
+        for snapshot in emitted {
+            onProgress(snapshot)
         }
     }
 
     func finish() {
         guard let onProgress else { return }
         lock.lock()
+        if !buffer.isEmpty {
+            _ = parseSegmentLocked(buffer)
+            buffer.removeAll()
+        }
         let entry = lastEntry
         lastPercentage = 100
         lock.unlock()
         onProgress(CompressionProgress(percentage: 100, currentEntry: entry))
+    }
+
+    private func parseSegmentLocked(_ raw: String) -> CompressionProgress? {
+        let trimmed = raw.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return nil }
+
+        var updated = false
+
+        // Handles both standalone "45%" and combined "45% 2 + path/file"
+        if let pctRange = trimmed.range(of: #"(?:^|\s)(\d{1,3})%"#, options: .regularExpression) {
+            let digits = trimmed[pctRange].filter(\.isNumber)
+            if let pct = Int(digits) {
+                lastPercentage = max(0, min(100, pct))
+                updated = true
+            }
+        }
+
+        // Handles both "+ path/file" and "45% 2 + path/file"
+        if trimmed.hasPrefix("+ ") {
+            let entryPath = String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+            if !entryPath.isEmpty {
+                lastEntry = entryPath
+                updated = true
+            }
+        } else if let plusRange = trimmed.range(of: " + ") {
+            let entryPath = String(trimmed[plusRange.upperBound...]).trimmingCharacters(in: .whitespaces)
+            if !entryPath.isEmpty {
+                lastEntry = entryPath
+                updated = true
+            }
+        }
+
+        return updated ? CompressionProgress(percentage: lastPercentage, currentEntry: lastEntry) : nil
     }
 }

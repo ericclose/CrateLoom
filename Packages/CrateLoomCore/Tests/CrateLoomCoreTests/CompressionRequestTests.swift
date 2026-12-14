@@ -76,7 +76,8 @@ struct CompressionRequestTests {
 
         let assetsEntry = try #require(opened.rootEntries.first { $0.name == "assets" })
         #expect(assetsEntry.children?.map(\.name) == ["logo.png"])
-        #expect(!progressRecorder.updates.isEmpty)
+        let reportedEntries = Set(progressRecorder.updates.compactMap(\.currentEntry))
+        #expect(reportedEntries.contains("README.md") || reportedEntries.contains("assets/logo.png"))
         #expect(progressRecorder.updates.last?.percentage == 100)
 
         // When excludeMacOSMetadata is disabled, metadata files are preserved
@@ -130,6 +131,26 @@ struct CompressionRequestTests {
         // Verify neither the final archive nor any .CrateLoom-*.tmp artifact remains
         let remaining = try FileManager.default.contentsOfDirectory(atPath: tempDir.path)
         #expect(remaining == ["random.bin"])
+    }
+
+    @Test("Cross-directory drops default destination to the first source's parent directory")
+    func crossDirectoryDropUsesFirstParent() throws {
+        let tempDir = try TestSupport.makeTempDir(prefix: "CrateLoomCrossDirTests")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let dirA = tempDir.appendingPathComponent("Alpha", isDirectory: true)
+        let dirB = tempDir.appendingPathComponent("Beta", isDirectory: true)
+        try FileManager.default.createDirectory(at: dirA, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dirB, withIntermediateDirectories: true)
+
+        let fileA = dirA.appendingPathComponent("one.txt")
+        let fileB = dirB.appendingPathComponent("two.txt")
+        try Data("1".utf8).write(to: fileA)
+        try Data("2".utf8).write(to: fileB)
+
+        let request = try CompressionRequest.makeDefault(for: [fileA, fileB], format: .zip)
+        #expect(request.destinationDirectory.standardizedFileURL == dirA.standardizedFileURL)
+        #expect(request.archiveName == "Alpha")
     }
 }
 

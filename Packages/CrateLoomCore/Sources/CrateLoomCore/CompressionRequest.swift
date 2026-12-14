@@ -36,7 +36,15 @@ public struct CompressionRequest: Sendable, Equatable {
     public var excludeMacOSMetadata: Bool
 
     public var outputURL: URL {
-        destinationDirectory.appendingPathComponent("\(archiveName).\(format.fileExtension)")
+        Self.archiveURL(name: archiveName, format: format, in: destinationDirectory)
+    }
+
+    public static func archiveURL(
+        name: String,
+        format: EditableArchiveFormat,
+        in directory: URL
+    ) -> URL {
+        directory.appendingPathComponent("\(name).\(format.fileExtension)")
     }
 
     public init(
@@ -84,7 +92,7 @@ public struct CompressionRequest: Sendable, Equatable {
         let sanitized = trimmed.isEmpty ? "Archive" : trimmed
         let fm = FileManager.default
 
-        let initialURL = directory.appendingPathComponent("\(sanitized).\(format.fileExtension)")
+        let initialURL = archiveURL(name: sanitized, format: format, in: directory)
         if !fm.fileExists(atPath: initialURL.path) {
             return sanitized
         }
@@ -92,7 +100,7 @@ public struct CompressionRequest: Sendable, Equatable {
         var counter = 2
         while true {
             let candidate = "\(sanitized) (\(counter))"
-            let candidateURL = directory.appendingPathComponent("\(candidate).\(format.fileExtension)")
+            let candidateURL = archiveURL(name: candidate, format: format, in: directory)
             if !fm.fileExists(atPath: candidateURL.path) {
                 return candidate
             }

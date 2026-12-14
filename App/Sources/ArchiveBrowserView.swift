@@ -99,23 +99,14 @@ struct ArchiveBrowserView: View {
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
             handleDroppedProviders(providers)
         }
-        .onChange(of: incomingURLs) { _, newURLs in
+        .onChange(of: incomingURLs, initial: true) { _, newURLs in
             guard !newURLs.isEmpty else { return }
             routeIncomingURLs(newURLs)
             onConsumeIncomingURLs()
         }
-        .onAppear {
-            if !incomingURLs.isEmpty {
-                routeIncomingURLs(incomingURLs)
-                onConsumeIncomingURLs()
-            }
-        }
-        .sheet(item: Binding(
-            get: { compressionSheetViewModel.map(IdentifiableCompressionSheet.init) },
-            set: { if $0 == nil { compressionSheetViewModel = nil } }
-        )) { wrapper in
+        .sheet(item: $compressionSheetViewModel) { sheetViewModel in
             CompressionRequestSheet(
-                viewModel: wrapper.viewModel,
+                viewModel: sheetViewModel,
                 onDismiss: { compressionSheetViewModel = nil },
                 onCreated: { createdURL in
                     compressionSheetViewModel = nil
@@ -257,9 +248,4 @@ struct ArchiveBrowserView: View {
             }
         }
     }
-}
-
-private struct IdentifiableCompressionSheet: Identifiable {
-    let id = UUID()
-    let viewModel: CompressionSheetViewModel
 }

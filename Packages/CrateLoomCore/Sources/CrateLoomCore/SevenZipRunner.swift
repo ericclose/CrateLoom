@@ -11,45 +11,11 @@ enum SevenZipRunner {
         executableURL: URL,
         arguments: [String]
     ) async throws -> SevenZipProcessResult {
-        guard FileManager.default.isExecutableFile(atPath: executableURL.path) else {
-            throw ArchiveEngineError.sevenZipNotFound(executableURL)
-        }
-
-        return try await withCheckedThrowingContinuation { continuation in
-            let process = Process()
-            process.executableURL = executableURL
-            process.arguments = arguments
-
-            let stdoutPipe = Pipe()
-            let stderrPipe = Pipe()
-            process.standardOutput = stdoutPipe
-            process.standardError = stderrPipe
-
-            let stdoutBuffer = LockedDataBox()
-            let stderrBuffer = LockedDataBox()
-            let readGroup = DispatchGroup()
-
-            drain(pipe: stdoutPipe, into: stdoutBuffer, group: readGroup)
-            drain(pipe: stderrPipe, into: stderrBuffer, group: readGroup)
-
-            process.terminationHandler = { proc in
-                readGroup.notify(queue: .global(qos: .userInitiated)) {
-                    continuation.resume(returning: SevenZipProcessResult(
-                        exitCode: proc.terminationStatus,
-                        stdout: stdoutBuffer.get(),
-                        stderr: stderrBuffer.get()
-                    ))
-                }
-            }
-
-            do {
-                try process.run()
-            } catch {
-                stdoutPipe.fileHandleForReading.closeFile()
-                stderrPipe.fileHandleForReading.closeFile()
-                continuation.resume(throwing: error)
-            }
-        }
+        try await runStreaming(
+            executableURL: executableURL,
+            arguments: arguments,
+            onOutputChunk: nil
+        )
     }
 
     static func runPiped(
@@ -99,7 +65,6 @@ enum SevenZipRunner {
             do {
                 try first.run()
                 try second.run()
-                // Close parent's copies of bridge pipe handles so EOF propagates cleanly
                 try? bridgePipe.fileHandleForWriting.close()
                 try? bridgePipe.fileHandleForReading.close()
             } catch {
@@ -184,19 +149,25 @@ enum SevenZipRunner {
                     }
                 }
 
+                func teardownPipes() {
+                    stdoutPipe.fileHandleForReading.readabilityHandler = nil
+                    try? stdoutPipe.fileHandleForReading.close()
+                    try? stderrPipe.fileHandleForReading.close()
+                }
+
                 do {
                     if processBox.setAndCheckCancelled(process) {
-                        stdoutPipe.fileHandleForReading.readabilityHandler = nil
-                        try? stdoutPipe.fileHandleForReading.close()
-                        try? stderrPipe.fileHandleForReading.close()
+                        teardownPipes()
                         continuation.resume(throwing: CancellationError())
                         return
                     }
                     try process.run()
+                    // Handle cancellation that raced between setAndCheckCancelled and process.run()
+                    if processBox.isCancelled, process.isRunning {
+                        process.terminate()
+                    }
                 } catch {
-                    stdoutPipe.fileHandleForReading.readabilityHandler = nil
-                    try? stdoutPipe.fileHandleForReading.close()
-                    try? stderrPipe.fileHandleForReading.close()
+                    teardownPipes()
                     continuation.resume(throwing: error)
                 }
             }

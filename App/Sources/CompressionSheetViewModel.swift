@@ -4,23 +4,17 @@ import SwiftUI
 
 @MainActor
 @Observable
-final class CompressionSheetViewModel {
-    let sources: [URL]
-    var destinationDirectory: URL
-    var archiveName: String
-    var format: EditableArchiveFormat {
+final class CompressionSheetViewModel: Identifiable {
+    let id = UUID()
+    var request: CompressionRequest {
         didSet {
-            if oldValue != format {
-                archiveName = CompressionRequest.uniqueArchiveName(
-                    base: archiveName,
-                    format: format,
-                    in: destinationDirectory
-                )
+            if oldValue.format != request.format || oldValue.destinationDirectory != request.destinationDirectory {
+                recomputeUniqueNameIfNeeded()
             }
         }
     }
-    var excludeMacOSMetadata: Bool
 
+    private var baseArchiveName: String
     private(set) var isCompressing = false
     private(set) var progress = CompressionProgress(percentage: 0)
     var errorMessage: String?
@@ -35,26 +29,20 @@ final class CompressionSheetViewModel {
             return ArchiveEngine(sevenZipURL: sevenZipURL)
         }
     ) {
-        self.sources = request.sources
-        self.destinationDirectory = request.destinationDirectory
-        self.archiveName = request.archiveName
-        self.format = request.format
-        self.excludeMacOSMetadata = request.excludeMacOSMetadata
+        self.request = request
+        self.baseArchiveName = request.archiveName
         self.engineProvider = engineProvider
     }
 
-    var currentRequest: CompressionRequest {
-        CompressionRequest(
-            sources: sources,
-            destinationDirectory: destinationDirectory,
-            archiveName: archiveName,
-            format: format,
-            excludeMacOSMetadata: excludeMacOSMetadata
-        )
+    var canStart: Bool {
+        !isCompressing
+            && !request.archiveName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !request.sources.isEmpty
     }
 
-    var canStart: Bool {
-        !isCompressing && !archiveName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !sources.isEmpty
+    func updateArchiveName(_ newName: String) {
+        request.archiveName = newName
+        baseArchiveName = newName
     }
 
     func chooseDestinationDirectory() {
@@ -63,16 +51,11 @@ final class CompressionSheetViewModel {
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
-        panel.directoryURL = destinationDirectory
+        panel.directoryURL = request.destinationDirectory
         panel.prompt = "Choose"
 
         if panel.runModal() == .OK, let url = panel.url {
-            destinationDirectory = url
-            archiveName = CompressionRequest.uniqueArchiveName(
-                base: archiveName,
-                format: format,
-                in: destinationDirectory
-            )
+            request.destinationDirectory = url
         }
     }
 
@@ -82,10 +65,10 @@ final class CompressionSheetViewModel {
         errorMessage = nil
         progress = CompressionProgress(percentage: 0)
 
-        let request = currentRequest
+        let snapshot = request
         let task = Task { [engineProvider] () -> URL in
             let engine = try engineProvider()
-            return try await engine.compress(request) { update in
+            return try await engine.compress(snapshot) { update in
                 Task { @MainActor [weak self] in
                     self?.progress = update
                 }
@@ -111,5 +94,16 @@ final class CompressionSheetViewModel {
 
     func cancelCompression() {
         activeTask?.cancel()
+    }
+
+    private func recomputeUniqueNameIfNeeded() {
+        let unique = CompressionRequest.uniqueArchiveName(
+            base: baseArchiveName,
+            format: request.format,
+            in: request.destinationDirectory
+        )
+        if request.archiveName != unique {
+            request.archiveName = unique
+        }
     }
 }
