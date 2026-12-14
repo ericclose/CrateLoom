@@ -120,4 +120,30 @@ struct IdleQuitCoordinatorTests {
         try await Task.sleep(for: .milliseconds(120))
         #expect(state.terminatedCount == 0)
     }
+
+    @Test("Re-validates idle state after grace interval even without an explicit cancel call")
+    func revalidatesAfterGracePeriodWithoutExplicitCancel() async throws {
+        let state = State()
+        let controller = IdleQuitController(
+            graceInterval: .milliseconds(60),
+            isEnabled: { state.enabled },
+            snapshotProvider: {
+                IdleActivitySnapshot(
+                    visibleWindowCount: state.visibleWindows,
+                    activeOperationCount: state.activeOperations
+                )
+            },
+            onTerminate: { state.terminatedCount += 1 }
+        )
+
+        controller.evaluateIdleState()
+        #expect(controller.isGraceTimerActive == true)
+
+        try await Task.sleep(for: .milliseconds(20))
+        state.visibleWindows = 1
+
+        try await Task.sleep(for: .milliseconds(90))
+        #expect(state.terminatedCount == 0)
+        #expect(controller.isGraceTimerActive == false)
+    }
 }

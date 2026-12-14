@@ -12,17 +12,9 @@ final class AppIdleQuitCoordinator {
         isEnabled: {
             UserDefaults.standard.object(forKey: AppPreferences.quitWhenIdleEnabled) as? Bool ?? true
         },
-        snapshotProvider: {
-            let visibleAppWindows = NSApplication.shared.windows.filter { window in
-                window.isVisible
-                    && window.styleMask.contains(.titled)
-                    && (window.level == .normal || window is NSPanel)
-            }.count
-            let activeBrowserOps = BrowserWindowController.shared.activeOperationCount
-            return IdleActivitySnapshot(
-                visibleWindowCount: visibleAppWindows,
-                activeOperationCount: activeBrowserOps
-            )
+        snapshotProvider: { [weak self] in
+            self?.currentActivitySnapshot(excluding: nil)
+                ?? IdleActivitySnapshot(visibleWindowCount: 0, activeOperationCount: 0)
         },
         onTerminate: {
             NSApplication.shared.terminate(nil)
@@ -30,6 +22,8 @@ final class AppIdleQuitCoordinator {
     )
 
     private var observers: [NSObjectProtocol] = []
+    private var activeUtilityOperations = 0
+    private var pendingCloseEvaluationTask: Task<Void, Never>?
 
     private init() {}
 
@@ -40,11 +34,10 @@ final class AppIdleQuitCoordinator {
             forName: NSWindow.willCloseNotification,
             object: nil,
             queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in
-                // Yield one tick so AppKit finishes ordering out the closing window.
-                try? await Task.sleep(for: .milliseconds(50))
-                self?.evaluate()
+        ) { [weak self] notification in
+            let closingWindow = notification.object as? NSWindow
+            MainActor.assumeIsolated {
+                self?.scheduleEvaluationAfterClose(of: closingWindow)
             }
         }
 
@@ -53,7 +46,7 @@ final class AppIdleQuitCoordinator {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in
+            MainActor.assumeIsolated {
                 self?.cancelPendingTermination()
             }
         }
@@ -61,12 +54,89 @@ final class AppIdleQuitCoordinator {
         observers = [closeObserver, focusObserver]
     }
 
+    func beginBackgroundActivity() {
+        activeUtilityOperations += 1
+        cancelPendingTermination()
+    }
+
+    func endBackgroundActivity() {
+        activeUtilityOperations = max(0, activeUtilityOperations - 1)
+        evaluate()
+    }
+
     func cancelPendingTermination() {
+        pendingCloseEvaluationTask?.cancel()
+        pendingCloseEvaluationTask = nil
         controller.cancelPendingTermination()
     }
 
     func evaluate() {
+        pendingCloseEvaluationTask?.cancel()
+        pendingCloseEvaluationTask = nil
         controller.evaluateIdleState()
+    }
+
+    private func scheduleEvaluationAfterClose(of closingWindow: NSWindow?) {
+        let snapshot = currentActivitySnapshot(excluding: closingWindow)
+        guard snapshot.isIdle else {
+            cancelPendingTermination()
+            return
+        }
+        pendingCloseEvaluationTask?.cancel()
+        pendingCloseEvaluationTask = Task { @MainActor [weak self] in
+            await Task.yield()
+            guard let self, !Task.isCancelled else { return }
+            self.pendingCloseEvaluationTask = nil
+            self.controller.evaluateIdleState()
+        }
+    }
+
+    private func currentActivitySnapshot(excluding closingWindow: NSWindow?) -> IdleActivitySnapshot {
+        let openWindows = countOpenAppWindows(excluding: closingWindow)
+        let activeOps = BrowserWindowController.shared.activeOperationCount + activeUtilityOperations
+        return IdleActivitySnapshot(
+            visibleWindowCount: openWindows,
+            activeOperationCount: activeOps
+        )
+    }
+
+    private func countOpenAppWindows(excluding closingWindow: NSWindow?) -> Int {
+        if NSApplication.shared.modalWindow != nil {
+            return 1
+        }
+
+        var openCount = BrowserWindowController.shared.openWindowCount(excluding: closingWindow)
+
+        let standaloneWindows: [NSWindow?] = [
+            ChecksumWindowController.shared.window,
+            CompressionWindowController.shared.window,
+            ExtractionWindowController.shared.window,
+            IntegrityTestWindowController.shared.window,
+        ]
+        var countedIDs = Set<ObjectIdentifier>()
+        for case let window? in standaloneWindows where window !== closingWindow {
+            if window.contentViewController != nil
+                && (window.isVisible || window.isMiniaturized || NSApplication.shared.isHidden)
+            {
+                openCount += 1
+                countedIDs.insert(ObjectIdentifier(window))
+            }
+        }
+
+        // Include other app windows such as Settings or active sheets.
+        for window in NSApplication.shared.windows where window !== closingWindow {
+            let id = ObjectIdentifier(window)
+            if countedIDs.contains(id) || BrowserWindowController.shared.ownsWindow(window) {
+                continue
+            }
+            let isOpen = window.isVisible || window.isMiniaturized
+            let isRelevant = (window.styleMask.contains(.titled) && window.level == .normal) || window.isSheet
+            if isOpen && isRelevant {
+                openCount += 1
+            }
+        }
+
+        return openCount
     }
 }
 
@@ -86,6 +156,14 @@ final class BrowserWindowController {
 
     var visibleWindowCount: Int {
         entries.values.filter { $0.window.isVisible }.count
+    }
+
+    func openWindowCount(excluding closingWindow: NSWindow? = nil) -> Int {
+        entries.values.filter { $0.window !== closingWindow }.count
+    }
+
+    func ownsWindow(_ window: NSWindow) -> Bool {
+        entries[ObjectIdentifier(window)] != nil
     }
 
     var activeOperationCount: Int {
@@ -225,9 +303,7 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
         EditWorkspace.purgeStaleWorkspaces()
         NSApplication.shared.servicesProvider = self
         NSUpdateDynamicServices()
-        Task { @MainActor in
-            AppIdleQuitCoordinator.shared.startObserving()
-        }
+        AppIdleQuitCoordinator.shared.startObserving()
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
             Task { @MainActor in
@@ -245,20 +321,16 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        Task { @MainActor in
-            AppIdleQuitCoordinator.shared.cancelPendingTermination()
-            if !flag {
-                BrowserWindowController.shared.openOrFocusMainWindow()
-            }
+        AppIdleQuitCoordinator.shared.cancelPendingTermination()
+        if !flag {
+            BrowserWindowController.shared.openOrFocusMainWindow()
         }
         return true
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
         handledExternalLaunchAction = true
-        Task { @MainActor in
-            AppIdleQuitCoordinator.shared.cancelPendingTermination()
-        }
+        AppIdleQuitCoordinator.shared.cancelPendingTermination()
 
         var route: LaunchRoute?
         var directURLs: [URL] = []
@@ -304,7 +376,10 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        guard let resolvedRoute = route else { return }
+        guard let resolvedRoute = route else {
+            AppIdleQuitCoordinator.shared.evaluate()
+            return
+        }
         Task { @MainActor in
             switch resolvedRoute {
             case .openArchive(let archiveURL):
@@ -345,7 +420,7 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
         error: AutoreleasingUnsafeMutablePointer<NSString?>
     ) {
         handledExternalLaunchAction = true
-        Task { @MainActor in
+        MainActor.assumeIsolated {
             AppIdleQuitCoordinator.shared.cancelPendingTermination()
         }
 
@@ -356,6 +431,9 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
 
         guard let request = try? CompressionRequest.makeDefault(for: urls) else {
             error.pointee = "No files or folders were selected." as NSString
+            MainActor.assumeIsolated {
+                AppIdleQuitCoordinator.shared.evaluate()
+            }
             return
         }
 

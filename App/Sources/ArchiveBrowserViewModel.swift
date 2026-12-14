@@ -640,6 +640,7 @@ final class ArchiveBrowserViewModel {
         defer {
             isBusy = false
             busyLabel = ""
+            AppIdleQuitCoordinator.shared.evaluate()
         }
         let encoding = selectedEncoding
         let paths = pendingModifiedEdits.map(\.entryPath)
@@ -806,6 +807,7 @@ final class ArchiveBrowserViewModel {
                 operationStartDate = nil
                 activeOperationTask = nil
                 drainAutoWritebackIfNeeded()
+                AppIdleQuitCoordinator.shared.evaluate()
             }
             await operation()
         }

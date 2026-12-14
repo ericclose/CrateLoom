@@ -21,7 +21,12 @@ final class ExtractionWindowController: NSObject, NSWindowDelegate {
             guard !url.hasDirectoryPath, ArchiveFormat.detect(from: url) != nil else { return false }
             return seenPaths.insert(url.standardizedFileURL.path).inserted
         }
-        guard let firstArchive = supportedArchives.first else { return }
+        guard let firstArchive = supportedArchives.first else {
+            AppIdleQuitCoordinator.shared.evaluate()
+            return
+        }
+
+        AppIdleQuitCoordinator.shared.cancelPendingTermination()
 
         let chosenDestination: URL?
         if promptForDestination {
