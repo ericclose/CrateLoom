@@ -73,34 +73,58 @@ public struct FileChecksumResult: Sendable, Equatable, Identifiable {
     }
 }
 
+private final class AtomicCancellationFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+
+    func cancel() {
+        lock.lock()
+        cancelled = true
+        lock.unlock()
+    }
+
+    var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelled
+    }
+}
+
 public extension ArchiveEngine {
     func testArchive(
         at url: URL,
         password: String? = nil,
         onProgress: (@Sendable (OperationProgress) -> Void)? = nil
     ) async throws -> ArchiveIntegrityTestResult {
-        guard ArchiveFormat.detect(from: url) != nil else {
+        guard let format = ArchiveFormat.detect(from: url) else {
             throw ArchiveEngineError.unsupportedFormat(url)
         }
 
         let passwordArg = "-p\(password ?? "")"
-        let args = ["t", "-bsp1", "-bb1", passwordArg, url.path]
-
         let progressTracker = SevenZipProgressTracker(onProgress: onProgress)
-        let chunkHandler: (@Sendable (String) -> Void)?
-        if onProgress != nil {
-            chunkHandler = { chunk in
-                progressTracker.consume(chunk)
-            }
-        } else {
-            chunkHandler = nil
-        }
+        let result: SevenZipProcessResult
 
-        let result = try await SevenZipRunner.runStreaming(
-            executableURL: sevenZipURL,
-            arguments: args,
-            onOutputChunk: chunkHandler
-        )
+        if format.isCompressedTar {
+            result = try await SevenZipRunner.runPiped(
+                executableURL: sevenZipURL,
+                firstArguments: ["x", "-so", passwordArg, url.path],
+                secondArguments: ["t", "-bb1", "-si", "-ttar"]
+            )
+        } else {
+            let chunkHandler: (@Sendable (String) -> Void)?
+            if onProgress != nil {
+                chunkHandler = { chunk in
+                    progressTracker.consume(chunk)
+                }
+            } else {
+                chunkHandler = nil
+            }
+            result = try await SevenZipRunner.runStreaming(
+                executableURL: sevenZipURL,
+                arguments: ["t", "-bsp1", "-bb1", passwordArg, url.path],
+                onOutputChunk: chunkHandler
+            )
+        }
 
         try Task.checkCancellation()
 
@@ -133,7 +157,7 @@ public extension ArchiveEngine {
                 archiveURL: url,
                 passed: false,
                 verifiedEntryCount: verifiedCount,
-                errorDetails: detail.isEmpty ? "Archive integrity check failed (exit code \(result.exitCode))." : detail
+                errorDetails: detail.isEmpty ? "Archive Integrity Test failed (exit code \(result.exitCode))." : detail
             )
         }
     }
@@ -143,9 +167,36 @@ public extension ArchiveEngine {
         algorithm: ChecksumAlgorithm = .all,
         onProgress: (@Sendable (OperationProgress) -> Void)? = nil
     ) async throws -> [FileChecksumResult] {
-        let fm = FileManager.default
-        let targetFiles = Self.collectRegularFiles(from: urls)
+        let cancelFlag = AtomicCancellationFlag()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    do {
+                        let results = try Self.computeChecksumsSync(
+                            for: urls,
+                            algorithm: algorithm,
+                            cancelFlag: cancelFlag,
+                            onProgress: onProgress
+                        )
+                        continuation.resume(returning: results)
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
+                }
+            }
+        } onCancel: {
+            cancelFlag.cancel()
+        }
+    }
 
+    private static func computeChecksumsSync(
+        for urls: [URL],
+        algorithm: ChecksumAlgorithm,
+        cancelFlag: AtomicCancellationFlag,
+        onProgress: (@Sendable (OperationProgress) -> Void)?
+    ) throws -> [FileChecksumResult] {
+        let fm = FileManager.default
+        let targetFiles = collectRegularFiles(from: urls)
         guard !targetFiles.isEmpty else {
             throw ArchiveEngineError.emptySources
         }
@@ -157,11 +208,13 @@ public extension ArchiveEngine {
         }
 
         var processedBytes: UInt64 = 0
+        var lastReportedPercentage = -1
+        var lastReportedEntry: String?
         var results: [FileChecksumResult] = []
         let chunkSize = 256 * 1024
 
         for fileURL in targetFiles {
-            try Task.checkCancellation()
+            if cancelFlag.isCancelled { throw CancellationError() }
             let handle = try FileHandle(forReadingFrom: fileURL)
             defer { try? handle.close() }
 
@@ -169,9 +222,10 @@ public extension ArchiveEngine {
             var sha1 = algorithms.contains(.sha1) ? Insecure.SHA1() : nil
             var crc: uLong = algorithms.contains(.crc32) ? crc32(0, nil, 0) : 0
             var fileBytes: UInt64 = 0
+            let entryName = fileURL.lastPathComponent
 
             while true {
-                try Task.checkCancellation()
+                if cancelFlag.isCancelled { throw CancellationError() }
                 let data = try handle.read(upToCount: chunkSize) ?? Data()
                 if data.isEmpty { break }
 
@@ -188,7 +242,11 @@ public extension ArchiveEngine {
                 processedBytes += UInt64(data.count)
                 if let onProgress {
                     let pct = totalBytes > 0 ? Int((Double(processedBytes) / Double(totalBytes)) * 100.0) : 100
-                    onProgress(OperationProgress(percentage: pct, currentEntry: fileURL.lastPathComponent))
+                    if pct != lastReportedPercentage || entryName != lastReportedEntry {
+                        lastReportedPercentage = pct
+                        lastReportedEntry = entryName
+                        onProgress(OperationProgress(percentage: pct, currentEntry: entryName))
+                    }
                 }
             }
 
@@ -223,6 +281,14 @@ public extension ArchiveEngine {
     private static func collectRegularFiles(from urls: [URL]) -> [URL] {
         let fm = FileManager.default
         var targetFiles: [URL] = []
+        var seenPaths = Set<String>()
+
+        func appendIfUnique(_ candidate: URL) {
+            let key = candidate.standardizedFileURL.path
+            if seenPaths.insert(key).inserted {
+                targetFiles.append(candidate)
+            }
+        }
 
         for url in urls {
             var isDir: ObjCBool = false
@@ -241,10 +307,12 @@ public extension ArchiveEngine {
                         }
                     }
                     nested.sort { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
-                    targetFiles.append(contentsOf: nested)
+                    for child in nested {
+                        appendIfUnique(child)
+                    }
                 }
             } else {
-                targetFiles.append(url)
+                appendIfUnique(url)
             }
         }
 
@@ -255,7 +323,7 @@ public extension ArchiveEngine {
         var testedLines = 0
         var filesCount: Int?
         var foldersCount: Int?
-        var hasSizeSummary = false
+        var reportedSize: UInt64 = 0
 
         let normalized = stdout.replacingOccurrences(of: "\r", with: "\n")
         for rawLine in normalized.split(whereSeparator: \.isNewline) {
@@ -269,7 +337,8 @@ public extension ArchiveEngine {
                 let value = line.dropFirst("Folders:".count).trimmingCharacters(in: .whitespaces)
                 foldersCount = Int(value)
             } else if line.hasPrefix("Size:") {
-                hasSizeSummary = true
+                let value = line.dropFirst("Size:".count).trimmingCharacters(in: .whitespaces)
+                reportedSize = UInt64(value) ?? 0
             }
         }
 
@@ -279,6 +348,6 @@ public extension ArchiveEngine {
         if testedLines > 0 {
             return testedLines
         }
-        return hasSizeSummary ? 1 : 0
+        return reportedSize > 0 ? 1 : 0
     }
 }

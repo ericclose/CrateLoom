@@ -65,7 +65,7 @@ struct ChecksumResultsSheet: View {
                                     .lineLimit(1)
                                     .truncationMode(.middle)
                                 Spacer()
-                                Text(Self.byteFormatter.string(fromByteCount: Int64(item.fileSize)))
+                                Text(Self.byteFormatter.string(fromByteCount: Int64(clamping: item.fileSize)))
                                     .font(.caption.monospacedDigit())
                                     .foregroundStyle(.secondary)
                             }
@@ -157,7 +157,9 @@ struct IntegrityTestReportSheet: View {
                                     .truncationMode(.middle)
                                 Spacer()
                                 if item.passed {
-                                    Text("\(item.verifiedEntryCount) Entries verified")
+                                    Text(item.verifiedEntryCount == 1
+                                         ? "1 Entry verified"
+                                         : "\(item.verifiedEntryCount) Entries verified")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }

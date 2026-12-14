@@ -83,9 +83,7 @@ public actor ArchiveSession {
     public func testIntegrity(
         onProgress: (@Sendable (OperationProgress) -> Void)? = nil
     ) async throws -> ArchiveIntegrityTestResult {
-        if lastHasEncryptedEntries && verifiedPassword == nil {
-            throw ArchiveEngineError.passwordRequired(archiveURL)
-        }
+        try requireUnlockedIfEncrypted()
         return try await engine.testArchive(
             at: archiveURL,
             password: verifiedPassword,

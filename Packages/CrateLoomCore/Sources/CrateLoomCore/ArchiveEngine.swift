@@ -180,7 +180,7 @@ public enum ArchiveEngineError: Error, Equatable, LocalizedError {
         case .unsupportedFormat(let url):
             return "Unsupported archive format: \(url.lastPathComponent)"
         case .emptySources:
-            return "No source files or folders selected for compression."
+            return "No files or folders were selected."
         case .cannotPreviewDirectory(let path):
             return "Cannot preview directory: \(path)"
         case .cannotEditDirectory(let path):

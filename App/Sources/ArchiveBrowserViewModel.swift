@@ -229,7 +229,11 @@ final class ArchiveBrowserViewModel {
             errorMessage = "Another operation is currently in progress. Please wait for it to finish."
             return
         }
-        let supportedArchives = archiveURLs.filter { !$0.hasDirectoryPath && ArchiveFormat.detect(from: $0) != nil }
+        var seenPaths = Set<String>()
+        let supportedArchives = archiveURLs.filter { url in
+            guard !url.hasDirectoryPath, ArchiveFormat.detect(from: url) != nil else { return false }
+            return seenPaths.insert(url.standardizedFileURL.path).inserted
+        }
         guard !supportedArchives.isEmpty else { return }
 
         let label = supportedArchives.count == 1
@@ -241,6 +245,7 @@ final class ArchiveBrowserViewModel {
             do {
                 let engine = try self.engineProvider()
                 for archiveURL in supportedArchives {
+                    try Task.checkCancellation()
                     if let result = try await self.testSingleArchiveWithPrompt(at: archiveURL, engine: engine) {
                         results.append(result)
                     }
@@ -297,7 +302,10 @@ final class ArchiveBrowserViewModel {
         }
         guard !urls.isEmpty else { return }
 
-        runBusyOperation(label: "Computing \(algorithm.displayName) Checksum…") { [weak self] in
+        let progressLabel = algorithm == .all
+            ? "Computing Checksums…"
+            : "Computing \(algorithm.displayName) Checksum…"
+        runBusyOperation(label: progressLabel) { [weak self] in
             guard let self else { return }
             do {
                 let results = try await ArchiveEngine.computeChecksums(
@@ -450,14 +458,20 @@ final class ArchiveBrowserViewModel {
     }
 
     private func promptForBatchPassword(for archiveURL: URL, errorMessage: String?) async -> String? {
-        await withCheckedContinuation { continuation in
-            passwordPrompt = PasswordPromptState(
-                archiveURL: archiveURL,
-                mode: .batchPassword { password in
-                    continuation.resume(returning: password)
-                },
-                errorMessage: errorMessage
-            )
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                passwordPrompt = PasswordPromptState(
+                    archiveURL: archiveURL,
+                    mode: .batchPassword { password in
+                        continuation.resume(returning: password)
+                    },
+                    errorMessage: errorMessage
+                )
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.cancelPasswordPrompt()
+            }
         }
     }
 

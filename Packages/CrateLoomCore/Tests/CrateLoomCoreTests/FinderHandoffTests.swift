@@ -128,6 +128,12 @@ struct FinderHandoffTests {
         #expect(throws: ArchiveEngineError.emptySources) {
             _ = try FinderHandoff.makeExtractToURL(for: [])
         }
+        #expect(throws: ArchiveEngineError.emptySources) {
+            _ = try FinderHandoff.makeTestURL(for: [])
+        }
+        #expect(throws: ArchiveEngineError.emptySources) {
+            _ = try FinderHandoff.makeChecksumURL(for: [])
+        }
 
         let unrelated = URL(string: "https://example.com/compress?path=/tmp/a")!
         #expect(FinderHandoff.parseAction(from: unrelated) == nil)
