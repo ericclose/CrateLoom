@@ -10,7 +10,7 @@ final class ArchiveBrowserViewModel {
     private(set) var isLoading = false
     private(set) var isUnlocking = false
     private(set) var isExtracting = false
-    private(set) var extractionProgress = CompressionProgress(percentage: 0)
+    private(set) var extractionProgress = OperationProgress(percentage: 0)
     private(set) var selectedEncoding: FilenameEncoding = .automatic
     private(set) var isSessionUnlocked = false
     var previewURL: URL?
@@ -258,8 +258,9 @@ final class ArchiveBrowserViewModel {
         guard let activeSession = session else { return provider }
 
         provider.suggestedName = entry.name
+        let typeIdentifier = entry.isDirectory ? UTType.folder.identifier : UTType.data.identifier
         provider.registerFileRepresentation(
-            forTypeIdentifier: UTType.data.identifier,
+            forTypeIdentifier: typeIdentifier,
             fileOptions: [],
             visibility: .all
         ) { completion in

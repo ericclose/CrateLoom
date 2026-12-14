@@ -32,7 +32,7 @@ public enum ArchiveFormat: String, Sendable, Equatable, CaseIterable {
         ["zip", "7z", "tar", "gz", "tgz", "bz2", "tbz2", "xz", "txz", "zst", "tzst", "rar"]
     }
 
-    public func stripArchiveExtension(from filename: String) -> String {
+    public static func stripArchiveExtension(from filename: String) -> String {
         let lower = filename.lowercased()
         let multiSuffixes = [".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst"]
         for suffix in multiSuffixes where lower.hasSuffix(suffix) {

@@ -19,7 +19,7 @@ public enum EditableArchiveFormat: String, Sendable, Equatable, CaseIterable, Id
     }
 }
 
-public struct CompressionProgress: Sendable, Equatable {
+public struct OperationProgress: Sendable, Equatable {
     public let percentage: Int
     public let currentEntry: String?
 
@@ -28,6 +28,8 @@ public struct CompressionProgress: Sendable, Equatable {
         self.currentEntry = currentEntry
     }
 }
+
+public typealias CompressionProgress = OperationProgress
 
 public struct ArchiveEncryption: Sendable, Equatable, CustomStringConvertible, CustomDebugStringConvertible {
     public var password: String

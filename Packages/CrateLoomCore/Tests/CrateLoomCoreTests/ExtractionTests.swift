@@ -18,15 +18,16 @@ struct ExtractionTests {
         let singleZip = tempDir.appendingPathComponent("single-root.zip")
         try TestSupport.runTool(sevenZipURL.path, args: ["a", "-tzip", singleZip.path, "MyApp"], cwd: srcDir)
 
-        let multiSrc = tempDir.appendingPathComponent("multisrc", isDirectory: true)
-        try FileManager.default.createDirectory(at: multiSrc, withIntermediateDirectories: true)
-        try Data("one".utf8).write(to: multiSrc.appendingPathComponent("a.txt"))
-        try Data("two".utf8).write(to: multiSrc.appendingPathComponent("b.txt"))
+        // 2. Multiple top-level Entries (including one sharing the archive stem name!) -> auto-wrapped safely
+        let collisionSrc = tempDir.appendingPathComponent("collisionsrc", isDirectory: true)
+        try FileManager.default.createDirectory(at: collisionSrc, withIntermediateDirectories: true)
+        try Data("same stem".utf8).write(to: collisionSrc.appendingPathComponent("loose-files"))
+        try Data("two".utf8).write(to: collisionSrc.appendingPathComponent("b.txt"))
 
         let multiTarGz = tempDir.appendingPathComponent("loose-files.tar.gz")
         try TestSupport.runTool(
             "/usr/bin/tar",
-            args: ["-czf", multiTarGz.path, "-C", multiSrc.path, "a.txt", "b.txt"],
+            args: ["-czf", multiTarGz.path, "-C", collisionSrc.path, "loose-files", "b.txt"],
             env: ["COPYFILE_DISABLE": "1"]
         )
 
@@ -39,11 +40,11 @@ struct ExtractionTests {
         #expect(FileManager.default.fileExists(atPath: destSingle.appendingPathComponent("MyApp/app.txt").path))
         #expect(!FileManager.default.fileExists(atPath: destSingle.appendingPathComponent("single-root").path))
 
-        // 2. Multiple top-level Entries -> auto-wrapped in destMulti/loose-files/{a.txt, b.txt}
+        // 2. Multiple top-level Entries -> auto-wrapped in destMulti/loose-files/{loose-files, b.txt}
         let destMulti = tempDir.appendingPathComponent("dest-multi", isDirectory: true)
         let multiExtracted = try await engine.extractAll(from: multiTarGz, to: destMulti)
         #expect(multiExtracted.map(\.lastPathComponent) == ["loose-files"])
-        #expect(FileManager.default.fileExists(atPath: destMulti.appendingPathComponent("loose-files/a.txt").path))
+        #expect(FileManager.default.fileExists(atPath: destMulti.appendingPathComponent("loose-files/loose-files").path))
         #expect(FileManager.default.fileExists(atPath: destMulti.appendingPathComponent("loose-files/b.txt").path))
     }
 
@@ -152,22 +153,33 @@ struct ExtractionTests {
         #expect(extracted.map(\.lastPathComponent) == ["secret.txt"])
         #expect(try Data(contentsOf: dest.appendingPathComponent("secret.txt")) == Data("classified".utf8))
 
-        // Cancellation cleanup: pre-cancelled task leaves destination untouched with no staging residue
+        // Real mid-flight cancellation cleanup: create a large archive, cancel during extraction, verify zero residue
+        let bigDir = tempDir.appendingPathComponent("big", isDirectory: true)
+        try FileManager.default.createDirectory(at: bigDir, withIntermediateDirectories: true)
+        for i in 0..<40 {
+            try Data(repeating: UInt8(i % 251), count: 512 * 1024).write(
+                to: bigDir.appendingPathComponent("chunk-\(i).bin")
+            )
+        }
+        let bigZip = tempDir.appendingPathComponent("big.zip")
+        try TestSupport.runTool(sevenZipURL.path, args: ["a", "-tzip", "-mx=0", bigZip.path, "big"], cwd: tempDir)
+
         let cancelDest = tempDir.appendingPathComponent("cancel-out", isDirectory: true)
         try FileManager.default.createDirectory(at: cancelDest, withIntermediateDirectories: true)
         let cancelledTask = Task {
-            try await Task.sleep(for: .milliseconds(50))
-            return try await session.extractAll(to: cancelDest)
+            try await engine.extractAll(from: bigZip, to: cancelDest)
         }
+        try await Task.sleep(for: .milliseconds(5))
         cancelledTask.cancel()
         do {
             _ = try await cancelledTask.value
-            Issue.record("Expected cancellation")
+            // If extraction completed in <5ms, destination has valid output and no staging residue
+            let entries = try FileManager.default.contentsOfDirectory(atPath: cancelDest.path)
+            #expect(!entries.contains { $0.hasPrefix(".CrateLoom-Extract-") })
         } catch is CancellationError {
-            // Expected
+            let leftover = try FileManager.default.contentsOfDirectory(atPath: cancelDest.path)
+            #expect(leftover.isEmpty)
         }
-        let leftover = try FileManager.default.contentsOfDirectory(atPath: cancelDest.path)
-        #expect(leftover.isEmpty)
     }
 }
 

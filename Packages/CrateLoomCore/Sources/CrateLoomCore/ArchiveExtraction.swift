@@ -5,62 +5,49 @@ extension ArchiveEngine {
         from archiveURL: URL,
         to destinationDirectory: URL,
         password: String? = nil,
-        onProgress: (@Sendable (CompressionProgress) -> Void)? = nil,
+        onProgress: (@Sendable (OperationProgress) -> Void)? = nil,
         onConflict: ConflictHandler? = nil
     ) async throws -> [URL] {
-        guard let format = ArchiveFormat.detect(from: archiveURL) else {
-            throw ArchiveEngineError.unsupportedFormat(archiveURL)
-        }
-
-        try Task.checkCancellation()
-        let fm = FileManager.default
-        try fm.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
-
-        let stagingDir = destinationDirectory
-            .appendingPathComponent(".CrateLoom-Extract-\(UUID().uuidString)", isDirectory: true)
-        try fm.createDirectory(at: stagingDir, withIntermediateDirectories: true)
-        defer { try? fm.removeItem(at: stagingDir) }
-
-        try await runExtraction(
-            format: format,
+        try await withStagingExtraction(
             archiveURL: archiveURL,
             entryPaths: [],
-            stagingDir: stagingDir,
+            destinationDirectory: destinationDirectory,
             password: password,
             onProgress: onProgress
-        )
+        ) { stagingRoot, payloadDir in
+            let fm = FileManager.default
+            let stagedTopLevel = try fm.contentsOfDirectory(
+                at: payloadDir,
+                includingPropertiesForKeys: [.isDirectoryKey],
+                options: []
+            ).sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
 
-        try Task.checkCancellation()
+            let resolver = ConflictResolver(handler: onConflict)
 
-        let stagedTopLevel = try fm.contentsOfDirectory(
-            at: stagingDir,
-            includingPropertiesForKeys: [.isDirectoryKey],
-            options: []
-        ).sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
-
-        let resolver = ConflictResolver(handler: onConflict)
-
-        // Smart Extraction: 1 top-level Entry -> place directly; multiple -> wrap in folder named after Archive
-        if stagedTopLevel.count <= 1 {
-            var placed: [URL] = []
-            for itemURL in stagedTopLevel {
-                if let finalURL = try await placeStagedItem(itemURL, into: destinationDirectory, resolver: resolver) {
-                    placed.append(finalURL)
+            // Smart Extraction: 1 top-level Entry -> place directly; multiple -> wrap in folder named after Archive
+            if stagedTopLevel.count <= 1 {
+                var placed: [URL] = []
+                for entryURL in stagedTopLevel {
+                    try Task.checkCancellation()
+                    if let finalURL = try await placeStagedEntry(entryURL, into: destinationDirectory, resolver: resolver) {
+                        placed.append(finalURL)
+                    }
                 }
+                return placed
+            } else {
+                let folderName = ArchiveFormat.stripArchiveExtension(from: archiveURL.lastPathComponent)
+                let wrappedStage = stagingRoot.appendingPathComponent(folderName, isDirectory: true)
+                try fm.createDirectory(at: wrappedStage, withIntermediateDirectories: true)
+                for entryURL in stagedTopLevel {
+                    try Task.checkCancellation()
+                    let targetInWrapper = wrappedStage.appendingPathComponent(entryURL.lastPathComponent)
+                    try fm.moveItem(at: entryURL, to: targetInWrapper)
+                }
+                if let finalURL = try await placeStagedEntry(wrappedStage, into: destinationDirectory, resolver: resolver) {
+                    return [finalURL]
+                }
+                return []
             }
-            return placed
-        } else {
-            let folderName = format.stripArchiveExtension(from: archiveURL.lastPathComponent)
-            let wrappedStage = stagingDir.appendingPathComponent(folderName, isDirectory: true)
-            try fm.createDirectory(at: wrappedStage, withIntermediateDirectories: true)
-            for itemURL in stagedTopLevel {
-                let targetInWrapper = wrappedStage.appendingPathComponent(itemURL.lastPathComponent)
-                try fm.moveItem(at: itemURL, to: targetInWrapper)
-            }
-            if let finalURL = try await placeStagedItem(wrappedStage, into: destinationDirectory, resolver: resolver) {
-                return [finalURL]
-            }
-            return []
         }
     }
 
@@ -69,12 +56,47 @@ extension ArchiveEngine {
         from archiveURL: URL,
         to destinationDirectory: URL,
         password: String? = nil,
-        onProgress: (@Sendable (CompressionProgress) -> Void)? = nil,
+        onProgress: (@Sendable (OperationProgress) -> Void)? = nil,
         onConflict: ConflictHandler? = nil
     ) async throws -> [URL] {
         guard !entryPaths.isEmpty else {
             throw ArchiveEngineError.emptySources
         }
+
+        return try await withStagingExtraction(
+            archiveURL: archiveURL,
+            entryPaths: entryPaths,
+            destinationDirectory: destinationDirectory,
+            password: password,
+            onProgress: onProgress
+        ) { _, payloadDir in
+            let fm = FileManager.default
+            let resolver = ConflictResolver(handler: onConflict)
+            var placed: [URL] = []
+
+            for path in entryPaths {
+                try Task.checkCancellation()
+                let stagedURL = payloadDir.appendingPathComponent(path).standardizedFileURL
+                let rootPrefix = payloadDir.standardizedFileURL.path + "/"
+                guard stagedURL.path.hasPrefix(rootPrefix), fm.fileExists(atPath: stagedURL.path) else {
+                    continue
+                }
+                if let finalURL = try await placeStagedEntry(stagedURL, into: destinationDirectory, resolver: resolver) {
+                    placed.append(finalURL)
+                }
+            }
+            return placed
+        }
+    }
+
+    private func withStagingExtraction(
+        archiveURL: URL,
+        entryPaths: [String],
+        destinationDirectory: URL,
+        password: String?,
+        onProgress: (@Sendable (OperationProgress) -> Void)?,
+        place: (_ stagingRoot: URL, _ payloadDir: URL) async throws -> [URL]
+    ) async throws -> [URL] {
         guard let format = ArchiveFormat.detect(from: archiveURL) else {
             throw ArchiveEngineError.unsupportedFormat(archiveURL)
         }
@@ -83,46 +105,32 @@ extension ArchiveEngine {
         let fm = FileManager.default
         try fm.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
 
-        let stagingDir = destinationDirectory
+        let stagingRoot = destinationDirectory
             .appendingPathComponent(".CrateLoom-Extract-\(UUID().uuidString)", isDirectory: true)
-        try fm.createDirectory(at: stagingDir, withIntermediateDirectories: true)
-        defer { try? fm.removeItem(at: stagingDir) }
+        let payloadDir = stagingRoot.appendingPathComponent("payload", isDirectory: true)
+        try fm.createDirectory(at: payloadDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: stagingRoot) }
 
         try await runExtraction(
             format: format,
             archiveURL: archiveURL,
             entryPaths: entryPaths,
-            stagingDir: stagingDir,
+            payloadDir: payloadDir,
             password: password,
             onProgress: onProgress
         )
 
         try Task.checkCancellation()
-
-        let resolver = ConflictResolver(handler: onConflict)
-        var placed: [URL] = []
-
-        for path in entryPaths {
-            let stagedURL = stagingDir.appendingPathComponent(path).standardizedFileURL
-            let rootPrefix = stagingDir.standardizedFileURL.path + "/"
-            guard stagedURL.path.hasPrefix(rootPrefix), fm.fileExists(atPath: stagedURL.path) else {
-                continue
-            }
-            if let finalURL = try await placeStagedItem(stagedURL, into: destinationDirectory, resolver: resolver) {
-                placed.append(finalURL)
-            }
-        }
-
-        return placed
+        return try await place(stagingRoot, payloadDir)
     }
 
     private func runExtraction(
         format: ArchiveFormat,
         archiveURL: URL,
         entryPaths: [String],
-        stagingDir: URL,
+        payloadDir: URL,
         password: String?,
-        onProgress: (@Sendable (CompressionProgress) -> Void)?
+        onProgress: (@Sendable (OperationProgress) -> Void)?
     ) async throws {
         let passwordArg = "-p\(password ?? "")"
         let progressTracker = SevenZipProgressTracker(onProgress: onProgress)
@@ -137,7 +145,7 @@ extension ArchiveEngine {
 
         let result: SevenZipProcessResult
         if format.isCompressedTar {
-            var secondArgs = ["x", "-y", "-si", "-ttar", "-o\(stagingDir.path)"]
+            var secondArgs = ["x", "-y", "-bsp1", "-bb1", "-si", "-ttar", "-o\(payloadDir.path)"]
             if !entryPaths.isEmpty {
                 secondArgs.append("--")
                 secondArgs.append(contentsOf: entryPaths)
@@ -145,10 +153,11 @@ extension ArchiveEngine {
             result = try await SevenZipRunner.runPiped(
                 executableURL: sevenZipURL,
                 firstArguments: ["x", "-so", passwordArg, archiveURL.path],
-                secondArguments: secondArgs
+                secondArguments: secondArgs,
+                onOutputChunk: chunkHandler
             )
         } else {
-            var args = ["x", "-y", "-bsp1", "-bb1", passwordArg, "-o\(stagingDir.path)", archiveURL.path]
+            var args = ["x", "-y", "-bsp1", "-bb1", passwordArg, "-o\(payloadDir.path)", archiveURL.path]
             if !entryPaths.isEmpty {
                 args.append("--")
                 args.append(contentsOf: entryPaths)
@@ -168,7 +177,7 @@ extension ArchiveEngine {
         progressTracker.finish()
     }
 
-    private func placeStagedItem(
+    private func placeStagedEntry(
         _ stagedURL: URL,
         into destinationDirectory: URL,
         resolver: ConflictResolver
