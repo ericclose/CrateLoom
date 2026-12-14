@@ -221,7 +221,7 @@ struct CompressionRequestSheet: View {
             }
         }
         .padding(20)
-        .frame(minWidth: 480, idealWidth: 500, minHeight: 480, idealHeight: 580)
+        .frame(minWidth: 480, idealWidth: 500, maxWidth: .infinity, minHeight: 480, idealHeight: 580, maxHeight: .infinity)
         .interactiveDismissDisabled(viewModel.isCompressing)
     }
 }
@@ -391,7 +391,7 @@ private struct StandaloneQuickCompressionView: View {
                     }
                 }
                 .padding(20)
-                .frame(width: 420)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 10) {
@@ -429,7 +429,7 @@ private struct StandaloneQuickCompressionView: View {
                     }
                 }
                 .padding(20)
-                .frame(width: 440)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .task {

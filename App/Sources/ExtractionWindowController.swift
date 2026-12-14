@@ -163,7 +163,7 @@ private struct StandaloneExtractionView: View {
                     }
                 }
                 .padding(20)
-                .frame(width: 420)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 10) {
@@ -201,7 +201,7 @@ private struct StandaloneExtractionView: View {
                     }
                 }
                 .padding(20)
-                .frame(width: 440)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .sheet(item: $passwordPrompt) { promptState in

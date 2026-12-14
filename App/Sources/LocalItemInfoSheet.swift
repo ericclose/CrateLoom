@@ -127,7 +127,7 @@ struct LocalItemInfoSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 500)
+        .frame(width: 500, height: 380)
         .onDisappear {
             checksumTask?.cancel()
             checksumTask = nil

@@ -94,8 +94,9 @@ struct ChecksumResultsSheet: View {
                         .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxHeight: 300)
+            .frame(minHeight: 160, maxHeight: .infinity)
 
             HStack {
                 Button(copiedKey == "__all__" ? "Copied All" : "Copy All") {
@@ -110,7 +111,7 @@ struct ChecksumResultsSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 560)
+        .frame(minWidth: 480, idealWidth: 560, maxWidth: .infinity, minHeight: 260, idealHeight: 360, maxHeight: .infinity)
     }
 
     private func copyToPasteboard(_ text: String, key: String) {
@@ -164,8 +165,8 @@ final class ChecksumWindowController: NSObject, NSWindowDelegate {
         }
 
         targetWindow.title = "Checksums (\(algorithm.displayName))"
-        targetWindow.minSize = NSSize(width: 480, height: 220)
-        targetWindow.setContentSize(NSSize(width: 560, height: 340))
+        targetWindow.minSize = NSSize(width: 480, height: 280)
+        targetWindow.setContentSize(NSSize(width: 560, height: 380))
         targetWindow.center()
         NSApplication.shared.activate(ignoringOtherApps: true)
         targetWindow.makeKeyAndOrderFront(nil)
@@ -216,7 +217,7 @@ private struct StandaloneChecksumView: View {
                     }
                 }
                 .padding(20)
-                .frame(width: 420)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 10) {
@@ -252,7 +253,7 @@ private struct StandaloneChecksumView: View {
                     }
                 }
                 .padding(20)
-                .frame(width: 440)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .task {
@@ -332,8 +333,9 @@ struct IntegrityTestReportSheet: View {
                         .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxHeight: 260)
+            .frame(minHeight: 140, maxHeight: .infinity)
 
             HStack {
                 Spacer()
@@ -345,7 +347,7 @@ struct IntegrityTestReportSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 480)
+        .frame(minWidth: 480, idealWidth: 520, maxWidth: .infinity, minHeight: 240, idealHeight: 340, maxHeight: .infinity)
     }
 }
 
@@ -396,8 +398,8 @@ final class IntegrityTestWindowController: NSObject, NSWindowDelegate {
         targetWindow.title = supportedArchives.count == 1
             ? "Test Archive — \(firstArchive.lastPathComponent)"
             : "Test \(supportedArchives.count) Archives"
-        targetWindow.minSize = NSSize(width: 480, height: 220)
-        targetWindow.setContentSize(NSSize(width: 560, height: 340))
+        targetWindow.minSize = NSSize(width: 480, height: 260)
+        targetWindow.setContentSize(NSSize(width: 540, height: 360))
         targetWindow.center()
         NSApplication.shared.activate(ignoringOtherApps: true)
         targetWindow.makeKeyAndOrderFront(nil)
@@ -463,7 +465,7 @@ private struct StandaloneIntegrityTestView: View {
                     }
                 }
                 .padding(20)
-                .frame(width: 420)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 10) {
@@ -501,7 +503,7 @@ private struct StandaloneIntegrityTestView: View {
                     }
                 }
                 .padding(20)
-                .frame(width: 440)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .sheet(item: $passwordPrompt) { promptState in
