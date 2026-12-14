@@ -289,8 +289,18 @@ struct ArchiveBrowserView: View {
             switch payload.intent {
             case .compress(let request):
                 compressionSheetViewModel = CompressionSheetViewModel(request: request)
+            case .quickCompress(let request):
+                viewModel.runQuickCompression(request)
             case .openOrCompress(let urls):
                 routeIncomingURLs(urls)
+            case .extractHere(let archiveURLs):
+                Task {
+                    await viewModel.extractArchivesFromFinder(archiveURLs, promptForDestination: false)
+                }
+            case .extractTo(let archiveURLs):
+                Task {
+                    await viewModel.extractArchivesFromFinder(archiveURLs, promptForDestination: true)
+                }
             }
         }
         .sheet(item: $compressionSheetViewModel) { sheetViewModel in

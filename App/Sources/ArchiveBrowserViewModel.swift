@@ -100,6 +100,19 @@ final class ArchiveBrowserViewModel {
                 contents = loaded
                 selectedEncoding = loaded.filenameEncoding
                 isSessionUnlocked = await candidateSession.hasVerifiedPassword
+            case .openAndExtractAll(let candidateSession, _):
+                let loaded = try await candidateSession.open(
+                    password: password,
+                    filenameEncoding: .automatic
+                )
+                if session?.archiveURL.standardizedFileURL != candidateSession.archiveURL.standardizedFileURL {
+                    resetSessionUIState()
+                    await session?.close()
+                    session = candidateSession
+                }
+                contents = loaded
+                selectedEncoding = loaded.filenameEncoding
+                isSessionUnlocked = await candidateSession.hasVerifiedPassword
             case .unlockCurrent,
                  .unlockAndPreview,
                  .unlockAndExtractAll,
@@ -128,6 +141,8 @@ final class ArchiveBrowserViewModel {
         switch postMode {
         case .openArchive, .unlockCurrent:
             break
+        case .openAndExtractAll(_, let destination):
+            startExtractAll(to: destination)
         case .unlockAndPreview(let entry):
             await previewEntry(entry)
         case .unlockAndExtractAll(let destination):
@@ -182,7 +197,123 @@ final class ArchiveBrowserViewModel {
         }
     }
 
+    // MARK: - Quick Compression
+
+    func runQuickCompression(_ request: CompressionRequest) {
+        guard !isBusy else { return }
+        let displayName = "\(request.archiveName).\(request.format.fileExtension)"
+        runBusyOperation(label: "Compressing \(displayName)…") { [weak self] in
+            guard let self else { return }
+            do {
+                let engine = try self.engineProvider()
+                let createdURL = try await engine.compress(request) { update in
+                    Task { @MainActor [weak self] in
+                        self?.operationProgress = update
+                    }
+                }
+                NSWorkspace.shared.activateFileViewerSelecting([createdURL])
+            } catch is CancellationError {
+                // Cleanly cancelled
+            } catch {
+                self.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
     // MARK: - Extraction
+
+    func extractArchivesFromFinder(_ archiveURLs: [URL], promptForDestination: Bool) async {
+        let supportedArchives = archiveURLs.filter { ArchiveFormat.detect(from: $0) != nil }
+        guard let firstArchive = supportedArchives.first else { return }
+
+        let chosenDestination: URL?
+        if promptForDestination {
+            guard let picked = chooseDestinationDirectory(prompt: "Extract Here") else { return }
+            chosenDestination = picked
+        } else {
+            chosenDestination = nil
+        }
+
+        if supportedArchives.count == 1 {
+            let destination = chosenDestination ?? firstArchive.deletingLastPathComponent()
+            await openAndExtractArchive(at: firstArchive, to: destination)
+            return
+        }
+
+        // Batch extraction for multiple selected archives
+        guard !isBusy else { return }
+        runBusyOperation(label: "Extracting \(supportedArchives.count) Archives…") { [weak self] in
+            guard let self else { return }
+            var extractedRoots: [URL] = []
+            do {
+                let engine = try self.engineProvider()
+                for archiveURL in supportedArchives {
+                    let destination = chosenDestination ?? archiveURL.deletingLastPathComponent()
+                    let batchSession = ArchiveSession(archiveURL: archiveURL, engine: engine)
+                    defer {
+                        Task { await batchSession.close() }
+                    }
+                    _ = try await batchSession.open(filenameEncoding: .automatic)
+                    let extracted = try await batchSession.extractAll(
+                        to: destination,
+                        onProgress: { update in
+                            Task { @MainActor [weak self] in
+                                self?.operationProgress = update
+                            }
+                        },
+                        onConflict: { conflict in
+                            await self.promptForConflict(conflict)
+                        }
+                    )
+                    extractedRoots.append(contentsOf: extracted)
+                }
+                if !extractedRoots.isEmpty {
+                    NSWorkspace.shared.activateFileViewerSelecting(extractedRoots)
+                }
+            } catch is CancellationError {
+                // Cleanly cancelled
+            } catch {
+                self.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func openAndExtractArchive(at url: URL, to destination: URL) async {
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+
+        do {
+            let engine = try engineProvider()
+            let reusingExisting = session?.archiveURL.standardizedFileURL == url.standardizedFileURL
+            if !reusingExisting && !pendingModifiedEdits.isEmpty {
+                let canProceed = await confirmUnappliedEditsBeforeSwitch()
+                if !canProceed { return }
+            }
+            let candidateSession = reusingExisting ? session! : ArchiveSession(archiveURL: url, engine: engine)
+
+            do {
+                let loaded = try await candidateSession.open(filenameEncoding: .automatic)
+                if !reusingExisting {
+                    resetSessionUIState()
+                    await session?.close()
+                    session = candidateSession
+                }
+                contents = loaded
+                selectedEncoding = loaded.filenameEncoding
+                isSessionUnlocked = await candidateSession.hasVerifiedPassword
+                startExtractAll(to: destination)
+            } catch ArchiveEngineError.passwordRequired(let lockedURL) {
+                passwordPrompt = PasswordPromptState(
+                    archiveURL: lockedURL,
+                    mode: .openAndExtractAll(session: candidateSession, destination: destination),
+                    errorMessage: nil
+                )
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
 
     func presentExtractAllPanel() {
         guard let destination = chooseDestinationDirectory(prompt: "Extract Here") else { return }

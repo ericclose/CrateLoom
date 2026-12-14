@@ -5,6 +5,9 @@ import SwiftUI
 enum IncomingIntent: Equatable {
     case openOrCompress([URL])
     case compress(CompressionRequest)
+    case quickCompress(CompressionRequest)
+    case extractHere([URL])
+    case extractTo([URL])
 }
 
 struct IncomingPayload: Equatable {
@@ -47,20 +50,45 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        var handoffRequests: [CompressionRequest] = []
+        var handoffIntent: IncomingIntent?
         var directURLs: [URL] = []
 
         for url in urls {
-            if let request = try? FinderHandoff.makeCompressionRequest(from: url) {
-                handoffRequests.append(request)
+            if let action = FinderHandoff.parseAction(from: url) {
+                switch action {
+                case .compress(let sources):
+                    if handoffIntent == nil, let request = try? CompressionRequest.makeDefault(for: sources) {
+                        handoffIntent = .compress(request)
+                    }
+                case .quickCompress(let sources, let format):
+                    if handoffIntent == nil,
+                       let request = try? CompressionRequest.makeDefault(
+                           for: sources,
+                           format: format,
+                           compressionLevel: .normal,
+                           excludeMacOSMetadata: true
+                       )
+                    {
+                        handoffIntent = .quickCompress(request)
+                    }
+                case .extractHere(let archives):
+                    if handoffIntent == nil {
+                        handoffIntent = .extractHere(archives)
+                    }
+                case .extractTo(let archives):
+                    if handoffIntent == nil {
+                        handoffIntent = .extractTo(archives)
+                    }
+                }
             } else {
                 directURLs.append(url)
             }
         }
 
+        let resolvedIntent = handoffIntent
         Task { @MainActor in
-            if let firstRequest = handoffRequests.first {
-                IncomingFileDelivery.shared.deliver(.compress(firstRequest))
+            if let resolvedIntent {
+                IncomingFileDelivery.shared.deliver(resolvedIntent)
             } else if !directURLs.isEmpty {
                 IncomingFileDelivery.shared.deliver(.openOrCompress(directURLs))
             }

@@ -43,3 +43,19 @@ _Avoid_: Scratch folder, shadow copy, temp edit dir
 **Smart Extraction**:
 Extracting an **Archive** directly into the destination when it has a single top-level **Entry**, or automatically wrapping its contents in a folder named after the **Archive** when it has multiple top-level **Entries**.
 _Avoid_: Auto-folder, unwrap, tar-bomb protection
+
+**Forced-Folder Extraction**:
+Extracting an **Archive** into a dedicated folder named after the **Archive** regardless of whether it has one or multiple top-level **Entries**.
+_Avoid_: Always-subfolder extract, extract-to-named-dir
+
+**Quick Compression**:
+One-click packaging from Finder directly into a `.zip` or `.7z` **Archive** using default settings without opening the **Compression Request** sheet.
+_Avoid_: Fast zip, instant pack, silent compress
+
+**Archive Integrity Test**:
+Verifying that every **Entry** in an **Archive** decodes without corruption, without writing extracted files to disk.
+_Avoid_: Dry-run extract, archive health check
+
+**Checksum**:
+A digest (`SHA-256`, `SHA-1`, or `CRC-32`) computed for a file or **Archive** to verify data integrity.
+_Avoid_: File fingerprint, hash sum

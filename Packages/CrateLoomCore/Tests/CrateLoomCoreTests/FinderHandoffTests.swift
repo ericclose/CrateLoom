@@ -30,19 +30,83 @@ struct FinderHandoffTests {
         #expect(request.archiveName == tempDir.lastPathComponent)
     }
 
+    @Test("Round-trips Extract Here and Extract To handoff URLs")
+    func roundTripsExtractActions() throws {
+        let archiveA = URL(fileURLWithPath: "/tmp/归档 1.7z")
+        let archiveB = URL(fileURLWithPath: "/tmp/bundle.tar.gz")
+
+        let extractHereURL = try FinderHandoff.makeExtractHereURL(for: [archiveA, archiveB])
+        #expect(extractHereURL.host == FinderHandoff.extractHereHost)
+        #expect(FinderHandoff.parseAction(from: extractHereURL) == .extractHere([archiveA, archiveB]))
+        #expect(FinderHandoff.parseCompressURL(extractHereURL) == nil)
+
+        let extractToURL = try FinderHandoff.makeExtractToURL(for: [archiveA])
+        #expect(extractToURL.host == FinderHandoff.extractToHost)
+        #expect(FinderHandoff.parseAction(from: extractToURL) == .extractTo([archiveA]))
+    }
+
+    @Test("Round-trips Quick Compression URLs for .zip and .7z with collision-safe naming")
+    func roundTripsQuickCompressionActions() throws {
+        let tempDir = try TestSupport.makeTempDir(prefix: "CrateLoomQuickCompress")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let noteURL = tempDir.appendingPathComponent("notes.md")
+        try Data("hello".utf8).write(to: noteURL)
+        // Pre-create collision file notes.zip to verify incrementing suffix
+        try Data("existing".utf8).write(to: tempDir.appendingPathComponent("notes.zip"))
+
+        #expect(CompressionRequest.suggestedArchiveFilename(for: [noteURL], format: .zip) == "notes.zip")
+        #expect(CompressionRequest.suggestedArchiveFilename(for: [noteURL], format: .sevenZip) == "notes.7z")
+
+        let quickZipURL = try FinderHandoff.makeQuickCompressURL(for: [noteURL], format: .zip)
+        #expect(quickZipURL.host == FinderHandoff.quickCompressZipHost)
+        #expect(FinderHandoff.parseAction(from: quickZipURL) == .quickCompress([noteURL.standardizedFileURL], .zip))
+
+        let zipReq = try #require(try FinderHandoff.makeQuickCompressionRequest(from: quickZipURL))
+        #expect(zipReq.format == .zip)
+        #expect(zipReq.compressionLevel == .normal)
+        #expect(zipReq.excludeMacOSMetadata == true)
+        #expect(zipReq.encryption == nil)
+        #expect(zipReq.archiveName == "notes (2)")
+
+        let quick7zURL = try FinderHandoff.makeQuickCompressURL(for: [noteURL], format: .sevenZip)
+        #expect(quick7zURL.host == FinderHandoff.quickCompressSevenZipHost)
+        let sevenZipReq = try #require(try FinderHandoff.makeQuickCompressionRequest(from: quick7zURL))
+        #expect(sevenZipReq.format == .sevenZip)
+        #expect(sevenZipReq.archiveName == "notes")
+    }
+
+    @Test("Detects when all selected URLs are supported Archives")
+    func detectsAllSupportedArchives() {
+        let zip = URL(fileURLWithPath: "/tmp/a.zip")
+        let sevenZip = URL(fileURLWithPath: "/tmp/b.7z")
+        let tarGz = URL(fileURLWithPath: "/tmp/c.tar.gz")
+        let text = URL(fileURLWithPath: "/tmp/readme.txt")
+
+        #expect(FinderHandoff.areAllSupportedArchives([]) == false)
+        #expect(FinderHandoff.areAllSupportedArchives([zip, sevenZip, tarGz]) == true)
+        #expect(FinderHandoff.areAllSupportedArchives([zip, text]) == false)
+    }
+
     @Test("Rejects empty source list and ignores unrelated URLs")
     func rejectsEmptyAndUnrelatedURLs() throws {
         #expect(throws: ArchiveEngineError.emptySources) {
             _ = try FinderHandoff.makeCompressURL(for: [])
         }
+        #expect(throws: ArchiveEngineError.emptySources) {
+            _ = try FinderHandoff.makeExtractHereURL(for: [])
+        }
+        #expect(throws: ArchiveEngineError.emptySources) {
+            _ = try FinderHandoff.makeExtractToURL(for: [])
+        }
 
         let unrelated = URL(string: "https://example.com/compress?path=/tmp/a")!
-        #expect(FinderHandoff.parseCompressURL(unrelated) == nil)
+        #expect(FinderHandoff.parseAction(from: unrelated) == nil)
 
         let wrongHost = URL(string: "crateloom://open?path=/tmp/a")!
-        #expect(FinderHandoff.parseCompressURL(wrongHost) == nil)
+        #expect(FinderHandoff.parseAction(from: wrongHost) == nil)
 
-        let noPaths = URL(string: "crateloom://compress")!
-        #expect(FinderHandoff.parseCompressURL(noPaths) == nil)
+        let noPaths = URL(string: "crateloom://extract-here")!
+        #expect(FinderHandoff.parseAction(from: noPaths) == nil)
     }
 }

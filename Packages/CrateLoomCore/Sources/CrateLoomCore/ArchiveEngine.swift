@@ -349,7 +349,7 @@ public struct ArchiveEngine: Sendable {
             }
         }
 
-        var args = ["a", "-t\(request.format.sevenZipTypeFlag)", "-bsp1", "-bb1"]
+        var args = ["a", "-t\(request.format.sevenZipTypeFlag)", request.compressionLevel.sevenZipFlag, "-bsp1", "-bb1"]
         if let encryption = request.encryption, !encryption.password.isEmpty {
             switch request.format {
             case .zip:

@@ -152,6 +152,52 @@ struct CompressionRequestTests {
         #expect(request.destinationDirectory.standardizedFileURL == dirA.standardizedFileURL)
         #expect(request.archiveName == "Alpha")
     }
+
+    @Test("Supports all 4 compression levels and Store preserves uncompressed size")
+    func supportsAllFourCompressionLevels() async throws {
+        let sevenZipURL = try TestSupport.locateSevenZip()
+        let tempDir = try TestSupport.makeTempDir(prefix: "CrateLoomLevels")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        // Highly compressible repetitive text so Store vs Maximum produces a clear size difference
+        let sampleFile = tempDir.appendingPathComponent("repetitive.txt")
+        let payload = String(repeating: "CrateLoom compression level verification payload.\n", count: 2000)
+        try Data(payload.utf8).write(to: sampleFile)
+        let originalSize = try FileManager.default.attributesOfItem(atPath: sampleFile.path)[.size] as? Int ?? 0
+
+        let engine = ArchiveEngine(sevenZipURL: sevenZipURL)
+        var zipSizes: [CompressionLevel: Int] = [:]
+
+        for level in CompressionLevel.allCases {
+            let zipReq = CompressionRequest(
+                sources: [sampleFile],
+                destinationDirectory: tempDir,
+                archiveName: "level-\(level.rawValue)",
+                format: .zip,
+                compressionLevel: level
+            )
+            let zipURL = try await engine.compress(zipReq)
+            let zipContents = try await engine.openArchive(at: zipURL)
+            #expect(zipContents.rootEntries.map(\.name) == ["repetitive.txt"])
+            zipSizes[level] = try FileManager.default.attributesOfItem(atPath: zipURL.path)[.size] as? Int ?? 0
+
+            let sevenZipReq = CompressionRequest(
+                sources: [sampleFile],
+                destinationDirectory: tempDir,
+                archiveName: "level-\(level.rawValue)",
+                format: .sevenZip,
+                compressionLevel: level
+            )
+            let sevenZipURLOut = try await engine.compress(sevenZipReq)
+            let sevenZipContents = try await engine.openArchive(at: sevenZipURLOut)
+            #expect(sevenZipContents.rootEntries.map(\.name) == ["repetitive.txt"])
+        }
+
+        let storeSize = try #require(zipSizes[.store])
+        let maximumSize = try #require(zipSizes[.maximum])
+        #expect(storeSize >= originalSize)
+        #expect(maximumSize < storeSize / 5)
+    }
 }
 
 private final class ProgressRecorder: @unchecked Sendable {

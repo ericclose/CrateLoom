@@ -47,6 +47,14 @@ struct CompressionRequestSheet: View {
                 .pickerStyle(.segmented)
                 .disabled(viewModel.isCompressing)
 
+                Picker("Compression Level", selection: $viewModel.request.compressionLevel) {
+                    ForEach(CompressionLevel.allCases) { level in
+                        Text(level.displayName).tag(level)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .disabled(viewModel.isCompressing)
+
                 LabeledContent("Destination") {
                     HStack(spacing: 8) {
                         Text(viewModel.request.destinationDirectory.path)

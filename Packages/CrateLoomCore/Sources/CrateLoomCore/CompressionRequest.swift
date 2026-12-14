@@ -19,6 +19,41 @@ public enum EditableArchiveFormat: String, Sendable, Equatable, CaseIterable, Id
     }
 }
 
+public enum CompressionLevel: String, Sendable, Equatable, CaseIterable, Identifiable {
+    case store
+    case fast
+    case normal
+    case maximum
+
+    public var id: String { rawValue }
+
+    public var sevenZipFlag: String {
+        switch self {
+        case .store:
+            return "-mx=0"
+        case .fast:
+            return "-mx=1"
+        case .normal:
+            return "-mx=5"
+        case .maximum:
+            return "-mx=7"
+        }
+    }
+
+    public var displayName: String {
+        switch self {
+        case .store:
+            return "Store"
+        case .fast:
+            return "Fast"
+        case .normal:
+            return "Normal"
+        case .maximum:
+            return "Maximum"
+        }
+    }
+}
+
 public struct OperationProgress: Sendable, Equatable {
     public let percentage: Int
     public let currentEntry: String?
@@ -53,6 +88,7 @@ public struct CompressionRequest: Sendable, Equatable {
     public var destinationDirectory: URL
     public var archiveName: String
     public var format: EditableArchiveFormat
+    public var compressionLevel: CompressionLevel
     public var excludeMacOSMetadata: Bool
     public var encryption: ArchiveEncryption?
 
@@ -73,6 +109,7 @@ public struct CompressionRequest: Sendable, Equatable {
         destinationDirectory: URL,
         archiveName: String,
         format: EditableArchiveFormat = .zip,
+        compressionLevel: CompressionLevel = .normal,
         excludeMacOSMetadata: Bool = true,
         encryption: ArchiveEncryption? = nil
     ) {
@@ -80,6 +117,7 @@ public struct CompressionRequest: Sendable, Equatable {
         self.destinationDirectory = destinationDirectory
         self.archiveName = archiveName
         self.format = format
+        self.compressionLevel = compressionLevel
         self.excludeMacOSMetadata = excludeMacOSMetadata
         self.encryption = encryption
     }
@@ -87,6 +125,7 @@ public struct CompressionRequest: Sendable, Equatable {
     public static func makeDefault(
         for sources: [URL],
         format: EditableArchiveFormat = .zip,
+        compressionLevel: CompressionLevel = .normal,
         excludeMacOSMetadata: Bool = true
     ) throws -> CompressionRequest {
         guard let first = sources.first else {
@@ -102,8 +141,23 @@ public struct CompressionRequest: Sendable, Equatable {
             destinationDirectory: destination,
             archiveName: uniqueName,
             format: format,
+            compressionLevel: compressionLevel,
             excludeMacOSMetadata: excludeMacOSMetadata
         )
+    }
+
+    public static func suggestedArchiveFilename(
+        for sources: [URL],
+        format: EditableArchiveFormat
+    ) -> String {
+        guard let first = sources.first else {
+            return "Archive.\(format.fileExtension)"
+        }
+        let destination = defaultDestinationDirectory(for: sources, fallback: first.deletingLastPathComponent())
+        let baseName = defaultBaseName(for: sources, destinationDirectory: destination)
+        let trimmed = baseName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sanitized = trimmed.isEmpty ? "Archive" : trimmed
+        return "\(sanitized).\(format.fileExtension)"
     }
 
     public static func uniqueArchiveName(
