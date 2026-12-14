@@ -324,7 +324,7 @@ struct ArchiveBrowserView: View {
         .background(
             WindowCloseGuard(
                 hasUnappliedEdits: { !viewModel.pendingModifiedEdits.isEmpty },
-                onUpdateAndClose: { await viewModel.writeBackAllPendingEditsSync() },
+                onUpdateAndClose: { await viewModel.writeBackAllPendingEdits() },
                 onDiscard: { viewModel.closeSession() }
             )
         )

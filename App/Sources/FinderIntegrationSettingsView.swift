@@ -73,7 +73,7 @@ struct FinderOnboardingBanner: View {
 
 struct FinderIntegrationSettingsView: View {
     @State private var status = FinderExtensionStatus.shared
-    @AppStorage("autoWritebackEnabled") private var autoWritebackEnabled = false
+    @AppStorage(AppPreferences.autoWritebackEnabled) private var autoWritebackEnabled = false
 
     var body: some View {
         Form {

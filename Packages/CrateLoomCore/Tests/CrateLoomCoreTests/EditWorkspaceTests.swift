@@ -73,8 +73,11 @@ struct EditWorkspaceTests {
         #expect(!FileManager.default.fileExists(atPath: workspaceFile.path))
     }
 
-    @Test("Re-encrypts written-back content in an encrypted Archive using the ArchiveSession password")
-    func writesBackEncryptedArchive() async throws {
+    @Test(
+        "Re-encrypts written-back content in an encrypted .zip or .7z Archive using the ArchiveSession password",
+        arguments: [EditableArchiveFormat.zip, EditableArchiveFormat.sevenZip]
+    )
+    func writesBackEncryptedArchive(format: EditableArchiveFormat) async throws {
         let sevenZipURL = try TestSupport.locateSevenZip()
         let tempDir = try TestSupport.makeTempDir(prefix: "CrateLoomEncEditWS")
         let editRoot = try TestSupport.makeTempDir(prefix: "CrateLoomEncEditRoot")
@@ -87,16 +90,16 @@ struct EditWorkspaceTests {
         try Data("v1 secret".utf8).write(to: secretFile)
 
         let engine = ArchiveEngine(sevenZipURL: sevenZipURL)
-        var req = try CompressionRequest.makeDefault(for: [secretFile], format: .zip)
-        req.encryption = ArchiveEncryption(password: "WritebackPass!")
-        let encZip = try await engine.compress(req)
+        var req = try CompressionRequest.makeDefault(for: [secretFile], format: format)
+        req.encryption = ArchiveEncryption(password: "WritebackPass!", encryptHeaders: false)
+        let encArchive = try await engine.compress(req)
 
-        let session = ArchiveSession(archiveURL: encZip, engine: engine, editWorkspaceRoot: editRoot)
+        let session = ArchiveSession(archiveURL: encArchive, engine: engine, editWorkspaceRoot: editRoot)
         let contents = try await session.open()
         let entry = try #require(contents.rootEntries.first { $0.name == "secret.txt" })
 
         // Locked session requires password before opening for edit
-        await #expect(throws: ArchiveEngineError.passwordRequired(encZip)) {
+        await #expect(throws: ArchiveEngineError.passwordRequired(encArchive)) {
             _ = try await session.openForEditing(entry: entry)
         }
 
@@ -110,12 +113,51 @@ struct EditWorkspaceTests {
         #expect(updatedEntry.uncompressedSize == UInt64("v2 updated secret".utf8.count))
 
         // Verify encrypted content decodes with original password
-        let verifyDir = tempDir.appendingPathComponent("verify-enc", isDirectory: true)
-        _ = try await engine.extractEntries(["secret.txt"], from: encZip, to: verifyDir, password: "WritebackPass!")
+        let verifyDir = tempDir.appendingPathComponent("verify-enc-\(format.rawValue)", isDirectory: true)
+        _ = try await engine.extractEntries(["secret.txt"], from: encArchive, to: verifyDir, password: "WritebackPass!")
         #expect(try Data(contentsOf: verifyDir.appendingPathComponent("secret.txt")) == Data("v2 updated secret".utf8))
 
         await session.close()
         #expect(!FileManager.default.fileExists(atPath: tracked.localURL.path))
+    }
+
+    @Test("Supports automatic callback-triggered writeback on external file save")
+    func supportsAutoWritebackOnExternalSave() async throws {
+        let sevenZipURL = try TestSupport.locateSevenZip()
+        let tempDir = try TestSupport.makeTempDir(prefix: "CrateLoomAutoWB")
+        let editRoot = try TestSupport.makeTempDir(prefix: "CrateLoomAutoWBRoot")
+        defer {
+            try? FileManager.default.removeItem(at: tempDir)
+            try? FileManager.default.removeItem(at: editRoot)
+        }
+
+        let fileURL = tempDir.appendingPathComponent("auto.txt")
+        try Data("before".utf8).write(to: fileURL)
+
+        let engine = ArchiveEngine(sevenZipURL: sevenZipURL)
+        let req = try CompressionRequest.makeDefault(for: [fileURL], format: .zip)
+        let zipURL = try await engine.compress(req)
+
+        let session = ArchiveSession(archiveURL: zipURL, engine: engine, editWorkspaceRoot: editRoot)
+        let contents = try await session.open()
+        let entry = try #require(contents.rootEntries.first { $0.name == "auto.txt" })
+
+        let writebackCompleted = EditChangeRecorder()
+        let tracked = try await session.openForEditing(entry: entry) { modified in
+            Task {
+                _ = try? await session.writeBackEdit(for: modified.entryPath)
+                writebackCompleted.record(modified)
+            }
+        }
+
+        try Data("auto-synced content".utf8).write(to: tracked.localURL, options: .atomic)
+        try await writebackCompleted.waitForChange(timeout: .seconds(3))
+
+        #expect(await session.hasUnappliedEdits() == false)
+        let verifyDir = tempDir.appendingPathComponent("verify-auto", isDirectory: true)
+        _ = try await engine.extractEntries(["auto.txt"], from: zipURL, to: verifyDir)
+        #expect(try Data(contentsOf: verifyDir.appendingPathComponent("auto.txt")) == Data("auto-synced content".utf8))
+        await session.close()
     }
 
     @Test("Ignoring an edit clears unapplied status without modifying the Archive")

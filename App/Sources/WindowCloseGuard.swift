@@ -3,7 +3,7 @@ import SwiftUI
 
 struct WindowCloseGuard: NSViewRepresentable {
     let hasUnappliedEdits: () -> Bool
-    let onUpdateAndClose: () async -> Void
+    let onUpdateAndClose: () async -> Bool
     let onDiscard: () -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -36,14 +36,14 @@ struct WindowCloseGuard: NSViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, NSWindowDelegate {
         var hasUnappliedEdits: () -> Bool
-        var onUpdateAndClose: () async -> Void
+        var onUpdateAndClose: () async -> Bool
         var onDiscard: () -> Void
         private weak var attachedWindow: NSWindow?
         private var bypassWarningOnce = false
 
         init(
             hasUnappliedEdits: @escaping () -> Bool,
-            onUpdateAndClose: @escaping () async -> Void,
+            onUpdateAndClose: @escaping () async -> Bool,
             onDiscard: @escaping () -> Void
         ) {
             self.hasUnappliedEdits = hasUnappliedEdits
@@ -78,9 +78,11 @@ struct WindowCloseGuard: NSViewRepresentable {
             switch response {
             case .alertFirstButtonReturn:
                 Task { @MainActor in
-                    await self.onUpdateAndClose()
-                    self.bypassWarningOnce = true
-                    sender.close()
+                    let succeeded = await self.onUpdateAndClose()
+                    if succeeded {
+                        self.bypassWarningOnce = true
+                        sender.close()
+                    }
                 }
                 return false
             case .alertSecondButtonReturn:

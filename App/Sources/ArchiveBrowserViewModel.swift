@@ -3,6 +3,10 @@ import CrateLoomCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum AppPreferences {
+    static let autoWritebackEnabled = "autoWritebackEnabled"
+}
+
 @MainActor
 @Observable
 final class ArchiveBrowserViewModel {
@@ -39,13 +43,16 @@ final class ArchiveBrowserViewModel {
         do {
             let engine = try engineProvider()
             let reusingExisting = session?.archiveURL.standardizedFileURL == url.standardizedFileURL
+            if !reusingExisting && !pendingModifiedEdits.isEmpty {
+                let canProceed = await confirmUnappliedEditsBeforeSwitch()
+                if !canProceed { return }
+            }
             let candidateSession = reusingExisting ? session! : ArchiveSession(archiveURL: url, engine: engine)
 
             do {
                 let loaded = try await candidateSession.open(filenameEncoding: filenameEncoding)
                 if !reusingExisting {
-                    previewURL = nil
-                    pendingModifiedEdits = []
+                    resetSessionUIState()
                     await session?.close()
                     session = candidateSession
                 }
@@ -86,8 +93,7 @@ final class ArchiveBrowserViewModel {
                     filenameEncoding: encoding
                 )
                 if session?.archiveURL.standardizedFileURL != candidateSession.archiveURL.standardizedFileURL {
-                    previewURL = nil
-                    pendingModifiedEdits = []
+                    resetSessionUIState()
                     await session?.close()
                     session = candidateSession
                 }
@@ -395,24 +401,64 @@ final class ArchiveBrowserViewModel {
         }
     }
 
-    func writeBackAllPendingEditsSync() async {
-        guard let activeSession = session else { return }
+    func writeBackAllPendingEdits() async -> Bool {
+        guard let activeSession = session else { return true }
         let encoding = selectedEncoding
         let paths = pendingModifiedEdits.map(\.entryPath)
         for path in paths {
-            if let updated = try? await activeSession.writeBackEdit(for: path, filenameEncoding: encoding) {
+            do {
+                let updated = try await activeSession.writeBackEdit(for: path, filenameEncoding: encoding)
                 contents = updated
                 pendingModifiedEdits.removeAll { $0.entryPath == path }
+            } catch {
+                errorMessage = error.localizedDescription
+                return false
             }
         }
+        return true
     }
 
     private func handleExternalEditDetected(_ modified: TrackedEdit) {
-        if UserDefaults.standard.bool(forKey: "autoWritebackEnabled") {
-            writeBackEdit(for: modified.entryPath)
-        } else if !pendingModifiedEdits.contains(where: { $0.entryPath == modified.entryPath }) {
+        if !pendingModifiedEdits.contains(where: { $0.entryPath == modified.entryPath }) {
             pendingModifiedEdits.append(modified)
         }
+        if UserDefaults.standard.bool(forKey: AppPreferences.autoWritebackEnabled) && !isBusy {
+            writeBackEdit(for: modified.entryPath)
+        }
+    }
+
+    private func drainAutoWritebackIfNeeded() {
+        guard UserDefaults.standard.bool(forKey: AppPreferences.autoWritebackEnabled),
+              !isBusy,
+              let next = pendingModifiedEdits.first
+        else {
+            return
+        }
+        writeBackEdit(for: next.entryPath)
+    }
+
+    private func confirmUnappliedEditsBeforeSwitch() async -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Unapplied Edits in Edit Workspace"
+        alert.informativeText = "Opening another Archive will close the current Archive Session and discard unapplied external edits."
+        alert.addButton(withTitle: "Update Archive & Continue")
+        alert.addButton(withTitle: "Discard & Continue")
+        alert.addButton(withTitle: "Cancel")
+
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            return await writeBackAllPendingEdits()
+        case .alertSecondButtonReturn:
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func resetSessionUIState() {
+        previewURL = nil
+        pendingModifiedEdits = []
     }
 
     private func runEditableOperation(
@@ -479,8 +525,7 @@ final class ArchiveBrowserViewModel {
     func closeSession() {
         activeOperationTask?.cancel()
         activeOperationTask = nil
-        previewURL = nil
-        pendingModifiedEdits = []
+        resetSessionUIState()
         let current = session
         session = nil
         isSessionUnlocked = false
@@ -514,6 +559,7 @@ final class ArchiveBrowserViewModel {
                 isBusy = false
                 busyLabel = ""
                 activeOperationTask = nil
+                drainAutoWritebackIfNeeded()
             }
             await operation()
         }
