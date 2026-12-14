@@ -2,67 +2,72 @@
   <defs>
     <!-- Soft M3 Elevation Shadows -->
     <filter id="m3CrateShadowA" x="-15%" y="-12%" width="130%" height="135%">
-      <feDropShadow dx="0" dy="22" stdDeviation="20" flood-color="#1D3166" flood-opacity="0.26"/>
+      <feDropShadow dx="0" dy="20" stdDeviation="18" flood-color="#1A2D63" flood-opacity="0.30"/>
     </filter>
     <filter id="m3CardShadowA" x="-15%" y="-15%" width="130%" height="135%">
-      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#1E3060" flood-opacity="0.14"/>
+      <feDropShadow dx="0" dy="8" stdDeviation="9" flood-color="#1B2E60" flood-opacity="0.16"/>
     </filter>
 
-    <!-- Full-Bleed M3 Surface Container Background (macOS applies squircle mask & shadow natively) -->
+    <!-- Rich Full-Bleed M3 Periwinkle-Sky Tonal Background (eliminates pale white-border look) -->
     <linearGradient id="m3BgA" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#F7F9FF"/>
-      <stop offset="55%" stop-color="#E6EEFF"/>
-      <stop offset="100%" stop-color="#CFE0FF"/>
+      <stop offset="0%" stop-color="#D8E6FF"/>
+      <stop offset="50%" stop-color="#B9D1FF"/>
+      <stop offset="100%" stop-color="#92B5FF"/>
     </linearGradient>
+    <radialGradient id="m3BgGlowA" cx="50%" cy="46%" r="54%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#92B5FF" stop-opacity="0"/>
+    </radialGradient>
 
-    <!-- M3 Primary Indigo Tonal Crate -->
+    <!-- M3 Primary Indigo Tonal Crate (richer contrast against periwinkle background) -->
     <linearGradient id="m3InteriorA" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#223872"/>
-      <stop offset="100%" stop-color="#16254E"/>
+      <stop offset="0%" stop-color="#1E336B"/>
+      <stop offset="100%" stop-color="#122047"/>
     </linearGradient>
     <linearGradient id="m3LeftA" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#5B7FE5"/>
-      <stop offset="100%" stop-color="#3D5EC2"/>
+      <stop offset="0%" stop-color="#5276E0"/>
+      <stop offset="100%" stop-color="#3555BA"/>
     </linearGradient>
     <linearGradient id="m3RightA" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#3E5EC0"/>
-      <stop offset="100%" stop-color="#294294"/>
+      <stop offset="0%" stop-color="#3756B8"/>
+      <stop offset="100%" stop-color="#223A8A"/>
     </linearGradient>
     <linearGradient id="m3FlapLeftA" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#94B2FF"/>
-      <stop offset="100%" stop-color="#698DF0"/>
+      <stop offset="0%" stop-color="#87A8FF"/>
+      <stop offset="100%" stop-color="#5E83EC"/>
     </linearGradient>
     <linearGradient id="m3FlapRightA" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#7698F5"/>
-      <stop offset="100%" stop-color="#4D70D6"/>
+      <stop offset="0%" stop-color="#6B8EF2"/>
+      <stop offset="100%" stop-color="#4366CE"/>
     </linearGradient>
 
-    <!-- M3 Tertiary Warm Apricot Woven Band -->
+    <!-- M3 Tertiary Vibrant Apricot Woven Band -->
     <linearGradient id="m3BeltLeftA" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#FFB88C"/>
-      <stop offset="100%" stop-color="#F58D5B"/>
+      <stop offset="0%" stop-color="#FFB482"/>
+      <stop offset="100%" stop-color="#F2814B"/>
     </linearGradient>
     <linearGradient id="m3BeltRightA" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#F08350"/>
-      <stop offset="100%" stop-color="#D46535"/>
+      <stop offset="0%" stop-color="#EB7A44"/>
+      <stop offset="100%" stop-color="#CC5C2A"/>
     </linearGradient>
 
     <!-- Crisp M3 Document Cards -->
     <linearGradient id="m3DocFrontA" x1="0%" y1="0%" x2="0%" y2="100%">
       <stop offset="0%" stop-color="#FFFFFF"/>
-      <stop offset="100%" stop-color="#F3F6FF"/>
+      <stop offset="100%" stop-color="#F2F6FF"/>
     </linearGradient>
   </defs>
 
-  <!-- Full-Bleed Opaque Background -->
+  <!-- Full-Bleed Rich M3 Background -->
   <rect x="0" y="0" width="1024" height="1024" fill="url(#m3BgA)"/>
+  <rect x="0" y="0" width="1024" height="1024" fill="url(#m3BgGlowA)"/>
 
-  <!-- Scaled-Up M3 Isometric Open Crate (~78% canvas fill) -->
-  <g transform="translate(512, 512) scale(1.32) translate(-512, -502)" filter="url(#m3CrateShadowA)">
+  <!-- Bold Scaled-Up M3 Isometric Open Crate (~88% canvas fill) -->
+  <g transform="translate(512, 514) scale(1.46) translate(-512, -502)" filter="url(#m3CrateShadowA)">
     <!-- Interior Cavity -->
     <path d="M 512,264 L 752,386 L 512,510 L 272,386 Z" fill="url(#m3InteriorA)"/>
 
-    <!-- Back Open Flaps (Softly Rounded M3 Geometry) -->
+    <!-- Back Open Flaps -->
     <path d="M 512,264 L 272,386 L 216,326 C 208,317 210,304 220,298 L 442,188 C 452,183 464,186 471,194 Z"
           fill="url(#m3FlapLeftA)"/>
     <path d="M 512,264 L 752,386 L 808,326 C 816,317 814,304 804,298 L 582,188 C 572,183 560,186 553,194 Z"
@@ -70,14 +75,14 @@
 
     <!-- Layered M3 Document Cards Peeking Out -->
     <g filter="url(#m3CardShadowA)">
-      <rect x="378" y="214" width="268" height="224" rx="30" fill="#CBD9FF" transform="rotate(-7 512 326)"/>
-      <rect x="378" y="232" width="268" height="224" rx="30" fill="#E3EBFF" transform="rotate(4 512 340)"/>
+      <rect x="378" y="214" width="268" height="224" rx="30" fill="#BFD2FF" transform="rotate(-7 512 326)"/>
+      <rect x="378" y="232" width="268" height="224" rx="30" fill="#DDE8FF" transform="rotate(4 512 340)"/>
       <rect x="378" y="252" width="268" height="234" rx="30" fill="url(#m3DocFrontA)"/>
       <!-- M3 Tonal Content Pills -->
-      <rect x="416" y="294" width="108" height="18" rx="9" fill="#F58D5B"/>
-      <rect x="416" y="330" width="192" height="14" rx="7" fill="#B6C8F7"/>
-      <rect x="416" y="360" width="156" height="14" rx="7" fill="#D5E0FC"/>
-      <rect x="416" y="390" width="174" height="14" rx="7" fill="#D5E0FC"/>
+      <rect x="414" y="292" width="114" height="20" rx="10" fill="#F2814B"/>
+      <rect x="414" y="328" width="196" height="16" rx="8" fill="#A6BEFA"/>
+      <rect x="414" y="358" width="160" height="16" rx="8" fill="#CAD9FC"/>
+      <rect x="414" y="388" width="178" height="16" rx="8" fill="#CAD9FC"/>
     </g>
 
     <!-- Front-Left Crate Wall -->
@@ -93,14 +98,14 @@
     <path d="M 752,530 L 512,654 L 512,734 L 752,610 Z" fill="url(#m3BeltRightA)"/>
 
     <!-- Clean M3 Geometric Weave Tiles on Belt -->
-    <g fill="#FFF5EE" opacity="0.55">
+    <g fill="#FFF5EE" opacity="0.58">
       <polygon points="304,568 344,588 344,606 304,586"/>
       <polygon points="366,600 406,620 406,638 366,618"/>
       <polygon points="428,632 468,652 468,670 428,650"/>
       <polygon points="334,606 374,626 374,644 334,624" opacity="0.55"/>
       <polygon points="396,638 436,658 436,676 396,656" opacity="0.55"/>
     </g>
-    <g fill="#FFF5EE" opacity="0.34">
+    <g fill="#FFF5EE" opacity="0.36">
       <polygon points="720,568 680,588 680,606 720,586"/>
       <polygon points="658,600 618,620 618,638 658,618"/>
       <polygon points="596,632 556,652 556,670 596,650"/>
@@ -115,11 +120,11 @@
           fill="url(#m3FlapRightA)"/>
 
     <!-- Subtle Center Edge Highlight -->
-    <line x1="512" y1="512" x2="512" y2="804" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="4" stroke-linecap="round"/>
+    <line x1="512" y1="512" x2="512" y2="804" stroke="#FFFFFF" stroke-opacity="0.32" stroke-width="5" stroke-linecap="round"/>
 
     <!-- Sleek M3 Pill Clasp -->
-    <rect x="478" y="646" width="68" height="86" rx="26" fill="#FFFFFF"/>
-    <rect x="496" y="668" width="32" height="42" rx="12" fill="#3D5EC2"/>
-    <rect x="506" y="678" width="12" height="22" rx="6" fill="#FFB88C"/>
+    <rect x="476" y="644" width="72" height="90" rx="28" fill="#FFFFFF"/>
+    <rect x="494" y="666" width="36" height="46" rx="13" fill="#3555BA"/>
+    <rect x="505" y="677" width="14" height="24" rx="7" fill="#FFB482"/>
   </g>
 </svg>
