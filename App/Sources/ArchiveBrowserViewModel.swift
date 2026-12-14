@@ -10,6 +10,9 @@ enum AppPreferences {
 @MainActor
 @Observable
 final class ArchiveBrowserViewModel {
+    private(set) var navigator = UnifiedBrowserNavigator()
+    private(set) var localItems: [LocalFileItem] = []
+    private(set) var localDirectoryError: String?
     private(set) var contents: ArchiveContents?
     private(set) var isLoading = false
     private(set) var isUnlocking = false
@@ -32,11 +35,132 @@ final class ArchiveBrowserViewModel {
     private var activeOperationTask: Task<Void, Never>?
     private let engineProvider: () throws -> ArchiveEngine
 
+    var isInArchiveMode: Bool {
+        contents != nil
+    }
+
+    var currentArchiveDirectoryPath: String {
+        navigator.location.archiveDirectoryPath ?? ""
+    }
+
+    var breadcrumbItems: [UnifiedBreadcrumbItem] {
+        navigator.breadcrumbItems()
+    }
+
+    var canStepUp: Bool {
+        navigator.canStepUp
+    }
+
+    var navigationTitle: String {
+        switch navigator.location {
+        case .archive(let archiveURL, _):
+            return archiveURL.lastPathComponent
+        case .localDirectory(let dirURL):
+            if dirURL == navigator.homeDirectory {
+                return "Home"
+            }
+            return dirURL.path == "/" ? "/" : dirURL.lastPathComponent
+        }
+    }
+
     init(engineProvider: @escaping () throws -> ArchiveEngine = {
         let sevenZipURL = try ArchiveEngine.resolveSevenZipURL()
         return ArchiveEngine(sevenZipURL: sevenZipURL)
     }) {
         self.engineProvider = engineProvider
+        loadLocalDirectory(navigator.homeDirectory)
+    }
+
+    // MARK: - Unified File Browser Navigation
+
+    func openLocalDirectory(_ url: URL) async {
+        guard !isBusy else {
+            errorMessage = "Another operation is currently in progress. Please wait for it to finish."
+            return
+        }
+        if session != nil && !pendingModifiedEdits.isEmpty {
+            let canProceed = await confirmUnappliedEditsBeforeSwitch()
+            if !canProceed { return }
+        }
+        if session != nil || contents != nil {
+            closeSession()
+        }
+        navigator.enterLocalDirectory(url)
+        loadLocalDirectory(url)
+    }
+
+    func refreshLocalDirectory() {
+        guard case .localDirectory(let url) = navigator.location else { return }
+        loadLocalDirectory(url)
+    }
+
+    func navigateToArchiveDirectory(_ directoryPath: String) {
+        navigator.navigateToArchiveDirectory(directoryPath)
+    }
+
+    func navigateToBreadcrumb(_ item: UnifiedBreadcrumbItem) async {
+        switch item.location {
+        case .localDirectory(let url):
+            await openLocalDirectory(url)
+        case .archive(let archiveURL, let directoryPath):
+            if contents?.url.standardizedFileURL == archiveURL.standardizedFileURL {
+                navigator.navigateToArchiveDirectory(directoryPath)
+            } else {
+                await openArchive(at: archiveURL)
+                if contents?.url.standardizedFileURL == archiveURL.standardizedFileURL {
+                    navigator.navigateToArchiveDirectory(directoryPath)
+                }
+            }
+        }
+    }
+
+    func stepUp() async {
+        switch navigator.previewStepUp() {
+        case .atRoot:
+            return
+        case .movedWithinArchive(let parentDir):
+            navigator.navigateToArchiveDirectory(parentDir)
+        case .movedToLocalDirectory(let parentURL),
+             .exitedArchiveToParentDirectory(let parentURL):
+            await openLocalDirectory(parentURL)
+        }
+    }
+
+    func localItem(for id: LocalFileItem.ID?) -> LocalFileItem? {
+        guard let id else { return nil }
+        return localItems.first { $0.id == id }
+    }
+
+    func localItems(for ids: Set<LocalFileItem.ID>) -> [LocalFileItem] {
+        localItems.filter { ids.contains($0.id) }
+    }
+
+    func trashLocalItems(_ items: [LocalFileItem]) {
+        guard !items.isEmpty else { return }
+        var firstError: Error?
+        for item in items {
+            do {
+                try FileManager.default.trashItem(at: item.url, resultingItemURL: nil)
+            } catch {
+                if firstError == nil {
+                    firstError = error
+                }
+            }
+        }
+        refreshLocalDirectory()
+        if let firstError {
+            errorMessage = firstError.localizedDescription
+        }
+    }
+
+    private func loadLocalDirectory(_ url: URL) {
+        localDirectoryError = nil
+        do {
+            localItems = try LocalDirectoryListing.listItems(in: url)
+        } catch {
+            localItems = []
+            localDirectoryError = error.localizedDescription
+        }
     }
 
     func openArchive(at url: URL, filenameEncoding: FilenameEncoding = .automatic) async {
@@ -221,12 +345,17 @@ final class ArchiveBrowserViewModel {
     // MARK: - Extraction
 
     private func activateSession(_ candidateSession: ArchiveSession, loaded: ArchiveContents) async {
-        if session?.archiveURL.standardizedFileURL != candidateSession.archiveURL.standardizedFileURL {
+        let isDifferentArchive = session?.archiveURL.standardizedFileURL != candidateSession.archiveURL.standardizedFileURL
+        if isDifferentArchive {
             resetSessionUIState()
             await session?.close()
             session = candidateSession
         }
         updateLoadedContents(loaded)
+        if isDifferentArchive || !navigator.location.isArchive {
+            navigator.enterArchive(loaded.url, directoryPath: "")
+        }
+        RecentArchivesStore.shared.record(loaded.url)
         selectedEncoding = loaded.filenameEncoding
         isSessionUnlocked = await candidateSession.hasVerifiedPassword
     }
@@ -489,7 +618,7 @@ final class ArchiveBrowserViewModel {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Unapplied Edits in Edit Workspace"
-        alert.informativeText = "Opening another Archive will close the current Archive Session and discard unapplied external edits."
+        alert.informativeText = "Leaving this Archive will close the current Archive Session and discard unapplied external edits."
         alert.addButton(withTitle: "Update Archive & Continue")
         alert.addButton(withTitle: "Discard & Continue")
         alert.addButton(withTitle: "Cancel")
@@ -577,6 +706,7 @@ final class ArchiveBrowserViewModel {
         resetSessionUIState()
         let current = session
         session = nil
+        contents = nil
         archiveFileSize = nil
         overallStatistics = nil
         isSessionUnlocked = false
@@ -620,6 +750,13 @@ final class ArchiveBrowserViewModel {
 
     private func updateLoadedContents(_ loaded: ArchiveContents) {
         contents = loaded
+        if case .archive(let activeURL, let dirPath) = navigator.location,
+           activeURL.standardizedFileURL == loaded.url.standardizedFileURL {
+            let validated = loaded.validatedDirectoryPath(dirPath)
+            if validated != dirPath {
+                navigator.navigateToArchiveDirectory(validated)
+            }
+        }
         let fileSize = Self.readFileSize(at: loaded.url)
         archiveFileSize = fileSize
         overallStatistics = loaded.overallStatistics(archiveFileSize: fileSize)

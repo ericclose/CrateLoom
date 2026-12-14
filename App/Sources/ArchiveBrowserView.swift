@@ -1,22 +1,33 @@
+import AppKit
 import CrateLoomCore
 import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
 
+private struct SidebarShortcut: Identifiable, Hashable {
+    let id: String
+    let title: String
+    let systemImage: String
+    let url: URL
+}
+
 struct ArchiveBrowserView: View {
     @Bindable var viewModel: ArchiveBrowserViewModel
-    @State private var selection: Set<ArchiveEntry.ID> = []
-    @State private var currentDirectoryPath = ""
+    @State private var archiveSelection: Set<ArchiveEntry.ID> = []
+    @State private var localSelection: Set<LocalFileItem.ID> = []
     @State private var compressionSheetViewModel: CompressionSheetViewModel?
     @State private var isDropTargeted = false
     @State private var isShowingNewFolderAlert = false
     @State private var isShowingInfoSheet = false
+    @State private var localInfoItem: LocalFileItem?
+    @State private var pendingTrashItems: [LocalFileItem] = []
     @State private var newFolderName = ""
     @State private var newFolderTargetDirectory = ""
     @State private var renamingEntry: ArchiveEntry?
     @State private var renameText = ""
     @AppStorage("hasDismissedFinderOnboarding") private var hasDismissedFinderOnboarding = false
     @State private var finderStatus = FinderExtensionStatus.shared
+    @State private var recentArchives = RecentArchivesStore.shared
 
     private static let byteFormatter: ByteCountFormatter = {
         let formatter = ByteCountFormatter()
@@ -24,251 +35,74 @@ struct ArchiveBrowserView: View {
         return formatter
     }()
 
+    private var sidebarShortcuts: [SidebarShortcut] {
+        let home = viewModel.navigator.homeDirectory
+        return [
+            SidebarShortcut(
+                id: "home",
+                title: "Home",
+                systemImage: "house",
+                url: home
+            ),
+            SidebarShortcut(
+                id: "desktop",
+                title: "Desktop",
+                systemImage: "menubar.dock.rectangle",
+                url: home.appendingPathComponent("Desktop", isDirectory: true)
+            ),
+            SidebarShortcut(
+                id: "downloads",
+                title: "Downloads",
+                systemImage: "arrow.down.circle",
+                url: home.appendingPathComponent("Downloads", isDirectory: true)
+            ),
+            SidebarShortcut(
+                id: "documents",
+                title: "Documents",
+                systemImage: "doc",
+                url: home.appendingPathComponent("Documents", isDirectory: true)
+            ),
+        ]
+    }
+
+    private var selectedLocalItems: [LocalFileItem] {
+        viewModel.localItems(for: localSelection)
+    }
+
+    private var selectedLocalArchives: [LocalFileItem] {
+        selectedLocalItems.filter(\.isArchive)
+    }
+
+    private var areAllSelectedLocalItemsArchives: Bool {
+        !selectedLocalItems.isEmpty && selectedLocalArchives.count == selectedLocalItems.count
+    }
+
+    private var selectedLocalRegularFiles: [LocalFileItem] {
+        selectedLocalItems.filter { !$0.isDirectory }
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            if !hasDismissedFinderOnboarding && !finderStatus.isEnabled {
-                FinderOnboardingBanner(
-                    onOpenSettings: {
-                        finderStatus.openSystemSettings()
-                    },
-                    onDismiss: {
-                        hasDismissedFinderOnboarding = true
-                    }
-                )
-                Divider()
-            }
-
-            ForEach(viewModel.pendingModifiedEdits) { modified in
-                HStack(spacing: 12) {
-                    Image(systemName: "pencil.circle.fill")
-                        .font(.title3)
-                        .foregroundStyle(.blue)
-                    Text("\"\(modified.localURL.lastPathComponent)\" was modified in an external app.")
-                        .font(.subheadline)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Spacer()
-                    Button("Ignore") {
-                        viewModel.ignoreEdit(for: modified.entryPath)
-                    }
-                    .controlSize(.small)
-                    .disabled(viewModel.isBusy)
-
-                    Button("Update Archive") {
-                        viewModel.writeBackEdit(for: modified.entryPath)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .disabled(viewModel.isBusy)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(.blue.opacity(0.1))
-                Divider()
-            }
-
-            Group {
-                if viewModel.isLoading {
-                    ProgressView("Opening Archive…")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if let contents = viewModel.contents {
-                    VStack(spacing: 0) {
-                        PathBreadcrumbBar(
-                            segments: contents.breadcrumbSegments(for: currentDirectoryPath),
-                            currentDirectoryPath: currentDirectoryPath,
-                            onNavigate: { navigate(to: $0) },
-                            onNavigateUp: { navigateToParent() }
-                        )
-                        Divider()
-                        archiveTable(contents)
-                    }
-                } else {
-                    emptyState
-                }
-            }
-
-            if viewModel.isBusy {
-                Divider()
-                HStack(spacing: 12) {
-                    ProgressView(value: Double(viewModel.operationProgress.percentage), total: 100)
-                        .frame(width: 180)
-                    Text(viewModel.operationProgress.currentEntry ?? viewModel.busyLabel)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Spacer()
-                    if let startDate = viewModel.operationStartDate {
-                        TimelineView(.periodic(from: startDate, by: 1)) { context in
-                            Text(ElapsedTimeFormatter.format(from: startDate, to: context.date))
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    Text("\(viewModel.operationProgress.percentage)%")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                    Button("Cancel") {
-                        viewModel.cancelActiveOperation()
-                    }
-                    .controlSize(.small)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(.bar)
-            }
-
-            if let contents = viewModel.contents, let overall = viewModel.overallStatistics {
-                Divider()
-                ArchiveStatusBar(
-                    contents: contents,
-                    overallStatistics: overall,
-                    selection: selection,
-                    isSessionUnlocked: viewModel.isSessionUnlocked
-                )
-            }
+        NavigationSplitView {
+            sidebarView
+                .navigationSplitViewColumnWidth(min: 170, ideal: 200, max: 260)
+        } detail: {
+            detailContentView
         }
-        .navigationTitle(viewModel.contents?.url.lastPathComponent ?? "CrateLoom")
+        .navigationTitle(viewModel.navigationTitle)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 if let contents = viewModel.contents {
-                    if !contents.isEditable {
-                        Label("Read-Only", systemImage: "lock.fill")
-                            .font(.caption)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(.orange.opacity(0.18), in: Capsule())
-                            .foregroundStyle(.orange)
-                            .help("Read-Only Archive: browsing and extraction only")
-                    }
-
-                    if contents.hasEncryptedEntries {
-                        if viewModel.isSessionUnlocked {
-                            Label("Unlocked", systemImage: "lock.open.fill")
-                                .font(.caption)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(.green.opacity(0.18), in: Capsule())
-                                .foregroundStyle(.green)
-                                .help("Unlocked for this Archive Session (cleared when window closes)")
-                        } else {
-                            Button {
-                                viewModel.requestUnlockForCurrentArchive()
-                            } label: {
-                                Label("Unlock", systemImage: "key.fill")
-                            }
-                            .help("Enter password for encrypted Entries in this Archive")
-                        }
-                    }
-
-                    if selection.count == 1,
-                       let onlyID = selection.first,
-                       let selectedEntry = viewModel.entry(for: onlyID),
-                       !selectedEntry.isDirectory {
-                        Button {
-                            Task {
-                                await viewModel.previewEntry(selectedEntry)
-                            }
-                        } label: {
-                            Label("Quick Look", systemImage: "eye")
-                        }
-                        .help("Preview selected Entry with Quick Look (Space)")
-                    }
-
-                    Button {
-                        viewModel.presentExtractAllPanel()
-                    } label: {
-                        Label("Extract All", systemImage: "arrow.down.doc")
-                    }
-                    .disabled(viewModel.isBusy)
-                    .help("Smart Extraction of the entire Archive")
-
-                    Button {
-                        viewModel.testCurrentArchive()
-                    } label: {
-                        Label("Test", systemImage: "checkmark.shield")
-                    }
-                    .disabled(viewModel.isBusy)
-                    .help("Run Archive Integrity Test")
-
-                    Button {
-                        isShowingInfoSheet = true
-                    } label: {
-                        Label("Info", systemImage: "info.circle")
-                    }
-                    .keyboardShortcut("i", modifiers: .command)
-                    .help("Show Archive Info and Checksums (⌘I)")
-
-                    if !selection.isEmpty {
-                        Button {
-                            viewModel.presentExtractSelectedPanel(entryIDs: selection)
-                        } label: {
-                            Label("Extract Selected", systemImage: "square.and.arrow.up")
-                        }
-                        .disabled(viewModel.isBusy)
-                        .help("Extract only the selected Entries")
-                    }
-
-                    if contents.isEditable {
-                        Button {
-                            viewModel.presentAddFilesPanel(targetDirectory: currentDirectoryPath)
-                        } label: {
-                            Label("Add Files", systemImage: "plus.circle")
-                        }
-                        .disabled(viewModel.isBusy)
-                        .help("Add files or folders into the current directory")
-
-                        Button {
-                            newFolderTargetDirectory = currentDirectoryPath
-                            newFolderName = ""
-                            isShowingNewFolderAlert = true
-                        } label: {
-                            Label("New Folder", systemImage: "folder.badge.plus")
-                        }
-                        .disabled(viewModel.isBusy)
-                        .help("Create a new folder in the current directory")
-
-                        if !selection.isEmpty {
-                            Button(role: .destructive) {
-                                let paths = Array(selection)
-                                selection.removeAll()
-                                viewModel.deleteEntries(paths)
-                            } label: {
-                                Label("Delete", systemImage: "trash")
-                            }
-                            .disabled(viewModel.isBusy)
-                            .help("Delete selected Entries from this Archive")
-                        }
-                    }
-
-                    Text(contents.format.rawValue.uppercased())
-                        .font(.caption.monospaced())
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(.quaternary, in: Capsule())
-
-                    if contents.format == .zip {
-                        Picker("Encoding", selection: Binding(
-                            get: { viewModel.selectedEncoding },
-                            set: { newEncoding in
-                                Task {
-                                    await viewModel.reload(with: newEncoding)
-                                }
-                            }
-                        )) {
-                            ForEach(FilenameEncoding.allCases) { encoding in
-                                Text(encoding.displayName).tag(encoding)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        .help("Filename encoding for legacy ZIP archives")
-                    }
+                    archiveToolbarItems(contents)
+                } else {
+                    localToolbarItems
                 }
+
                 Button {
                     viewModel.presentOpenPanel()
                 } label: {
                     Label("Open Archive", systemImage: "folder.badge.plus")
                 }
+                .help("Open an Archive file (⌘O)")
             }
         }
         .alert("Operation Failed", isPresented: Binding(
@@ -280,6 +114,26 @@ struct ArchiveBrowserView: View {
             }
         } message: {
             Text(viewModel.errorMessage ?? "")
+        }
+        .confirmationDialog(
+            trashConfirmationTitle,
+            isPresented: Binding(
+                get: { !pendingTrashItems.isEmpty },
+                set: { if !$0 { pendingTrashItems = [] } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Move to Trash", role: .destructive) {
+                let items = pendingTrashItems
+                pendingTrashItems = []
+                localSelection.subtract(items.map(\.id))
+                viewModel.trashLocalItems(items)
+            }
+            Button("Cancel", role: .cancel) {
+                pendingTrashItems = []
+            }
+        } message: {
+            Text("The selected item(s) will be moved to the Trash.")
         }
         .overlay {
             if isDropTargeted {
@@ -328,20 +182,21 @@ struct ArchiveBrowserView: View {
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
             handleDroppedProviders(providers)
         }
+        .onChange(of: viewModel.navigator.location) { _, _ in
+            archiveSelection.removeAll()
+            localSelection.removeAll()
+        }
         .onChange(of: viewModel.contents) { oldContents, newContents in
             guard let newContents else {
-                currentDirectoryPath = ""
-                selection.removeAll()
+                archiveSelection.removeAll()
                 isShowingInfoSheet = false
                 return
             }
             if oldContents?.url.standardizedFileURL != newContents.url.standardizedFileURL {
-                currentDirectoryPath = ""
-                selection.removeAll()
+                archiveSelection.removeAll()
             } else {
-                currentDirectoryPath = newContents.validatedDirectoryPath(currentDirectoryPath)
-                let visibleIDs = Set(newContents.entries(inDirectory: currentDirectoryPath).map(\.id))
-                selection = selection.intersection(visibleIDs)
+                let visibleIDs = Set(newContents.entries(inDirectory: viewModel.currentArchiveDirectoryPath).map(\.id))
+                archiveSelection = archiveSelection.intersection(visibleIDs)
             }
         }
         .sheet(item: $compressionSheetViewModel) { sheetViewModel in
@@ -350,6 +205,9 @@ struct ArchiveBrowserView: View {
                 onDismiss: { compressionSheetViewModel = nil },
                 onCreated: { createdURLs in
                     compressionSheetViewModel = nil
+                    if !viewModel.isInArchiveMode {
+                        viewModel.refreshLocalDirectory()
+                    }
                     if createdURLs.count == 1, let onlyURL = createdURLs.first {
                         Task {
                             await viewModel.openArchive(at: onlyURL)
@@ -392,6 +250,12 @@ struct ArchiveBrowserView: View {
                 .id(contents.url)
             }
         }
+        .sheet(item: $localInfoItem) { item in
+            LocalItemInfoSheet(item: item) {
+                localInfoItem = nil
+            }
+            .id(item.id)
+        }
         .quickLookPreview($viewModel.previewURL)
         .background(
             WindowCloseGuard(
@@ -400,116 +264,620 @@ struct ArchiveBrowserView: View {
                 onDiscard: { viewModel.closeSession() }
             )
         )
-        .frame(minWidth: 720, minHeight: 460)
+        .frame(minWidth: 780, minHeight: 480)
     }
 
-    func presentCompressPanel() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = true
-        panel.prompt = "Compress"
+    // MARK: - Sidebar
 
-        if panel.runModal() == .OK, !panel.urls.isEmpty {
-            presentCompressionSheet(for: panel.urls)
-        }
-    }
-
-    private func navigate(to directoryPath: String) {
-        currentDirectoryPath = ArchiveContents.normalizeDirectoryPath(directoryPath)
-        selection.removeAll()
-    }
-
-    private func navigateToParent() {
-        guard let parent = ArchiveContents.parentDirectory(of: currentDirectoryPath) else { return }
-        navigate(to: parent)
-    }
-
-    private func routeIncomingURLs(_ urls: [URL]) {
-        guard !urls.isEmpty else { return }
-        if urls.count == 1, let single = urls.first, ArchiveFormat.detect(from: single) != nil {
-            Task {
-                await viewModel.openArchive(at: single)
-            }
-        } else {
-            presentCompressionSheet(for: urls)
-        }
-    }
-
-    private func presentCompressionSheet(for sources: [URL]) {
-        do {
-            let request = try CompressionRequest.makeDefault(for: sources)
-            compressionSheetViewModel = CompressionSheetViewModel(request: request)
-        } catch {
-            viewModel.errorMessage = error.localizedDescription
-        }
-    }
-
-    private func handleDroppedProviders(
-        _ providers: [NSItemProvider],
-        targetDirectoryOverride: String? = nil
-    ) -> Bool {
-        let fileProviders = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
-        guard !fileProviders.isEmpty else { return false }
-
-        let targetDirectory = targetDirectoryOverride ?? currentDirectoryPath
-
-        Task {
-            var urls: [URL] = []
-            for provider in fileProviders {
-                if let url = await loadFileURL(from: provider) {
-                    urls.append(url)
+    private var sidebarView: some View {
+        List {
+            Section("Locations") {
+                ForEach(sidebarShortcuts) { shortcut in
+                    let isSelected = viewModel.navigator.location == .localDirectory(shortcut.url)
+                    Button {
+                        Task {
+                            await viewModel.openLocalDirectory(shortcut.url)
+                        }
+                    } label: {
+                        Label(shortcut.title, systemImage: shortcut.systemImage)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.vertical, 2)
+                    .padding(.horizontal, 6)
+                    .background(
+                        isSelected ? Color.accentColor.opacity(0.16) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 6)
+                    )
+                    .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
                 }
             }
-            if !urls.isEmpty {
-                if viewModel.contents?.isEditable == true {
-                    viewModel.addSources(urls, into: targetDirectory)
+
+            Section {
+                if recentArchives.urls.isEmpty {
+                    Text("No Recent Archives")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 2)
                 } else {
-                    routeIncomingURLs(urls)
+                    ForEach(recentArchives.urls, id: \.self) { archiveURL in
+                        let isActive = viewModel.contents?.url.standardizedFileURL == archiveURL.standardizedFileURL
+                        Button {
+                            Task {
+                                await viewModel.openArchive(at: archiveURL)
+                            }
+                        } label: {
+                            Label(archiveURL.lastPathComponent, systemImage: "archivebox")
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.vertical, 2)
+                        .padding(.horizontal, 6)
+                        .background(
+                            isActive ? Color.accentColor.opacity(0.16) : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 6)
+                        )
+                        .foregroundStyle(isActive ? Color.accentColor : Color.primary)
+                        .help(archiveURL.path)
+                        .contextMenu {
+                            Button("Open Archive") {
+                                Task {
+                                    await viewModel.openArchive(at: archiveURL)
+                                }
+                            }
+                            Button("Reveal in Finder") {
+                                NSWorkspace.shared.activateFileViewerSelecting([archiveURL])
+                            }
+                            Divider()
+                            Button("Remove from Recents") {
+                                recentArchives.remove(archiveURL)
+                            }
+                            Button("Clear Recent Archives") {
+                                recentArchives.clear()
+                            }
+                        }
+                    }
                 }
+            } header: {
+                Text("Recent Archives")
             }
         }
-        return true
+        .listStyle(.sidebar)
     }
 
-    private func loadFileURL(from provider: NSItemProvider) async -> URL? {
-        await withCheckedContinuation { continuation in
-            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
-                if let data = item as? Data, let url = URL(dataRepresentation: data, relativeTo: nil) {
-                    continuation.resume(returning: url)
-                } else if let url = item as? URL {
-                    continuation.resume(returning: url)
+    // MARK: - Detail Pane
+
+    private var detailContentView: some View {
+        VStack(spacing: 0) {
+            if !hasDismissedFinderOnboarding && !finderStatus.isEnabled {
+                FinderOnboardingBanner(
+                    onOpenSettings: {
+                        finderStatus.openSystemSettings()
+                    },
+                    onDismiss: {
+                        hasDismissedFinderOnboarding = true
+                    }
+                )
+                Divider()
+            }
+
+            ForEach(viewModel.pendingModifiedEdits) { modified in
+                HStack(spacing: 12) {
+                    Image(systemName: "pencil.circle.fill")
+                        .font(.title3)
+                        .foregroundStyle(.blue)
+                    Text("\"\(modified.localURL.lastPathComponent)\" was modified in an external app.")
+                        .font(.subheadline)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer()
+                    Button("Ignore") {
+                        viewModel.ignoreEdit(for: modified.entryPath)
+                    }
+                    .controlSize(.small)
+                    .disabled(viewModel.isBusy)
+
+                    Button("Update Archive") {
+                        viewModel.writeBackEdit(for: modified.entryPath)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .disabled(viewModel.isBusy)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(.blue.opacity(0.1))
+                Divider()
+            }
+
+            UnifiedBreadcrumbBar(
+                items: viewModel.breadcrumbItems,
+                canStepUp: viewModel.canStepUp,
+                onNavigate: { item in
+                    Task {
+                        await viewModel.navigateToBreadcrumb(item)
+                    }
+                },
+                onNavigateUp: {
+                    Task {
+                        await viewModel.stepUp()
+                    }
+                }
+            )
+            Divider()
+
+            Group {
+                if viewModel.isLoading {
+                    ProgressView("Opening Archive…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let contents = viewModel.contents {
+                    archiveTable(contents)
                 } else {
-                    continuation.resume(returning: nil)
+                    localDirectoryTable
                 }
+            }
+
+            if viewModel.isBusy {
+                Divider()
+                HStack(spacing: 12) {
+                    ProgressView(value: Double(viewModel.operationProgress.percentage), total: 100)
+                        .frame(width: 180)
+                    Text(viewModel.operationProgress.currentEntry ?? viewModel.busyLabel)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer()
+                    if let startDate = viewModel.operationStartDate {
+                        TimelineView(.periodic(from: startDate, by: 1)) { context in
+                            Text(ElapsedTimeFormatter.format(from: startDate, to: context.date))
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Text("\(viewModel.operationProgress.percentage)%")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    Button("Cancel") {
+                        viewModel.cancelActiveOperation()
+                    }
+                    .controlSize(.small)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(.bar)
+            }
+
+            Divider()
+            if let contents = viewModel.contents, let overall = viewModel.overallStatistics {
+                ArchiveStatusBar(
+                    contents: contents,
+                    overallStatistics: overall,
+                    selection: archiveSelection,
+                    isSessionUnlocked: viewModel.isSessionUnlocked
+                )
+            } else {
+                LocalStatusBar(
+                    items: viewModel.localItems,
+                    selection: localSelection
+                )
             }
         }
     }
 
-    private var emptyState: some View {
-        ContentUnavailableView {
-            Label("No Archive Open", systemImage: "archivebox")
-        } description: {
-            Text("Open a .zip, .7z, .tar.*, or .rar Archive to browse its Entries.")
-        } actions: {
-            HStack(spacing: 12) {
-                Button("Open Archive…") {
-                    viewModel.presentOpenPanel()
+    // MARK: - Toolbars
+
+    @ViewBuilder
+    private var localToolbarItems: some View {
+        Button {
+            if selectedLocalItems.isEmpty {
+                presentCompressPanel()
+            } else {
+                presentCompressionSheet(for: selectedLocalItems.map(\.url))
+            }
+        } label: {
+            Label("Compress…", systemImage: "archivebox.fill")
+        }
+        .help(selectedLocalItems.isEmpty
+              ? "Choose files or folders to compress"
+              : "Compress selected items into an Archive")
+
+        Menu {
+            Button("Extract Here (Smart)") {
+                extractSelectedLocalArchives(promptForDestination: false, strategy: .smart)
+            }
+            Button("Extract to Folder") {
+                extractSelectedLocalArchives(promptForDestination: false, strategy: .forcedFolder)
+            }
+            Button("Extract to…") {
+                extractSelectedLocalArchives(promptForDestination: true, strategy: .smart)
+            }
+        } label: {
+            Label("Extract", systemImage: "arrow.down.doc")
+        }
+        .disabled(!areAllSelectedLocalItemsArchives)
+        .help("Extract selected Archive(s)")
+
+        Button {
+            IntegrityTestWindowController.shared.present(archiveURLs: selectedLocalArchives.map(\.url))
+        } label: {
+            Label("Test", systemImage: "checkmark.shield")
+        }
+        .disabled(!areAllSelectedLocalItemsArchives)
+        .help("Run Archive Integrity Test on selected Archive(s)")
+
+        Button {
+            ChecksumWindowController.shared.present(
+                urls: selectedLocalRegularFiles.map(\.url),
+                algorithm: .all
+            )
+        } label: {
+            Label("Checksum", systemImage: "number")
+        }
+        .disabled(selectedLocalRegularFiles.isEmpty)
+        .help("Compute Checksums for selected file(s)")
+
+        Button {
+            if selectedLocalItems.count == 1, let only = selectedLocalItems.first {
+                localInfoItem = only
+            }
+        } label: {
+            Label("Info", systemImage: "info.circle")
+        }
+        .disabled(selectedLocalItems.count != 1)
+        .keyboardShortcut("i", modifiers: .command)
+        .help("Show Info for selected item (⌘I)")
+
+        Button {
+            revealLocalSelectionInFinder()
+        } label: {
+            Label("Reveal in Finder", systemImage: "folder")
+        }
+        .help("Reveal selected item(s) or current folder in Finder")
+
+        Button(role: .destructive) {
+            pendingTrashItems = selectedLocalItems
+        } label: {
+            Label("Move to Trash", systemImage: "trash")
+        }
+        .disabled(selectedLocalItems.isEmpty)
+        .help("Move selected item(s) to Trash")
+    }
+
+    @ViewBuilder
+    private func archiveToolbarItems(_ contents: ArchiveContents) -> some View {
+        if !contents.isEditable {
+            Label("Read-Only", systemImage: "lock.fill")
+                .font(.caption)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(.orange.opacity(0.18), in: Capsule())
+                .foregroundStyle(.orange)
+                .help("Read-Only Archive: browsing and extraction only")
+        }
+
+        if contents.hasEncryptedEntries {
+            if viewModel.isSessionUnlocked {
+                Label("Unlocked", systemImage: "lock.open.fill")
+                    .font(.caption)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(.green.opacity(0.18), in: Capsule())
+                    .foregroundStyle(.green)
+                    .help("Unlocked for this Archive Session (cleared when window closes)")
+            } else {
+                Button {
+                    viewModel.requestUnlockForCurrentArchive()
+                } label: {
+                    Label("Unlock", systemImage: "key.fill")
+                }
+                .help("Enter password for encrypted Entries in this Archive")
+            }
+        }
+
+        if archiveSelection.count == 1,
+           let onlyID = archiveSelection.first,
+           let selectedEntry = viewModel.entry(for: onlyID),
+           !selectedEntry.isDirectory {
+            Button {
+                Task {
+                    await viewModel.previewEntry(selectedEntry)
+                }
+            } label: {
+                Label("Quick Look", systemImage: "eye")
+            }
+            .help("Preview selected Entry with Quick Look (Space)")
+        }
+
+        Button {
+            viewModel.presentExtractAllPanel()
+        } label: {
+            Label("Extract All", systemImage: "arrow.down.doc")
+        }
+        .disabled(viewModel.isBusy)
+        .help("Smart Extraction of the entire Archive")
+
+        Button {
+            viewModel.testCurrentArchive()
+        } label: {
+            Label("Test", systemImage: "checkmark.shield")
+        }
+        .disabled(viewModel.isBusy)
+        .help("Run Archive Integrity Test")
+
+        Button {
+            isShowingInfoSheet = true
+        } label: {
+            Label("Info", systemImage: "info.circle")
+        }
+        .keyboardShortcut("i", modifiers: .command)
+        .help("Show Archive Info and Checksums (⌘I)")
+
+        if !archiveSelection.isEmpty {
+            Button {
+                viewModel.presentExtractSelectedPanel(entryIDs: archiveSelection)
+            } label: {
+                Label("Extract Selected", systemImage: "square.and.arrow.up")
+            }
+            .disabled(viewModel.isBusy)
+            .help("Extract only the selected Entries")
+        }
+
+        if contents.isEditable {
+            Button {
+                viewModel.presentAddFilesPanel(targetDirectory: viewModel.currentArchiveDirectoryPath)
+            } label: {
+                Label("Add Files", systemImage: "plus.circle")
+            }
+            .disabled(viewModel.isBusy)
+            .help("Add files or folders into the current directory")
+
+            Button {
+                newFolderTargetDirectory = viewModel.currentArchiveDirectoryPath
+                newFolderName = ""
+                isShowingNewFolderAlert = true
+            } label: {
+                Label("New Folder", systemImage: "folder.badge.plus")
+            }
+            .disabled(viewModel.isBusy)
+            .help("Create a new folder in the current directory")
+
+            if !archiveSelection.isEmpty {
+                Button(role: .destructive) {
+                    let paths = Array(archiveSelection)
+                    archiveSelection.removeAll()
+                    viewModel.deleteEntries(paths)
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+                .disabled(viewModel.isBusy)
+                .help("Delete selected Entries from this Archive")
+            }
+        }
+
+        Text(contents.format.rawValue.uppercased())
+            .font(.caption.monospaced())
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(.quaternary, in: Capsule())
+
+        if contents.format == .zip {
+            Picker("Encoding", selection: Binding(
+                get: { viewModel.selectedEncoding },
+                set: { newEncoding in
+                    Task {
+                        await viewModel.reload(with: newEncoding)
+                    }
+                }
+            )) {
+                ForEach(FilenameEncoding.allCases) { encoding in
+                    Text(encoding.displayName).tag(encoding)
+                }
+            }
+            .pickerStyle(.menu)
+            .help("Filename encoding for legacy ZIP archives")
+        }
+    }
+
+    // MARK: - Local Directory Table
+
+    @ViewBuilder
+    private var localDirectoryTable: some View {
+        if let error = viewModel.localDirectoryError {
+            ContentUnavailableView {
+                Label("Unable to Read Folder", systemImage: "folder.badge.questionmark")
+            } description: {
+                Text(error)
+            } actions: {
+                Button("Go to Home") {
+                    Task {
+                        await viewModel.openLocalDirectory(viewModel.navigator.homeDirectory)
+                    }
                 }
                 .buttonStyle(.borderedProminent)
-
-                Button("Compress Files…") {
-                    presentCompressPanel()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if viewModel.localItems.isEmpty {
+            ContentUnavailableView {
+                Label("Empty Folder", systemImage: "folder")
+            } description: {
+                Text("This folder has no visible files or Archives.")
+            } actions: {
+                if viewModel.canStepUp {
+                    Button("Go Up") {
+                        Task {
+                            await viewModel.stepUp()
+                        }
+                    }
                 }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            Table(of: LocalFileItem.self, selection: $localSelection) {
+                TableColumn("Name") { item in
+                    HStack(spacing: 6) {
+                        Image(systemName: localIconName(for: item))
+                            .foregroundStyle(localIconColor(for: item))
+                        Text(item.name)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) {
+                        openLocalItem(item)
+                    }
+                }
+                .width(min: 240, ideal: 340)
+
+                TableColumn("Size") { item in
+                    if let size = item.fileSize {
+                        Text(Self.byteFormatter.string(fromByteCount: Int64(clamping: size)))
+                            .monospacedDigit()
+                    } else {
+                        Text("—").foregroundStyle(.secondary)
+                    }
+                }
+                .width(min: 80, ideal: 100)
+
+                TableColumn("Kind") { item in
+                    Text(item.kindDescription)
+                        .foregroundStyle(item.isArchive ? .primary : .secondary)
+                        .lineLimit(1)
+                }
+                .width(min: 100, ideal: 130)
+
+                TableColumn("Modified") { item in
+                    if let date = item.modifiedDate {
+                        Text(date.formatted(date: .abbreviated, time: .shortened))
+                            .monospacedDigit()
+                    } else {
+                        Text("—").foregroundStyle(.secondary)
+                    }
+                }
+                .width(min: 140, ideal: 170)
+            } rows: {
+                ForEach(viewModel.localItems) { item in
+                    TableRow(item)
+                        .contextMenu {
+                            localContextMenu(for: item)
+                        }
+                }
+            }
+            .onKeyPress(.space) {
+                if viewModel.previewURL != nil {
+                    viewModel.previewURL = nil
+                    return .handled
+                }
+                guard localSelection.count == 1,
+                      let onlyID = localSelection.first,
+                      let item = viewModel.localItem(for: onlyID)
+                else {
+                    return .ignored
+                }
+                viewModel.previewURL = item.url
+                return .handled
             }
         }
     }
 
     @ViewBuilder
+    private func localContextMenu(for item: LocalFileItem) -> some View {
+        let targetItems: [LocalFileItem] = localSelection.contains(item.id)
+            ? selectedLocalItems
+            : [item]
+        let allArchives = !targetItems.isEmpty && targetItems.allSatisfy(\.isArchive)
+        let regularFiles = targetItems.filter { !$0.isDirectory }
+
+        if targetItems.count == 1 {
+            if item.isDirectory {
+                Button("Open Folder") {
+                    openLocalItem(item)
+                }
+            } else if item.isArchive {
+                Button("Open Archive") {
+                    openLocalItem(item)
+                }
+            } else {
+                Button("Quick Look") {
+                    viewModel.previewURL = item.url
+                }
+            }
+            Divider()
+        }
+
+        Button("Compress…") {
+            presentCompressionSheet(for: targetItems.map(\.url))
+        }
+
+        if allArchives {
+            Menu("Extract") {
+                Button("Extract Here (Smart)") {
+                    ExtractionWindowController.shared.present(
+                        archiveURLs: targetItems.map(\.url),
+                        promptForDestination: false,
+                        strategy: .smart
+                    )
+                }
+                Button("Extract to Folder") {
+                    ExtractionWindowController.shared.present(
+                        archiveURLs: targetItems.map(\.url),
+                        promptForDestination: false,
+                        strategy: .forcedFolder
+                    )
+                }
+                Button("Extract to…") {
+                    ExtractionWindowController.shared.present(
+                        archiveURLs: targetItems.map(\.url),
+                        promptForDestination: true,
+                        strategy: .smart
+                    )
+                }
+            }
+
+            Button("Test Integrity") {
+                IntegrityTestWindowController.shared.present(archiveURLs: targetItems.map(\.url))
+            }
+        }
+
+        if !regularFiles.isEmpty {
+            Button("Checksum") {
+                ChecksumWindowController.shared.present(
+                    urls: regularFiles.map(\.url),
+                    algorithm: .all
+                )
+            }
+        }
+
+        if targetItems.count == 1 {
+            Button("Info") {
+                localInfoItem = item
+            }
+        }
+
+        Button("Reveal in Finder") {
+            NSWorkspace.shared.activateFileViewerSelecting(targetItems.map(\.url))
+        }
+
+        Divider()
+
+        Button("Move to Trash…", role: .destructive) {
+            pendingTrashItems = targetItems
+        }
+    }
+
+    // MARK: - Archive Table
+
+    @ViewBuilder
     private func archiveTable(_ contents: ArchiveContents) -> some View {
-        let visibleEntries = contents.entries(inDirectory: currentDirectoryPath)
+        let currentDir = viewModel.currentArchiveDirectoryPath
+        let visibleEntries = contents.entries(inDirectory: currentDir)
         if visibleEntries.isEmpty {
-            let isRoot = currentDirectoryPath.isEmpty
+            let isRoot = currentDir.isEmpty
             ContentUnavailableView {
                 Label(
                     isRoot ? "Empty Archive" : "Empty Folder",
@@ -524,15 +892,15 @@ struct ArchiveBrowserView: View {
                         ? "This Archive contains no Entries."
                         : "This folder contains no Entries."))
             } actions: {
-                if !isRoot {
-                    Button("Go Up") {
-                        navigateToParent()
+                Button("Go Up") {
+                    Task {
+                        await viewModel.stepUp()
                     }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            Table(of: ArchiveEntry.self, selection: $selection) {
+            Table(of: ArchiveEntry.self, selection: $archiveSelection) {
                 TableColumn("Name") { entry in
                     HStack(spacing: 6) {
                         Label(
@@ -550,7 +918,7 @@ struct ArchiveBrowserView: View {
                     .contentShape(Rectangle())
                     .onTapGesture(count: 2) {
                         if entry.isDirectory {
-                            navigate(to: entry.path)
+                            viewModel.navigateToArchiveDirectory(entry.path)
                         } else if contents.isEditable {
                             Task {
                                 await viewModel.openEntryForEditing(entry)
@@ -601,7 +969,7 @@ struct ArchiveBrowserView: View {
                         .contextMenu {
                             if entry.isDirectory {
                                 Button("Open Folder") {
-                                    navigate(to: entry.path)
+                                    viewModel.navigateToArchiveDirectory(entry.path)
                                 }
                             } else {
                                 Button("Quick Look") {
@@ -630,7 +998,7 @@ struct ArchiveBrowserView: View {
                                     }
                                 }
                                 Button("Delete", role: .destructive) {
-                                    selection.remove(entry.id)
+                                    archiveSelection.remove(entry.id)
                                     viewModel.deleteEntries([entry.path])
                                 }
                             }
@@ -642,8 +1010,8 @@ struct ArchiveBrowserView: View {
                     viewModel.previewURL = nil
                     return .handled
                 }
-                guard selection.count == 1,
-                      let onlyID = selection.first,
+                guard archiveSelection.count == 1,
+                      let onlyID = archiveSelection.first,
                       let entry = viewModel.entry(for: onlyID),
                       !entry.isDirectory
                 else {
@@ -655,6 +1023,183 @@ struct ArchiveBrowserView: View {
                 return .handled
             }
         }
+    }
+
+    // MARK: - Helpers
+
+    private var trashConfirmationTitle: String {
+        if pendingTrashItems.count == 1, let only = pendingTrashItems.first {
+            return "Move \"\(only.name)\" to Trash?"
+        }
+        return "Move \(pendingTrashItems.count) items to Trash?"
+    }
+
+    private func localIconName(for item: LocalFileItem) -> String {
+        if item.isDirectory { return "folder.fill" }
+        if item.isArchive { return "archivebox.fill" }
+        return "doc"
+    }
+
+    private func localIconColor(for item: LocalFileItem) -> Color {
+        if item.isDirectory { return .blue }
+        if item.isArchive { return .accentColor }
+        return .secondary
+    }
+
+    private func openLocalItem(_ item: LocalFileItem) {
+        if item.isDirectory {
+            Task {
+                await viewModel.openLocalDirectory(item.url)
+            }
+        } else if item.isArchive {
+            Task {
+                await viewModel.openArchive(at: item.url)
+            }
+        } else {
+            NSWorkspace.shared.open(item.url)
+        }
+    }
+
+    private func extractSelectedLocalArchives(promptForDestination: Bool, strategy: ExtractionStrategy) {
+        let urls = selectedLocalArchives.map(\.url)
+        guard !urls.isEmpty else { return }
+        ExtractionWindowController.shared.present(
+            archiveURLs: urls,
+            promptForDestination: promptForDestination,
+            strategy: strategy
+        )
+    }
+
+    private func revealLocalSelectionInFinder() {
+        if !selectedLocalItems.isEmpty {
+            NSWorkspace.shared.activateFileViewerSelecting(selectedLocalItems.map(\.url))
+        } else if let dirURL = viewModel.navigator.location.localDirectoryURL {
+            NSWorkspace.shared.activateFileViewerSelecting([dirURL])
+        }
+    }
+
+    func presentCompressPanel() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.directoryURL = viewModel.navigator.location.localDirectoryURL
+        panel.prompt = "Compress"
+
+        if panel.runModal() == .OK, !panel.urls.isEmpty {
+            presentCompressionSheet(for: panel.urls)
+        }
+    }
+
+    private func routeIncomingURLs(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        if urls.count == 1, let single = urls.first, !single.hasDirectoryPath, ArchiveFormat.detect(from: single) != nil {
+            Task {
+                await viewModel.openArchive(at: single)
+            }
+        } else {
+            presentCompressionSheet(for: urls)
+        }
+    }
+
+    private func presentCompressionSheet(for sources: [URL]) {
+        do {
+            let request = try CompressionRequest.makeDefault(for: sources)
+            compressionSheetViewModel = CompressionSheetViewModel(request: request)
+        } catch {
+            viewModel.errorMessage = error.localizedDescription
+        }
+    }
+
+    private func handleDroppedProviders(
+        _ providers: [NSItemProvider],
+        targetDirectoryOverride: String? = nil
+    ) -> Bool {
+        let fileProviders = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
+        guard !fileProviders.isEmpty else { return false }
+
+        let targetDirectory = targetDirectoryOverride ?? viewModel.currentArchiveDirectoryPath
+
+        Task {
+            var urls: [URL] = []
+            for provider in fileProviders {
+                if let url = await loadFileURL(from: provider) {
+                    urls.append(url)
+                }
+            }
+            if !urls.isEmpty {
+                if viewModel.contents?.isEditable == true {
+                    viewModel.addSources(urls, into: targetDirectory)
+                } else {
+                    routeIncomingURLs(urls)
+                }
+            }
+        }
+        return true
+    }
+
+    private func loadFileURL(from provider: NSItemProvider) async -> URL? {
+        await withCheckedContinuation { continuation in
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                if let data = item as? Data, let url = URL(dataRepresentation: data, relativeTo: nil) {
+                    continuation.resume(returning: url)
+                } else if let url = item as? URL {
+                    continuation.resume(returning: url)
+                } else {
+                    continuation.resume(returning: nil)
+                }
+            }
+        }
+    }
+}
+
+private struct LocalStatusBar: View {
+    let items: [LocalFileItem]
+    let selection: Set<LocalFileItem.ID>
+
+    private static let byteFormatter: ByteCountFormatter = {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        return formatter
+    }()
+
+    var body: some View {
+        let selectedItems = items.filter { selection.contains($0.id) }
+        let activeItems = selectedItems.isEmpty ? items : selectedItems
+        let totalSize = activeItems.reduce(UInt64(0)) { $0 + ($1.fileSize ?? 0) }
+        let archiveCount = items.filter(\.isArchive).count
+        let folderCount = items.filter(\.isDirectory).count
+
+        HStack(spacing: 12) {
+            if !selectedItems.isEmpty {
+                Text("\(selectedItems.count) of \(items.count) selected")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            } else {
+                Text("\(items.count) \(items.count == 1 ? "item" : "items") (\(folderCount) \(folderCount == 1 ? "folder" : "folders"), \(archiveCount) \(archiveCount == 1 ? "Archive" : "Archives"))")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            Divider().frame(height: 12)
+
+            Text("Size: \(Self.byteFormatter.string(fromByteCount: Int64(clamping: totalSize)))")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+
+            Spacer()
+
+            Text("Local Folder")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .background(.bar)
     }
 }
 
@@ -674,7 +1219,6 @@ private struct ArchiveStatusBar: View {
         let activeStats = selection.isEmpty ? overallStatistics : contents.selectionStatistics(for: selection)
 
         HStack(spacing: 12) {
-            // Segment 1: Selected / Total Entries
             Text(entrySummary(overall: overallStatistics))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
@@ -682,7 +1226,6 @@ private struct ArchiveStatusBar: View {
 
             Divider().frame(height: 12)
 
-            // Segment 2: Original (Uncompressed) Size
             Text("Original: \(Self.byteFormatter.string(fromByteCount: Int64(clamping: activeStats.uncompressedSize)))")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
@@ -690,7 +1233,6 @@ private struct ArchiveStatusBar: View {
 
             Divider().frame(height: 12)
 
-            // Segment 3: Compressed Size & Ratio
             Text(compressedSummary(stats: activeStats))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
@@ -700,7 +1242,6 @@ private struct ArchiveStatusBar: View {
 
             Divider().frame(height: 12)
 
-            // Segment 4: Format & Encryption / Read-Only State
             Text(statusBadge)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -742,10 +1283,10 @@ private struct ArchiveStatusBar: View {
     }
 }
 
-private struct PathBreadcrumbBar: View {
-    let segments: [BreadcrumbSegment]
-    let currentDirectoryPath: String
-    let onNavigate: (String) -> Void
+private struct UnifiedBreadcrumbBar: View {
+    let items: [UnifiedBreadcrumbItem]
+    let canStepUp: Bool
+    let onNavigate: (UnifiedBreadcrumbItem) -> Void
     let onNavigateUp: () -> Void
 
     var body: some View {
@@ -755,7 +1296,7 @@ private struct PathBreadcrumbBar: View {
                     .font(.caption.weight(.semibold))
             }
             .buttonStyle(.borderless)
-            .disabled(currentDirectoryPath.isEmpty)
+            .disabled(!canStepUp)
             .keyboardShortcut(.upArrow, modifiers: .command)
             .help("Go to Parent Folder (⌘↑)")
 
@@ -765,24 +1306,24 @@ private struct PathBreadcrumbBar: View {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 4) {
-                        ForEach(Array(segments.enumerated()), id: \.element.id) { index, segment in
+                        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                             if index > 0 {
                                 Image(systemName: "chevron.right")
                                     .font(.caption2)
                                     .foregroundStyle(.tertiary)
                             }
 
-                            let isCurrent = segment.path == currentDirectoryPath
+                            let isCurrent = index == items.count - 1
                             Button {
                                 if !isCurrent {
-                                    onNavigate(segment.path)
+                                    onNavigate(item)
                                 }
                             } label: {
                                 HStack(spacing: 4) {
-                                    Image(systemName: index == 0 ? "archivebox" : "folder")
+                                    Image(systemName: iconName(for: item.kind))
                                         .font(.caption)
                                         .foregroundStyle(isCurrent ? .primary : .secondary)
-                                    Text(segment.title)
+                                    Text(item.title)
                                         .font(.caption.weight(isCurrent ? .semibold : .regular))
                                         .foregroundStyle(isCurrent ? .primary : .secondary)
                                         .lineLimit(1)
@@ -795,13 +1336,14 @@ private struct PathBreadcrumbBar: View {
                                 )
                             }
                             .buttonStyle(.plain)
-                            .id(segment.id)
+                            .id(item.id)
                         }
                     }
                 }
-                .onChange(of: currentDirectoryPath) { _, newPath in
+                .onChange(of: items.last?.id) { _, newID in
+                    guard let newID else { return }
                     withAnimation(.easeOut(duration: 0.15)) {
-                        proxy.scrollTo(newPath, anchor: .trailing)
+                        proxy.scrollTo(newID, anchor: .trailing)
                     }
                 }
             }
@@ -809,5 +1351,14 @@ private struct PathBreadcrumbBar: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .background(.bar)
+    }
+
+    private func iconName(for kind: UnifiedBreadcrumbItem.Kind) -> String {
+        switch kind {
+        case .root: return "internaldrive"
+        case .home: return "house"
+        case .folder: return "folder"
+        case .archive: return "archivebox"
+        }
     }
 }
