@@ -314,6 +314,10 @@ struct ArchiveBrowserView: View {
         .onChange(of: incomingPayloadID, initial: true) { _, newID in
             guard newID != nil, let payload = consumeIncomingPayload() else { return }
             switch payload.intent {
+            case .openArchive(let url):
+                Task {
+                    await viewModel.openArchive(at: url)
+                }
             case .compress(let request):
                 compressionSheetViewModel = CompressionSheetViewModel(request: request)
             case .quickCompress(let request):
@@ -322,11 +326,15 @@ struct ArchiveBrowserView: View {
                 routeIncomingURLs(urls)
             case .extractHere(let archiveURLs):
                 Task {
-                    await viewModel.extractArchivesFromFinder(archiveURLs, promptForDestination: false)
+                    await viewModel.extractArchivesFromFinder(archiveURLs, promptForDestination: false, strategy: .smart)
+                }
+            case .extractToFolder(let archiveURLs):
+                Task {
+                    await viewModel.extractArchivesFromFinder(archiveURLs, promptForDestination: false, strategy: .forcedFolder)
                 }
             case .extractTo(let archiveURLs):
                 Task {
-                    await viewModel.extractArchivesFromFinder(archiveURLs, promptForDestination: true)
+                    await viewModel.extractArchivesFromFinder(archiveURLs, promptForDestination: true, strategy: .smart)
                 }
             }
         }

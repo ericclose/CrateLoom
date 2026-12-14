@@ -86,7 +86,7 @@ final class ArchiveBrowserViewModel {
                     filenameEncoding: encoding
                 )
                 await activateSession(candidateSession, loaded: loaded)
-            case .openAndExtractAll(let candidateSession, _):
+            case .openAndExtractAll(let candidateSession, _, _):
                 let loaded = try await candidateSession.open(
                     password: password,
                     filenameEncoding: .automatic
@@ -120,12 +120,12 @@ final class ArchiveBrowserViewModel {
         switch postMode {
         case .openArchive, .unlockCurrent:
             break
-        case .openAndExtractAll(_, let destination):
-            startExtractAll(to: destination)
+        case .openAndExtractAll(_, let destination, let strategy):
+            startExtractAll(to: destination, strategy: strategy)
         case .unlockAndPreview(let entry):
             await previewEntry(entry)
-        case .unlockAndExtractAll(let destination):
-            startExtractAll(to: destination)
+        case .unlockAndExtractAll(let destination, let strategy):
+            startExtractAll(to: destination, strategy: strategy)
         case .unlockAndExtractEntries(let entries, let destination):
             startExtractEntries(entries, to: destination)
         case .unlockAndAddSources(let sources, let targetDirectory):
@@ -204,7 +204,11 @@ final class ArchiveBrowserViewModel {
 
     // MARK: - Extraction
 
-    func extractArchivesFromFinder(_ archiveURLs: [URL], promptForDestination: Bool) async {
+    func extractArchivesFromFinder(
+        _ archiveURLs: [URL],
+        promptForDestination: Bool,
+        strategy: ExtractionStrategy = .smart
+    ) async {
         guard !isBusy else {
             errorMessage = "Another operation is currently in progress. Please wait for it to finish."
             return
@@ -225,7 +229,7 @@ final class ArchiveBrowserViewModel {
 
         if supportedArchives.count == 1 {
             let destination = chosenDestination ?? firstArchive.deletingLastPathComponent()
-            await openAndExtractArchive(at: firstArchive, to: destination)
+            await openAndExtractArchive(at: firstArchive, to: destination, strategy: strategy)
             return
         }
 
@@ -242,6 +246,7 @@ final class ArchiveBrowserViewModel {
                         _ = try await batchSession.open(filenameEncoding: .automatic)
                         let extracted = try await batchSession.extractAll(
                             to: destination,
+                            strategy: strategy,
                             onProgress: { update in
                                 Task { @MainActor [weak self] in
                                     self?.operationProgress = update
@@ -269,7 +274,11 @@ final class ArchiveBrowserViewModel {
         }
     }
 
-    private func openAndExtractArchive(at url: URL, to destination: URL) async {
+    private func openAndExtractArchive(
+        at url: URL,
+        to destination: URL,
+        strategy: ExtractionStrategy
+    ) async {
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
@@ -286,11 +295,11 @@ final class ArchiveBrowserViewModel {
             do {
                 let loaded = try await candidateSession.open(filenameEncoding: .automatic)
                 await activateSession(candidateSession, loaded: loaded)
-                startExtractAll(to: destination)
+                startExtractAll(to: destination, strategy: strategy)
             } catch ArchiveEngineError.passwordRequired(let lockedURL) {
                 passwordPrompt = PasswordPromptState(
                     archiveURL: lockedURL,
-                    mode: .openAndExtractAll(session: candidateSession, destination: destination),
+                    mode: .openAndExtractAll(session: candidateSession, destination: destination, strategy: strategy),
                     errorMessage: nil
                 )
             }
@@ -323,13 +332,14 @@ final class ArchiveBrowserViewModel {
         startExtractEntries(selected, to: destination)
     }
 
-    func startExtractAll(to destination: URL) {
+    func startExtractAll(to destination: URL, strategy: ExtractionStrategy = .smart) {
         guard !isBusy, let activeSession = session else { return }
         runBusyOperation(label: "Extracting…") { [weak self] in
             guard let self else { return }
             do {
                 let extracted = try await activeSession.extractAll(
                     to: destination,
+                    strategy: strategy,
                     onProgress: { update in
                         Task { @MainActor [weak self] in
                             self?.operationProgress = update
@@ -345,7 +355,7 @@ final class ArchiveBrowserViewModel {
             } catch ArchiveEngineError.passwordRequired(let lockedURL) {
                 self.passwordPrompt = PasswordPromptState(
                     archiveURL: lockedURL,
-                    mode: .unlockAndExtractAll(destination: destination),
+                    mode: .unlockAndExtractAll(destination: destination, strategy: strategy),
                     errorMessage: nil
                 )
             } catch is CancellationError {

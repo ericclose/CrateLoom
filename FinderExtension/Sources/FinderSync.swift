@@ -22,6 +22,16 @@ final class FinderSync: FIFinderSync {
         let submenu = NSMenu(title: "CrateLoom")
 
         if FinderHandoff.areAllSupportedArchives(urls) {
+            if urls.count == 1 {
+                let openItem = NSMenuItem(
+                    title: "Open with CrateLoom",
+                    action: #selector(openSelected(_:)),
+                    keyEquivalent: ""
+                )
+                openItem.target = self
+                submenu.addItem(openItem)
+            }
+
             let extractHereItem = NSMenuItem(
                 title: "Extract Here",
                 action: #selector(extractHereSelected(_:)),
@@ -29,6 +39,23 @@ final class FinderSync: FIFinderSync {
             )
             extractHereItem.target = self
             submenu.addItem(extractHereItem)
+
+            let extractToFolderTitle: String
+            if urls.count == 1, let only = urls.first {
+                let folderName = Self.abbreviatedFilename(
+                    ArchiveFormat.stripArchiveExtension(from: only.lastPathComponent)
+                )
+                extractToFolderTitle = "Extract to \"\(folderName)/\""
+            } else {
+                extractToFolderTitle = "Extract to Separate Folders"
+            }
+            let extractToFolderItem = NSMenuItem(
+                title: extractToFolderTitle,
+                action: #selector(extractToFolderSelected(_:)),
+                keyEquivalent: ""
+            )
+            extractToFolderItem.target = self
+            submenu.addItem(extractToFolderItem)
 
             let extractToItem = NSMenuItem(
                 title: "Extract to…",
@@ -76,6 +103,15 @@ final class FinderSync: FIFinderSync {
         return rootMenu
     }
 
+    @objc private func openSelected(_ sender: AnyObject?) {
+        openHandoff { urls in
+            guard let first = urls.first else {
+                throw ArchiveEngineError.emptySources
+            }
+            return try FinderHandoff.makeOpenURL(for: first)
+        }
+    }
+
     @objc private func compressSelected(_ sender: AnyObject?) {
         openHandoff { try FinderHandoff.makeCompressURL(for: $0) }
     }
@@ -90,6 +126,10 @@ final class FinderSync: FIFinderSync {
 
     @objc private func extractHereSelected(_ sender: AnyObject?) {
         openHandoff { try FinderHandoff.makeExtractHereURL(for: $0) }
+    }
+
+    @objc private func extractToFolderSelected(_ sender: AnyObject?) {
+        openHandoff { try FinderHandoff.makeExtractToFolderURL(for: $0) }
     }
 
     @objc private func extractToSelected(_ sender: AnyObject?) {

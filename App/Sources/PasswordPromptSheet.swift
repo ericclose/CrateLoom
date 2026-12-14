@@ -3,10 +3,10 @@ import SwiftUI
 
 enum PasswordPromptMode {
     case openArchive(session: ArchiveSession, encoding: FilenameEncoding)
-    case openAndExtractAll(session: ArchiveSession, destination: URL)
+    case openAndExtractAll(session: ArchiveSession, destination: URL, strategy: ExtractionStrategy)
     case unlockCurrent
     case unlockAndPreview(entry: ArchiveEntry)
-    case unlockAndExtractAll(destination: URL)
+    case unlockAndExtractAll(destination: URL, strategy: ExtractionStrategy)
     case unlockAndExtractEntries(entries: [ArchiveEntry], destination: URL)
     case unlockAndAddSources(sources: [URL], targetDirectory: String)
     case unlockAndDeleteEntries(paths: [String])

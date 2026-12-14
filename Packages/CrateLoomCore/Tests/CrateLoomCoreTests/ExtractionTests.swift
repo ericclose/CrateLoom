@@ -46,6 +46,25 @@ struct ExtractionTests {
         #expect(multiExtracted.map(\.lastPathComponent) == ["loose-files"])
         #expect(FileManager.default.fileExists(atPath: destMulti.appendingPathComponent("loose-files/loose-files").path))
         #expect(FileManager.default.fileExists(atPath: destMulti.appendingPathComponent("loose-files/b.txt").path))
+
+        // 3. Forced-Folder Extraction wraps even a single-root Archive in a folder named after the Archive stem
+        let destForced = tempDir.appendingPathComponent("dest-forced", isDirectory: true)
+        let forcedExtracted = try await engine.extractAll(
+            from: singleZip,
+            to: destForced,
+            strategy: .forcedFolder
+        )
+        #expect(forcedExtracted.map(\.lastPathComponent) == ["single-root"])
+        #expect(FileManager.default.fileExists(atPath: destForced.appendingPathComponent("single-root/MyApp/app.txt").path))
+
+        // Running Forced-Folder Extraction a second time with default Keep Both creates a collision-safe folder
+        let forcedSecond = try await engine.extractAll(
+            from: singleZip,
+            to: destForced,
+            strategy: .forcedFolder
+        )
+        #expect(forcedSecond.map(\.lastPathComponent) == ["single-root (2)"])
+        #expect(FileManager.default.fileExists(atPath: destForced.appendingPathComponent("single-root (2)/MyApp/app.txt").path))
     }
 
     @Test("Selectively extracts chosen Entries directly into destination without unpacking full Archive")

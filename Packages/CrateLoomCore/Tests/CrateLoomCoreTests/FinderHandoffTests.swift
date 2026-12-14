@@ -30,15 +30,23 @@ struct FinderHandoffTests {
         #expect(request.archiveName == tempDir.lastPathComponent)
     }
 
-    @Test("Round-trips Extract Here and Extract To handoff URLs")
+    @Test("Round-trips Open, Extract Here, Extract to Folder, and Extract To handoff URLs")
     func roundTripsExtractActions() throws {
         let archiveA = URL(fileURLWithPath: "/tmp/归档 1.7z")
         let archiveB = URL(fileURLWithPath: "/tmp/bundle.tar.gz")
+
+        let openURL = try FinderHandoff.makeOpenURL(for: archiveA)
+        #expect(openURL.host == FinderHandoff.openHost)
+        #expect(FinderHandoff.parseAction(from: openURL) == .open(archiveA))
 
         let extractHereURL = try FinderHandoff.makeExtractHereURL(for: [archiveA, archiveB])
         #expect(extractHereURL.host == FinderHandoff.extractHereHost)
         #expect(FinderHandoff.parseAction(from: extractHereURL) == .extractHere([archiveA, archiveB]))
         #expect(FinderHandoff.parseCompressURL(extractHereURL) == nil)
+
+        let extractToFolderURL = try FinderHandoff.makeExtractToFolderURL(for: [archiveA, archiveB])
+        #expect(extractToFolderURL.host == FinderHandoff.extractToFolderHost)
+        #expect(FinderHandoff.parseAction(from: extractToFolderURL) == .extractToFolder([archiveA, archiveB]))
 
         let extractToURL = try FinderHandoff.makeExtractToURL(for: [archiveA])
         #expect(extractToURL.host == FinderHandoff.extractToHost)
@@ -105,13 +113,16 @@ struct FinderHandoffTests {
             _ = try FinderHandoff.makeExtractHereURL(for: [])
         }
         #expect(throws: ArchiveEngineError.emptySources) {
+            _ = try FinderHandoff.makeExtractToFolderURL(for: [])
+        }
+        #expect(throws: ArchiveEngineError.emptySources) {
             _ = try FinderHandoff.makeExtractToURL(for: [])
         }
 
         let unrelated = URL(string: "https://example.com/compress?path=/tmp/a")!
         #expect(FinderHandoff.parseAction(from: unrelated) == nil)
 
-        let wrongHost = URL(string: "crateloom://open?path=/tmp/a")!
+        let wrongHost = URL(string: "crateloom://unknown?path=/tmp/a")!
         #expect(FinderHandoff.parseAction(from: wrongHost) == nil)
 
         let noPaths = URL(string: "crateloom://extract-here")!

@@ -4,9 +4,11 @@ import SwiftUI
 
 enum IncomingIntent: Equatable {
     case openOrCompress([URL])
+    case openArchive(URL)
     case compress(CompressionRequest)
     case quickCompress(CompressionRequest)
     case extractHere([URL])
+    case extractToFolder([URL])
     case extractTo([URL])
 }
 
@@ -56,6 +58,10 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
         for url in urls {
             if let action = FinderHandoff.parseAction(from: url) {
                 switch action {
+                case .open(let archiveURL):
+                    if handoffIntent == nil {
+                        handoffIntent = .openArchive(archiveURL)
+                    }
                 case .compress(let sources):
                     if handoffIntent == nil, let request = try? CompressionRequest.makeDefault(for: sources) {
                         handoffIntent = .compress(request)
@@ -69,6 +75,10 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
                 case .extractHere(let archives):
                     if handoffIntent == nil {
                         handoffIntent = .extractHere(archives)
+                    }
+                case .extractToFolder(let archives):
+                    if handoffIntent == nil {
+                        handoffIntent = .extractToFolder(archives)
                     }
                 case .extractTo(let archives):
                     if handoffIntent == nil {

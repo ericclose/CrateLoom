@@ -1,23 +1,31 @@
 import Foundation
 
 public enum FinderHandoffAction: Sendable, Equatable {
+    case open(URL)
     case compress([URL])
     case quickCompress([URL], EditableArchiveFormat)
     case extractHere([URL])
+    case extractToFolder([URL])
     case extractTo([URL])
 }
 
 public enum FinderHandoff {
     public static let scheme = "crateloom"
+    public static let openHost = "open"
     public static let compressHost = "compress"
     public static let quickCompressZipHost = "quick-compress-zip"
     public static let quickCompressSevenZipHost = "quick-compress-7z"
     public static let extractHereHost = "extract-here"
+    public static let extractToFolderHost = "extract-to-folder"
     public static let extractToHost = "extract-to"
     private static let pathQueryName = "path"
 
     public static func areAllSupportedArchives(_ urls: [URL]) -> Bool {
         !urls.isEmpty && urls.allSatisfy { !$0.hasDirectoryPath && ArchiveFormat.detect(from: $0) != nil }
+    }
+
+    public static func makeOpenURL(for archive: URL) throws -> URL {
+        try makeActionURL(host: openHost, urls: [archive])
     }
 
     public static func makeCompressURL(for sources: [URL]) throws -> URL {
@@ -36,6 +44,10 @@ public enum FinderHandoff {
         try makeActionURL(host: extractHereHost, urls: archives)
     }
 
+    public static func makeExtractToFolderURL(for archives: [URL]) throws -> URL {
+        try makeActionURL(host: extractToFolderHost, urls: archives)
+    }
+
     public static func makeExtractToURL(for archives: [URL]) throws -> URL {
         try makeActionURL(host: extractToHost, urls: archives)
     }
@@ -49,6 +61,9 @@ public enum FinderHandoff {
         }
 
         switch host {
+        case openHost:
+            guard let first = urls.first else { return nil }
+            return .open(first)
         case compressHost:
             return .compress(urls)
         case quickCompressZipHost:
@@ -57,6 +72,8 @@ public enum FinderHandoff {
             return .quickCompress(urls, .sevenZip)
         case extractHereHost:
             return .extractHere(urls)
+        case extractToFolderHost:
+            return .extractToFolder(urls)
         case extractToHost:
             return .extractTo(urls)
         default:

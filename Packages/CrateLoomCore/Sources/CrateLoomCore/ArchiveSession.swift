@@ -82,6 +82,7 @@ public actor ArchiveSession {
 
     public func extractAll(
         to destinationDirectory: URL,
+        strategy: ExtractionStrategy = .smart,
         onProgress: (@Sendable (CompressionProgress) -> Void)? = nil,
         onConflict: ConflictHandler? = nil
     ) async throws -> [URL] {
@@ -91,6 +92,7 @@ public actor ArchiveSession {
         return try await engine.extractAll(
             from: archiveURL,
             to: destinationDirectory,
+            strategy: strategy,
             password: verifiedPassword,
             onProgress: onProgress,
             onConflict: onConflict

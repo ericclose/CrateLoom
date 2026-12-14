@@ -1,9 +1,17 @@
 import Foundation
 
+public enum ExtractionStrategy: Sendable, Equatable {
+    /// Smart Extraction: unpack directly when there is a single top-level Entry; otherwise wrap in a folder named after the Archive.
+    case smart
+    /// Forced-Folder Extraction: always wrap extracted contents in a folder named after the Archive.
+    case forcedFolder
+}
+
 extension ArchiveEngine {
     public func extractAll(
         from archiveURL: URL,
         to destinationDirectory: URL,
+        strategy: ExtractionStrategy = .smart,
         password: String? = nil,
         onProgress: (@Sendable (OperationProgress) -> Void)? = nil,
         onConflict: ConflictHandler? = nil
@@ -24,8 +32,9 @@ extension ArchiveEngine {
 
             let resolver = ConflictResolver(handler: onConflict)
 
-            // Smart Extraction: 1 top-level Entry -> place directly; multiple -> wrap in folder named after Archive
-            if stagedTopLevel.count <= 1 {
+            // Smart Extraction wraps only multi-root Archives; Forced-Folder Extraction always wraps in a named folder.
+            let shouldWrapInFolder = strategy == .forcedFolder || stagedTopLevel.count > 1
+            if !shouldWrapInFolder {
                 var placed: [URL] = []
                 for entryURL in stagedTopLevel {
                     try Task.checkCancellation()
