@@ -5,5 +5,6 @@ DerivedData/
 dist/
 CrateLoom.xcodeproj/
 App/Resources/Info.plist
+FinderExtension/Resources/Info.plist
 *.xcworkspace/xcuserdata/
 *.xcuserstate

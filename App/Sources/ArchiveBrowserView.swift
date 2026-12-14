@@ -1,4 +1,5 @@
 import CrateLoomCore
+import FinderSync
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -7,8 +8,10 @@ struct ArchiveBrowserView: View {
     @State private var selection: ArchiveEntry.ID?
     @State private var compressionSheetViewModel: CompressionSheetViewModel?
     @State private var isDropTargeted = false
-    let incomingURLs: [URL]
-    let onConsumeIncomingURLs: () -> Void
+    @AppStorage("hasDismissedFinderOnboarding") private var hasDismissedFinderOnboarding = false
+    @State private var isFinderExtensionEnabled = FIFinderSyncController.isExtensionEnabled
+    let incomingPayload: IncomingPayload?
+    let onConsumeIncomingPayload: () -> Void
 
     private static let byteFormatter: ByteCountFormatter = {
         let formatter = ByteCountFormatter()
@@ -17,14 +20,28 @@ struct ArchiveBrowserView: View {
     }()
 
     var body: some View {
-        Group {
-            if viewModel.isLoading {
-                ProgressView("Opening Archive…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let contents = viewModel.contents {
-                archiveTable(contents)
-            } else {
-                emptyState
+        VStack(spacing: 0) {
+            if !hasDismissedFinderOnboarding && !isFinderExtensionEnabled {
+                FinderOnboardingBanner(
+                    onOpenSettings: {
+                        FIFinderSyncController.showExtensionManagementInterface()
+                    },
+                    onDismiss: {
+                        hasDismissedFinderOnboarding = true
+                    }
+                )
+                Divider()
+            }
+
+            Group {
+                if viewModel.isLoading {
+                    ProgressView("Opening Archive…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let contents = viewModel.contents {
+                    archiveTable(contents)
+                } else {
+                    emptyState
+                }
             }
         }
         .navigationTitle(viewModel.contents?.url.lastPathComponent ?? "CrateLoom")
@@ -118,10 +135,10 @@ struct ArchiveBrowserView: View {
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
             handleDroppedProviders(providers)
         }
-        .onChange(of: incomingURLs, initial: true) { _, newURLs in
-            guard !newURLs.isEmpty else { return }
-            routeIncomingURLs(newURLs)
-            onConsumeIncomingURLs()
+        .onChange(of: incomingPayload, initial: true) { _, payload in
+            guard let payload, !payload.urls.isEmpty else { return }
+            routeIncomingURLs(payload.urls, forceCompress: payload.forceCompress)
+            onConsumeIncomingPayload()
         }
         .sheet(item: $compressionSheetViewModel) { sheetViewModel in
             CompressionRequestSheet(
@@ -162,9 +179,9 @@ struct ArchiveBrowserView: View {
         }
     }
 
-    private func routeIncomingURLs(_ urls: [URL]) {
+    private func routeIncomingURLs(_ urls: [URL], forceCompress: Bool = false) {
         guard !urls.isEmpty else { return }
-        if urls.count == 1, let single = urls.first, ArchiveFormat.detect(from: single) != nil {
+        if !forceCompress, urls.count == 1, let single = urls.first, ArchiveFormat.detect(from: single) != nil {
             Task {
                 await viewModel.openArchive(at: single)
             }
