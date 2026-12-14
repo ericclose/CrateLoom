@@ -68,6 +68,7 @@ verify_app_bundle() {
   [[ -d "${appex}" ]] || { echo "FAIL: Finder Sync Extension missing at ${appex}" >&2; exit 1; }
   check_binary_linkage "${appex}/Contents/MacOS/CrateLoomFinderExtension"
 
+  assert_plist_value "${appex}/Contents/Info.plist" ":CFBundleIdentifier" "com.crateloom.app.FinderExtension" "Finder Sync Extension CFBundleIdentifier"
   assert_plist_value "${appex}/Contents/Info.plist" ":NSExtension:NSExtensionPointIdentifier" "com.apple.FinderSync" "Finder Sync Extension point"
 
   local ext_entitlements
@@ -75,6 +76,7 @@ verify_app_bundle() {
   [[ "${ext_entitlements}" == *"com.apple.security.app-sandbox"* ]] || { echo "FAIL: Finder Sync Extension missing App Sandbox entitlement" >&2; exit 1; }
 
   local info_plist="${app}/Contents/Info.plist"
+  assert_plist_value "${info_plist}" ":CFBundleIdentifier" "com.crateloom.app" "App CFBundleIdentifier"
   assert_plist_value "${info_plist}" ":NSServices:0:NSMessage" "compressSelectedFiles" "NSServices message"
   assert_plist_value "${info_plist}" ":CFBundleURLTypes:0:CFBundleURLSchemes:0" "crateloom" "CFBundleURLTypes scheme"
   assert_plist_value "${info_plist}" ":LSMinimumSystemVersion" "14.0" "LSMinimumSystemVersion"
