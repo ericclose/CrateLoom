@@ -106,9 +106,9 @@ struct CompressionRequestSheet: View {
                         }
                     }
                     .pickerStyle(.menu)
-                    .disabled(viewModel.isCompressing || !viewModel.request.format.supportsSplitVolumes)
+                    .disabled(viewModel.isCompressing || !viewModel.canUseSplitVolumes)
 
-                    if !viewModel.request.format.supportsSplitVolumes {
+                    if !viewModel.canUseSplitVolumes {
                         Text("Split Archive volumes are available for ZIP and 7-Zip formats.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -119,8 +119,8 @@ struct CompressionRequestSheet: View {
                                 .frame(width: 100)
                                 .disabled(viewModel.isCompressing)
                             Picker("", selection: $viewModel.customSplitUnit) {
-                                Text("MB").tag(SplitVolumeUnit.megabytes)
-                                Text("GB").tag(SplitVolumeUnit.gigabytes)
+                                Text(SplitVolumeUnit.megabytes.displayName).tag(SplitVolumeUnit.megabytes)
+                                Text(SplitVolumeUnit.gigabytes.displayName).tag(SplitVolumeUnit.gigabytes)
                             }
                             .labelsHidden()
                             .frame(width: 72)
@@ -170,7 +170,7 @@ struct CompressionRequestSheet: View {
                 VStack(alignment: .leading, spacing: 6) {
                     ProgressView(value: Double(viewModel.progress.percentage), total: 100)
                     HStack(spacing: 10) {
-                        Text(viewModel.batchProgressLabel ?? viewModel.progress.currentEntry ?? "Preparing…")
+                        Text(viewModel.separateProgressLabel ?? viewModel.progress.currentEntry ?? "Preparing…")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)

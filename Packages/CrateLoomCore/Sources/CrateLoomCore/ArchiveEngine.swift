@@ -443,14 +443,21 @@ public struct ArchiveEngine: Sendable {
         let activeSplitVolume = request.format.supportsSplitVolumes ? request.splitVolumeSize : nil
         let tempBaseName = ".CrateLoom-\(UUID().uuidString).tmp.\(request.format.fileExtension)"
         let tempURL = request.destinationDirectory.appendingPathComponent(tempBaseName)
+        let matchingTempVolumes: () -> [URL] = {
+            let volumePrefix = tempBaseName + "."
+            return ((try? fm.contentsOfDirectory(
+                at: request.destinationDirectory,
+                includingPropertiesForKeys: nil
+            )) ?? [])
+                .filter { $0.lastPathComponent.hasPrefix(volumePrefix) }
+                .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        }
         defer {
             if fm.fileExists(atPath: tempURL.path) {
                 try? fm.removeItem(at: tempURL)
             }
-            if activeSplitVolume != nil,
-               let siblings = try? fm.contentsOfDirectory(at: request.destinationDirectory, includingPropertiesForKeys: nil) {
-                let volumePrefix = tempBaseName + "."
-                for file in siblings where file.lastPathComponent.hasPrefix(volumePrefix) {
+            if activeSplitVolume != nil {
+                for file in matchingTempVolumes() {
                     try? fm.removeItem(at: file)
                 }
             }
@@ -569,27 +576,25 @@ public struct ArchiveEngine: Sendable {
         )
 
         if activeSplitVolume != nil {
-            let volumePrefix = tempBaseName + "."
-            let generatedVolumes = (try fm.contentsOfDirectory(
-                at: request.destinationDirectory,
-                includingPropertiesForKeys: nil
-            ))
-            .filter { $0.lastPathComponent.hasPrefix(volumePrefix) }
-            .sorted { $0.lastPathComponent < $1.lastPathComponent }
-
+            let generatedVolumes = matchingTempVolumes()
             if !generatedVolumes.isEmpty {
-                var firstFinalVolume: URL?
-                for volume in generatedVolumes {
-                    let suffix = String(volume.lastPathComponent.dropFirst(tempBaseName.count))
-                    let destinationVolume = request.destinationDirectory
-                        .appendingPathComponent(finalURL.lastPathComponent + suffix)
-                    try fm.moveItem(at: volume, to: destinationVolume)
-                    if firstFinalVolume == nil {
-                        firstFinalVolume = destinationVolume
+                var movedVolumes: [URL] = []
+                do {
+                    for volume in generatedVolumes {
+                        let suffix = String(volume.lastPathComponent.dropFirst(tempBaseName.count))
+                        let destinationVolume = request.destinationDirectory
+                            .appendingPathComponent(finalURL.lastPathComponent + suffix)
+                        try fm.moveItem(at: volume, to: destinationVolume)
+                        movedVolumes.append(destinationVolume)
                     }
+                } catch {
+                    for moved in movedVolumes {
+                        try? fm.removeItem(at: moved)
+                    }
+                    throw error
                 }
                 progressTracker.finish()
-                return firstFinalVolume ?? finalURL
+                return movedVolumes.first ?? finalURL
             }
         }
 

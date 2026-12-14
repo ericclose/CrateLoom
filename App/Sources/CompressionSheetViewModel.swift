@@ -59,7 +59,13 @@ final class CompressionSheetViewModel: Identifiable {
         }
     }
 
-    var splitPreset: SplitVolumePreset = .off
+    var splitPreset: SplitVolumePreset = .off {
+        didSet {
+            if oldValue != splitPreset {
+                recomputeUniqueNameIfNeeded()
+            }
+        }
+    }
     var customSplitValue = "200"
     var customSplitUnit: SplitVolumeUnit = .megabytes
 
@@ -72,7 +78,7 @@ final class CompressionSheetViewModel: Identifiable {
     private var hasCustomArchiveName = false
     private(set) var isCompressing = false
     private(set) var progress = CompressionProgress(percentage: 0)
-    private(set) var batchProgressLabel: String?
+    private(set) var separateProgressLabel: String?
     private(set) var compressionStartDate: Date?
     var errorMessage: String?
 
@@ -94,6 +100,10 @@ final class CompressionSheetViewModel: Identifiable {
 
     var canUseSeparateArchivesMode: Bool {
         request.sources.count > 1
+    }
+
+    var canUseSplitVolumes: Bool {
+        request.format.supportsSplitVolumes
     }
 
     var canUseSingleFileFormats: Bool {
@@ -174,7 +184,7 @@ final class CompressionSheetViewModel: Identifiable {
         isCompressing = true
         errorMessage = nil
         progress = CompressionProgress(percentage: 0)
-        batchProgressLabel = nil
+        separateProgressLabel = nil
         compressionStartDate = Date()
 
         var snapshot = request
@@ -189,6 +199,11 @@ final class CompressionSheetViewModel: Identifiable {
         snapshot.splitVolumeSize = resolvedSplitVolumeSize
 
         let runSeparate = isSeparateArchivesMode && canUseSeparateArchivesMode
+        let progressCallback: @Sendable (CompressionProgress) -> Void = { [weak self] update in
+            Task { @MainActor [weak self] in
+                self?.progress = update
+            }
+        }
 
         let task = Task { [engineProvider] () -> [URL] in
             let engine = try engineProvider()
@@ -198,25 +213,17 @@ final class CompressionSheetViewModel: Identifiable {
                 created.reserveCapacity(items.count)
                 for (index, itemRequest) in items.enumerated() {
                     try Task.checkCancellation()
-                    let label = "Compressing \(index + 1) of \(items.count): \(itemRequest.archiveName).\(itemRequest.format.fileExtension)…"
+                    let label = "Compressing \(index + 1) of \(items.count): \(itemRequest.outputURL.lastPathComponent)…"
                     await MainActor.run { [weak self] in
-                        self?.batchProgressLabel = label
+                        self?.separateProgressLabel = label
                         self?.progress = CompressionProgress(percentage: 0)
                     }
-                    let outputURL = try await engine.compress(itemRequest) { update in
-                        Task { @MainActor [weak self] in
-                            self?.progress = update
-                        }
-                    }
+                    let outputURL = try await engine.compress(itemRequest, onProgress: progressCallback)
                     created.append(outputURL)
                 }
                 return created
             } else {
-                let outputURL = try await engine.compress(snapshot) { update in
-                    Task { @MainActor [weak self] in
-                        self?.progress = update
-                    }
-                }
+                let outputURL = try await engine.compress(snapshot, onProgress: progressCallback)
                 return [outputURL]
             }
         }
@@ -225,7 +232,7 @@ final class CompressionSheetViewModel: Identifiable {
         Task {
             defer {
                 isCompressing = false
-                batchProgressLabel = nil
+                separateProgressLabel = nil
                 compressionStartDate = nil
                 activeTask = nil
             }
