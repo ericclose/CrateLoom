@@ -227,7 +227,7 @@ struct ArchiveBrowserView: View {
                 }
             }
         }
-        .alert("Unable to Open Archive", isPresented: Binding(
+        .alert("Operation Failed", isPresented: Binding(
             get: { viewModel.errorMessage != nil },
             set: { if !$0 { viewModel.errorMessage = nil } }
         )) {

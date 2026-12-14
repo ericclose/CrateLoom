@@ -77,40 +77,28 @@ final class FinderSync: FIFinderSync {
     }
 
     @objc private func compressSelected(_ sender: AnyObject?) {
-        let urls = selectedTargetURLs()
-        guard let handoffURL = try? FinderHandoff.makeCompressURL(for: urls) else {
-            return
-        }
-        NSWorkspace.shared.open(handoffURL)
+        openHandoff { try FinderHandoff.makeCompressURL(for: $0) }
     }
 
     @objc private func quickCompressZipSelected(_ sender: AnyObject?) {
-        let urls = selectedTargetURLs()
-        guard let handoffURL = try? FinderHandoff.makeQuickCompressURL(for: urls, format: .zip) else {
-            return
-        }
-        NSWorkspace.shared.open(handoffURL)
+        openHandoff { try FinderHandoff.makeQuickCompressURL(for: $0, format: .zip) }
     }
 
     @objc private func quickCompressSevenZipSelected(_ sender: AnyObject?) {
-        let urls = selectedTargetURLs()
-        guard let handoffURL = try? FinderHandoff.makeQuickCompressURL(for: urls, format: .sevenZip) else {
-            return
-        }
-        NSWorkspace.shared.open(handoffURL)
+        openHandoff { try FinderHandoff.makeQuickCompressURL(for: $0, format: .sevenZip) }
     }
 
     @objc private func extractHereSelected(_ sender: AnyObject?) {
-        let urls = selectedTargetURLs()
-        guard let handoffURL = try? FinderHandoff.makeExtractHereURL(for: urls) else {
-            return
-        }
-        NSWorkspace.shared.open(handoffURL)
+        openHandoff { try FinderHandoff.makeExtractHereURL(for: $0) }
     }
 
     @objc private func extractToSelected(_ sender: AnyObject?) {
+        openHandoff { try FinderHandoff.makeExtractToURL(for: $0) }
+    }
+
+    private func openHandoff(_ buildURL: ([URL]) throws -> URL) {
         let urls = selectedTargetURLs()
-        guard let handoffURL = try? FinderHandoff.makeExtractToURL(for: urls) else {
+        guard let handoffURL = try? buildURL(urls) else {
             return
         }
         NSWorkspace.shared.open(handoffURL)

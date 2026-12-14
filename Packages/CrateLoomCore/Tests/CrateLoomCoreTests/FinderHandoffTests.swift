@@ -82,16 +82,24 @@ struct FinderHandoffTests {
         let sevenZip = URL(fileURLWithPath: "/tmp/b.7z")
         let tarGz = URL(fileURLWithPath: "/tmp/c.tar.gz")
         let text = URL(fileURLWithPath: "/tmp/readme.txt")
+        let archiveNamedDir = URL(fileURLWithPath: "/tmp/backup.zip", isDirectory: true)
 
         #expect(FinderHandoff.areAllSupportedArchives([]) == false)
         #expect(FinderHandoff.areAllSupportedArchives([zip, sevenZip, tarGz]) == true)
         #expect(FinderHandoff.areAllSupportedArchives([zip, text]) == false)
+        #expect(FinderHandoff.areAllSupportedArchives([archiveNamedDir]) == false)
     }
 
     @Test("Rejects empty source list and ignores unrelated URLs")
     func rejectsEmptyAndUnrelatedURLs() throws {
         #expect(throws: ArchiveEngineError.emptySources) {
             _ = try FinderHandoff.makeCompressURL(for: [])
+        }
+        #expect(throws: ArchiveEngineError.emptySources) {
+            _ = try FinderHandoff.makeQuickCompressURL(for: [], format: .zip)
+        }
+        #expect(throws: ArchiveEngineError.emptySources) {
+            _ = try FinderHandoff.makeQuickCompressURL(for: [], format: .sevenZip)
         }
         #expect(throws: ArchiveEngineError.emptySources) {
             _ = try FinderHandoff.makeExtractHereURL(for: [])

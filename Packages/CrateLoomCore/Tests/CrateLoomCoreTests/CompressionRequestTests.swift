@@ -167,6 +167,7 @@ struct CompressionRequestTests {
 
         let engine = ArchiveEngine(sevenZipURL: sevenZipURL)
         var zipSizes: [CompressionLevel: Int] = [:]
+        var sevenZipSizes: [CompressionLevel: Int] = [:]
 
         for level in CompressionLevel.allCases {
             let zipReq = CompressionRequest(
@@ -191,12 +192,18 @@ struct CompressionRequestTests {
             let sevenZipURLOut = try await engine.compress(sevenZipReq)
             let sevenZipContents = try await engine.openArchive(at: sevenZipURLOut)
             #expect(sevenZipContents.rootEntries.map(\.name) == ["repetitive.txt"])
+            sevenZipSizes[level] = try FileManager.default.attributesOfItem(atPath: sevenZipURLOut.path)[.size] as? Int ?? 0
         }
 
-        let storeSize = try #require(zipSizes[.store])
-        let maximumSize = try #require(zipSizes[.maximum])
-        #expect(storeSize >= originalSize)
-        #expect(maximumSize < storeSize / 5)
+        let zipStoreSize = try #require(zipSizes[.store])
+        let zipMaxSize = try #require(zipSizes[.maximum])
+        #expect(zipStoreSize >= originalSize)
+        #expect(zipMaxSize < zipStoreSize / 5)
+
+        let sevenZipStoreSize = try #require(sevenZipSizes[.store])
+        let sevenZipMaxSize = try #require(sevenZipSizes[.maximum])
+        #expect(sevenZipStoreSize >= originalSize)
+        #expect(sevenZipMaxSize < sevenZipStoreSize / 5)
     }
 }
 

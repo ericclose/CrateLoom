@@ -60,14 +60,9 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
                     if handoffIntent == nil, let request = try? CompressionRequest.makeDefault(for: sources) {
                         handoffIntent = .compress(request)
                     }
-                case .quickCompress(let sources, let format):
+                case .quickCompress:
                     if handoffIntent == nil,
-                       let request = try? CompressionRequest.makeDefault(
-                           for: sources,
-                           format: format,
-                           compressionLevel: .normal,
-                           excludeMacOSMetadata: true
-                       )
+                       let request = try? FinderHandoff.makeQuickCompressionRequest(from: url)
                     {
                         handoffIntent = .quickCompress(request)
                     }

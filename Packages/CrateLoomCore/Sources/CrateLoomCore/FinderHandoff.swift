@@ -17,7 +17,7 @@ public enum FinderHandoff {
     private static let pathQueryName = "path"
 
     public static func areAllSupportedArchives(_ urls: [URL]) -> Bool {
-        !urls.isEmpty && urls.allSatisfy { ArchiveFormat.detect(from: $0) != nil }
+        !urls.isEmpty && urls.allSatisfy { !$0.hasDirectoryPath && ArchiveFormat.detect(from: $0) != nil }
     }
 
     public static func makeCompressURL(for sources: [URL]) throws -> URL {
