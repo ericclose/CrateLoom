@@ -1,9 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
   <defs>
     <!-- Soft M3 Elevation Shadows -->
-    <filter id="m3AppShadowA" x="-12%" y="-10%" width="124%" height="128%">
-      <feDropShadow dx="0" dy="24" stdDeviation="22" flood-color="#1A2642" flood-opacity="0.22"/>
-    </filter>
     <filter id="m3CrateShadowA" x="-15%" y="-12%" width="130%" height="135%">
       <feDropShadow dx="0" dy="22" stdDeviation="20" flood-color="#1D3166" flood-opacity="0.26"/>
     </filter>
@@ -11,15 +8,11 @@
       <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#1E3060" flood-opacity="0.14"/>
     </filter>
 
-    <!-- M3 Surface Container Squircle (Airy Cool Tonal Surface) -->
+    <!-- Full-Bleed M3 Surface Container Background (macOS applies squircle mask & shadow natively) -->
     <linearGradient id="m3BgA" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#F7F9FF"/>
-      <stop offset="55%" stop-color="#E8EFFF"/>
-      <stop offset="100%" stop-color="#D6E2FF"/>
-    </linearGradient>
-    <linearGradient id="m3RimA" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95"/>
-      <stop offset="100%" stop-color="#9BB4F0" stop-opacity="0.45"/>
+      <stop offset="55%" stop-color="#E6EEFF"/>
+      <stop offset="100%" stop-color="#CFE0FF"/>
     </linearGradient>
 
     <!-- M3 Primary Indigo Tonal Crate -->
@@ -61,16 +54,11 @@
     </linearGradient>
   </defs>
 
-  <!-- macOS Squircle Base -->
-  <g filter="url(#m3AppShadowA)">
-    <path d="M 285,100 L 739,100 C 855,100 924,169 924,285 L 924,739 C 924,855 855,924 739,924 L 285,924 C 169,924 100,855 100,739 L 100,285 C 100,169 169,100 285,100 Z"
-          fill="url(#m3BgA)"/>
-    <path d="M 285,102 L 739,102 C 854,102 922,170 922,285 L 922,739 C 922,854 854,922 739,922 L 285,922 C 170,922 102,854 102,739 L 102,285 C 102,170 170,102 285,102 Z"
-          fill="none" stroke="url(#m3RimA)" stroke-width="4"/>
-  </g>
+  <!-- Full-Bleed Opaque Background -->
+  <rect x="0" y="0" width="1024" height="1024" fill="url(#m3BgA)"/>
 
-  <!-- M3 Isometric Open Crate -->
-  <g filter="url(#m3CrateShadowA)">
+  <!-- Scaled-Up M3 Isometric Open Crate (~78% canvas fill) -->
+  <g transform="translate(512, 512) scale(1.32) translate(-512, -502)" filter="url(#m3CrateShadowA)">
     <!-- Interior Cavity -->
     <path d="M 512,264 L 752,386 L 512,510 L 272,386 Z" fill="url(#m3InteriorA)"/>
 
