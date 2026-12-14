@@ -110,14 +110,19 @@ final class FinderSync: FIFinderSync {
 
         let checksumParent = NSMenuItem(title: "Checksum", action: nil, keyEquivalent: "")
         let checksumMenu = NSMenu(title: "Checksum")
-        for algorithm in ChecksumAlgorithm.allCases {
+        let checksumItems: [(ChecksumAlgorithm, Selector)] = [
+            (.sha256, #selector(checksumSHA256Selected(_:))),
+            (.sha1, #selector(checksumSHA1Selected(_:))),
+            (.crc32, #selector(checksumCRC32Selected(_:))),
+            (.all, #selector(checksumAllSelected(_:))),
+        ]
+        for (algorithm, selector) in checksumItems {
             let algItem = NSMenuItem(
                 title: algorithm.displayName,
-                action: #selector(checksumSelected(_:)),
+                action: selector,
                 keyEquivalent: ""
             )
             algItem.target = self
-            algItem.representedObject = algorithm.rawValue
             checksumMenu.addItem(algItem)
         }
         checksumParent.submenu = checksumMenu
@@ -165,10 +170,20 @@ final class FinderSync: FIFinderSync {
         openHandoff { try FinderHandoff.makeTestURL(for: $0) }
     }
 
-    @objc private func checksumSelected(_ sender: AnyObject?) {
-        let rawAlgorithm = (sender as? NSMenuItem)?.representedObject as? String
-        let algorithm = rawAlgorithm.flatMap(ChecksumAlgorithm.init(rawValue:)) ?? .all
-        openHandoff { try FinderHandoff.makeChecksumURL(for: $0, algorithm: algorithm) }
+    @objc private func checksumSHA256Selected(_ sender: AnyObject?) {
+        openHandoff { try FinderHandoff.makeChecksumURL(for: $0, algorithm: .sha256) }
+    }
+
+    @objc private func checksumSHA1Selected(_ sender: AnyObject?) {
+        openHandoff { try FinderHandoff.makeChecksumURL(for: $0, algorithm: .sha1) }
+    }
+
+    @objc private func checksumCRC32Selected(_ sender: AnyObject?) {
+        openHandoff { try FinderHandoff.makeChecksumURL(for: $0, algorithm: .crc32) }
+    }
+
+    @objc private func checksumAllSelected(_ sender: AnyObject?) {
+        openHandoff { try FinderHandoff.makeChecksumURL(for: $0, algorithm: .all) }
     }
 
     private func openHandoff(_ buildURL: ([URL]) throws -> URL) {
