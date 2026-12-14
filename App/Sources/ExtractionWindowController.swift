@@ -63,7 +63,7 @@ final class ExtractionWindowController: NSObject, NSWindowDelegate {
         .id(id)
 
         let hostingController = NSHostingController(rootView: rootView)
-        hostingController.sizingOptions = .preferredContentSize
+        hostingController.sizingOptions = []
 
         let targetWindow: NSWindow
         if let existing = window {
@@ -71,7 +71,7 @@ final class ExtractionWindowController: NSObject, NSWindowDelegate {
             targetWindow = existing
         } else {
             let newWindow = NSWindow(contentViewController: hostingController)
-            newWindow.styleMask = [.titled, .closable, .miniaturizable]
+            newWindow.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             newWindow.isReleasedWhenClosed = false
             newWindow.delegate = self
             window = newWindow
@@ -81,7 +81,8 @@ final class ExtractionWindowController: NSObject, NSWindowDelegate {
         targetWindow.title = supportedArchives.count == 1
             ? "Extracting \(firstArchive.lastPathComponent)"
             : "Extracting \(supportedArchives.count) Archives"
-        targetWindow.setContentSize(hostingController.view.fittingSize)
+        targetWindow.minSize = NSSize(width: 420, height: 150)
+        targetWindow.setContentSize(NSSize(width: 460, height: 190))
         targetWindow.center()
         NSApplication.shared.activate(ignoringOtherApps: true)
         targetWindow.makeKeyAndOrderFront(nil)

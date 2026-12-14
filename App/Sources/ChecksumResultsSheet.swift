@@ -146,7 +146,7 @@ final class ChecksumWindowController: NSObject, NSWindowDelegate {
         .id(runID)
 
         let hostingController = NSHostingController(rootView: rootView)
-        hostingController.sizingOptions = .preferredContentSize
+        hostingController.sizingOptions = []
 
         let targetWindow: NSWindow
         if let existing = window {
@@ -155,7 +155,7 @@ final class ChecksumWindowController: NSObject, NSWindowDelegate {
         } else {
             let newWindow = NSWindow(contentViewController: hostingController)
             newWindow.title = "Checksums"
-            newWindow.styleMask = [.titled, .closable, .miniaturizable]
+            newWindow.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             newWindow.isReleasedWhenClosed = false
             newWindow.delegate = self
             newWindow.center()
@@ -164,7 +164,8 @@ final class ChecksumWindowController: NSObject, NSWindowDelegate {
         }
 
         targetWindow.title = "Checksums (\(algorithm.displayName))"
-        targetWindow.setContentSize(hostingController.view.fittingSize)
+        targetWindow.minSize = NSSize(width: 480, height: 220)
+        targetWindow.setContentSize(NSSize(width: 560, height: 340))
         targetWindow.center()
         NSApplication.shared.activate(ignoringOtherApps: true)
         targetWindow.makeKeyAndOrderFront(nil)
@@ -377,7 +378,7 @@ final class IntegrityTestWindowController: NSObject, NSWindowDelegate {
         .id(runID)
 
         let hostingController = NSHostingController(rootView: rootView)
-        hostingController.sizingOptions = .preferredContentSize
+        hostingController.sizingOptions = []
 
         let targetWindow: NSWindow
         if let existing = window {
@@ -385,7 +386,7 @@ final class IntegrityTestWindowController: NSObject, NSWindowDelegate {
             targetWindow = existing
         } else {
             let newWindow = NSWindow(contentViewController: hostingController)
-            newWindow.styleMask = [.titled, .closable, .miniaturizable]
+            newWindow.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             newWindow.isReleasedWhenClosed = false
             newWindow.delegate = self
             window = newWindow
@@ -395,7 +396,8 @@ final class IntegrityTestWindowController: NSObject, NSWindowDelegate {
         targetWindow.title = supportedArchives.count == 1
             ? "Test Archive — \(firstArchive.lastPathComponent)"
             : "Test \(supportedArchives.count) Archives"
-        targetWindow.setContentSize(hostingController.view.fittingSize)
+        targetWindow.minSize = NSSize(width: 480, height: 220)
+        targetWindow.setContentSize(NSSize(width: 560, height: 340))
         targetWindow.center()
         NSApplication.shared.activate(ignoringOtherApps: true)
         targetWindow.makeKeyAndOrderFront(nil)

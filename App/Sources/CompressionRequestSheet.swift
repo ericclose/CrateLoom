@@ -221,7 +221,7 @@ struct CompressionRequestSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 480)
+        .frame(minWidth: 480, idealWidth: 500, minHeight: 480, idealHeight: 580)
         .interactiveDismissDisabled(viewModel.isCompressing)
     }
 }
@@ -260,7 +260,12 @@ final class CompressionWindowController: NSObject, NSWindowDelegate {
         )
         .id(nextRunID())
 
-        present(rootView: AnyView(rootView), title: "Create Archive")
+        present(
+            rootView: AnyView(rootView),
+            title: "Create Archive",
+            contentSize: NSSize(width: 500, height: 580),
+            resizable: true
+        )
     }
 
     func presentQuickCompression(request: CompressionRequest) {
@@ -280,7 +285,12 @@ final class CompressionWindowController: NSObject, NSWindowDelegate {
         )
         .id(nextRunID())
 
-        present(rootView: AnyView(rootView), title: "Compressing \(archiveFilename)")
+        present(
+            rootView: AnyView(rootView),
+            title: "Compressing \(archiveFilename)",
+            contentSize: NSSize(width: 440, height: 150),
+            resizable: false
+        )
     }
 
     func close() {
@@ -303,17 +313,27 @@ final class CompressionWindowController: NSObject, NSWindowDelegate {
         return id
     }
 
-    private func present(rootView: AnyView, title: String) {
+    private func present(
+        rootView: AnyView,
+        title: String,
+        contentSize: NSSize,
+        resizable: Bool
+    ) {
         let hostingController = NSHostingController(rootView: rootView)
-        hostingController.sizingOptions = .preferredContentSize
+        hostingController.sizingOptions = []
+
+        let styleMask: NSWindow.StyleMask = resizable
+            ? [.titled, .closable, .miniaturizable, .resizable]
+            : [.titled, .closable, .miniaturizable]
 
         let targetWindow: NSWindow
         if let existing = window {
+            existing.styleMask = styleMask
             existing.contentViewController = hostingController
             targetWindow = existing
         } else {
             let newWindow = NSWindow(contentViewController: hostingController)
-            newWindow.styleMask = [.titled, .closable, .miniaturizable]
+            newWindow.styleMask = styleMask
             newWindow.isReleasedWhenClosed = false
             newWindow.delegate = self
             window = newWindow
@@ -321,7 +341,8 @@ final class CompressionWindowController: NSObject, NSWindowDelegate {
         }
 
         targetWindow.title = title
-        targetWindow.setContentSize(hostingController.view.fittingSize)
+        targetWindow.minSize = resizable ? NSSize(width: 480, height: 460) : contentSize
+        targetWindow.setContentSize(contentSize)
         targetWindow.center()
         NSApplication.shared.activate(ignoringOtherApps: true)
         targetWindow.makeKeyAndOrderFront(nil)
