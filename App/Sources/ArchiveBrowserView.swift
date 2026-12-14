@@ -1,5 +1,4 @@
 import CrateLoomCore
-import FinderSync
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -9,9 +8,9 @@ struct ArchiveBrowserView: View {
     @State private var compressionSheetViewModel: CompressionSheetViewModel?
     @State private var isDropTargeted = false
     @AppStorage("hasDismissedFinderOnboarding") private var hasDismissedFinderOnboarding = false
-    @State private var isFinderExtensionEnabled = FIFinderSyncController.isExtensionEnabled
-    let incomingPayload: IncomingPayload?
-    let onConsumeIncomingPayload: () -> Void
+    @State private var finderStatus = FinderExtensionStatus.shared
+    let incomingPayloadID: UUID?
+    let consumeIncomingPayload: () -> IncomingPayload?
 
     private static let byteFormatter: ByteCountFormatter = {
         let formatter = ByteCountFormatter()
@@ -21,10 +20,10 @@ struct ArchiveBrowserView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if !hasDismissedFinderOnboarding && !isFinderExtensionEnabled {
+            if !hasDismissedFinderOnboarding && !finderStatus.isEnabled {
                 FinderOnboardingBanner(
                     onOpenSettings: {
-                        FIFinderSyncController.showExtensionManagementInterface()
+                        finderStatus.openSystemSettings()
                     },
                     onDismiss: {
                         hasDismissedFinderOnboarding = true
@@ -135,10 +134,14 @@ struct ArchiveBrowserView: View {
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
             handleDroppedProviders(providers)
         }
-        .onChange(of: incomingPayload, initial: true) { _, payload in
-            guard let payload, !payload.urls.isEmpty else { return }
-            routeIncomingURLs(payload.urls, forceCompress: payload.forceCompress)
-            onConsumeIncomingPayload()
+        .onChange(of: incomingPayloadID, initial: true) { _, newID in
+            guard newID != nil, let payload = consumeIncomingPayload() else { return }
+            switch payload.intent {
+            case .compress(let request):
+                compressionSheetViewModel = CompressionSheetViewModel(request: request)
+            case .openOrCompress(let urls):
+                routeIncomingURLs(urls)
+            }
         }
         .sheet(item: $compressionSheetViewModel) { sheetViewModel in
             CompressionRequestSheet(
@@ -179,9 +182,9 @@ struct ArchiveBrowserView: View {
         }
     }
 
-    private func routeIncomingURLs(_ urls: [URL], forceCompress: Bool = false) {
+    private func routeIncomingURLs(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
-        if !forceCompress, urls.count == 1, let single = urls.first, ArchiveFormat.detect(from: single) != nil {
+        if urls.count == 1, let single = urls.first, ArchiveFormat.detect(from: single) != nil {
             Task {
                 await viewModel.openArchive(at: single)
             }

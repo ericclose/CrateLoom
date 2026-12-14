@@ -2,10 +2,14 @@ import AppKit
 import CrateLoomCore
 import SwiftUI
 
+enum IncomingIntent: Equatable {
+    case openOrCompress([URL])
+    case compress(CompressionRequest)
+}
+
 struct IncomingPayload: Equatable {
     let id = UUID()
-    let urls: [URL]
-    let forceCompress: Bool
+    let intent: IncomingIntent
 }
 
 @MainActor
@@ -14,13 +18,23 @@ final class IncomingFileDelivery {
     static let shared = IncomingFileDelivery()
     private(set) var pendingPayload: IncomingPayload?
 
-    func deliver(_ urls: [URL], forceCompress: Bool = false) {
-        guard !urls.isEmpty else { return }
-        pendingPayload = IncomingPayload(urls: urls, forceCompress: forceCompress)
+    func deliver(_ intent: IncomingIntent) {
+        pendingPayload = IncomingPayload(intent: intent)
+        ensureVisibleWindow()
     }
 
-    func clear() {
+    func consume() -> IncomingPayload? {
+        guard let payload = pendingPayload else { return nil }
         pendingPayload = nil
+        return payload
+    }
+
+    private func ensureVisibleWindow() {
+        let app = NSApplication.shared
+        app.activate(ignoringOtherApps: true)
+        if !app.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) {
+            app.sendAction(Selector(("newWindow:")), to: nil, from: nil)
+        }
     }
 }
 
@@ -31,24 +45,23 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        var handoffSources: [URL] = []
+        var handoffRequests: [CompressionRequest] = []
         var directURLs: [URL] = []
 
         for url in urls {
-            if let parsed = FinderHandoff.parseCompressURL(url) {
-                handoffSources.append(contentsOf: parsed)
+            if let request = try? FinderHandoff.makeCompressionRequest(from: url) {
+                handoffRequests.append(request)
             } else {
                 directURLs.append(url)
             }
         }
 
         Task { @MainActor in
-            if !handoffSources.isEmpty {
-                IncomingFileDelivery.shared.deliver(handoffSources, forceCompress: true)
+            if let firstRequest = handoffRequests.first {
+                IncomingFileDelivery.shared.deliver(.compress(firstRequest))
             } else if !directURLs.isEmpty {
-                IncomingFileDelivery.shared.deliver(directURLs, forceCompress: false)
+                IncomingFileDelivery.shared.deliver(.openOrCompress(directURLs))
             }
-            application.activate(ignoringOtherApps: true)
         }
     }
 
@@ -62,14 +75,13 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
             options: [.urlReadingFileURLsOnly: true]
         ) as? [URL] ?? []
 
-        guard !urls.isEmpty else {
+        guard let request = try? CompressionRequest.makeDefault(for: urls) else {
             error.pointee = "No files or folders were selected." as NSString
             return
         }
 
         Task { @MainActor in
-            IncomingFileDelivery.shared.deliver(urls, forceCompress: true)
-            NSApplication.shared.activate(ignoringOtherApps: true)
+            IncomingFileDelivery.shared.deliver(.compress(request))
         }
     }
 }
@@ -92,8 +104,8 @@ private struct ArchiveBrowserWindow: View {
     var body: some View {
         ArchiveBrowserView(
             viewModel: viewModel,
-            incomingPayload: incomingDelivery.pendingPayload,
-            onConsumeIncomingPayload: { incomingDelivery.clear() }
+            incomingPayloadID: incomingDelivery.pendingPayload?.id,
+            consumeIncomingPayload: { incomingDelivery.consume() }
         )
         .focusedSceneValue(\.openArchiveAction) {
             viewModel.presentOpenPanel()
@@ -114,7 +126,7 @@ struct CrateLoomApp: App {
             ArchiveBrowserWindow()
         }
         .commands {
-            CommandGroup(replacing: .newItem) {
+            CommandGroup(after: .newItem) {
                 Button("Open Archive…") {
                     openArchiveAction?()
                 }
