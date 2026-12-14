@@ -20,6 +20,19 @@ check_binary_linkage() {
   fi
 }
 
+assert_plist_value() {
+  local plist="$1"
+  local key="$2"
+  local expected="$3"
+  local label="$4"
+  local actual
+  actual="$(/usr/libexec/PlistBuddy -c "Print ${key}" "${plist}")"
+  if [[ "${actual}" != "${expected}" ]]; then
+    echo "FAIL: ${label} (expected '${expected}', got '${actual}')" >&2
+    exit 1
+  fi
+}
+
 verify_app_bundle() {
   local app="$1"
   echo "Verifying app bundle: ${app}"
@@ -42,6 +55,8 @@ verify_app_bundle() {
       echo "FAIL: embedded 7zz SHA-256 mismatch (expected ${PINNED_7ZZ_SHA256}, got ${actual_sha})" >&2
       exit 1
     fi
+  else
+    codesign --verify --strict "${helper}"
   fi
 
   "${helper}" i >/dev/null || { echo "FAIL: embedded 7zz failed to execute" >&2; exit 1; }
@@ -53,26 +68,16 @@ verify_app_bundle() {
   [[ -d "${appex}" ]] || { echo "FAIL: Finder Sync Extension missing at ${appex}" >&2; exit 1; }
   check_binary_linkage "${appex}/Contents/MacOS/CrateLoomFinderExtension"
 
-  local ext_point
-  ext_point="$(/usr/libexec/PlistBuddy -c "Print :NSExtension:NSExtensionPointIdentifier" "${appex}/Contents/Info.plist")"
-  [[ "${ext_point}" == "com.apple.FinderSync" ]] || { echo "FAIL: unexpected extension point: ${ext_point}" >&2; exit 1; }
+  assert_plist_value "${appex}/Contents/Info.plist" ":NSExtension:NSExtensionPointIdentifier" "com.apple.FinderSync" "Finder Sync Extension point"
 
   local ext_entitlements
   ext_entitlements="$(codesign -d --entitlements :- "${appex}" 2>/dev/null || true)"
   [[ "${ext_entitlements}" == *"com.apple.security.app-sandbox"* ]] || { echo "FAIL: Finder Sync Extension missing App Sandbox entitlement" >&2; exit 1; }
 
   local info_plist="${app}/Contents/Info.plist"
-  local ns_service
-  ns_service="$(/usr/libexec/PlistBuddy -c "Print :NSServices:0:NSMessage" "${info_plist}")"
-  [[ "${ns_service}" == "compressSelectedFiles" ]] || { echo "FAIL: NSServices missing compressSelectedFiles" >&2; exit 1; }
-
-  local url_scheme
-  url_scheme="$(/usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes:0:CFBundleURLSchemes:0" "${info_plist}")"
-  [[ "${url_scheme}" == "crateloom" ]] || { echo "FAIL: CFBundleURLTypes missing crateloom scheme" >&2; exit 1; }
-
-  local min_os
-  min_os="$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "${info_plist}")"
-  [[ "${min_os}" == "14.0" ]] || { echo "FAIL: unexpected LSMinimumSystemVersion: ${min_os}" >&2; exit 1; }
+  assert_plist_value "${info_plist}" ":NSServices:0:NSMessage" "compressSelectedFiles" "NSServices message"
+  assert_plist_value "${info_plist}" ":CFBundleURLTypes:0:CFBundleURLSchemes:0" "crateloom" "CFBundleURLTypes scheme"
+  assert_plist_value "${info_plist}" ":LSMinimumSystemVersion" "14.0" "LSMinimumSystemVersion"
 
   codesign --verify --deep --strict --verbose=1 "${app}"
   echo "PASS: ${app}"
@@ -80,21 +85,21 @@ verify_app_bundle() {
 
 verify_app_bundle "${APP_PATH}"
 
-if [[ -n "${DMG_PATH}" && -f "${DMG_PATH}" ]]; then
-  echo "Verifying DMG: ${DMG_PATH}"
-  MOUNT_POINT="$(mktemp -d /tmp/crateloom-dmg-verify.XXXXXX)"
-  cleanup_mount() {
-    hdiutil detach "${MOUNT_POINT}" -quiet >/dev/null 2>&1 || true
-    rmdir "${MOUNT_POINT}" >/dev/null 2>&1 || true
-  }
-  trap cleanup_mount EXIT
+[[ -f "${DMG_PATH}" ]] || { echo "FAIL: DMG missing at ${DMG_PATH}" >&2; exit 1; }
 
-  hdiutil attach "${DMG_PATH}" -nobrowse -readonly -mountpoint "${MOUNT_POINT}" >/dev/null
+echo "Verifying DMG: ${DMG_PATH}"
+MOUNT_POINT="$(mktemp -d /tmp/crateloom-dmg-verify.XXXXXX)"
+cleanup_mount() {
+  hdiutil detach "${MOUNT_POINT}" -quiet >/dev/null 2>&1 || true
+  rmdir "${MOUNT_POINT}" >/dev/null 2>&1 || true
+}
+trap cleanup_mount EXIT
 
-  [[ -L "${MOUNT_POINT}/Applications" ]] || { echo "FAIL: DMG missing /Applications symlink" >&2; exit 1; }
-  local_target="$(readlink "${MOUNT_POINT}/Applications")"
-  [[ "${local_target}" == "/Applications" ]] || { echo "FAIL: Applications symlink points to ${local_target}" >&2; exit 1; }
+hdiutil attach "${DMG_PATH}" -nobrowse -readonly -mountpoint "${MOUNT_POINT}" >/dev/null
 
-  verify_app_bundle "${MOUNT_POINT}/CrateLoom.app"
-  echo "PASS: ${DMG_PATH}"
-fi
+[[ -L "${MOUNT_POINT}/Applications" ]] || { echo "FAIL: DMG missing /Applications symlink" >&2; exit 1; }
+applications_link_target="$(readlink "${MOUNT_POINT}/Applications")"
+[[ "${applications_link_target}" == "/Applications" ]] || { echo "FAIL: Applications symlink points to ${applications_link_target}" >&2; exit 1; }
+
+verify_app_bundle "${MOUNT_POINT}/CrateLoom.app"
+echo "PASS: ${DMG_PATH}"

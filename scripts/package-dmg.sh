@@ -11,8 +11,10 @@ DMG_DEST="${DIST_DIR}/CrateLoom.dmg"
 
 SIGN_ID="${DEVELOPER_ID_APPLICATION:--}"
 HARDENED_RUNTIME="NO"
+TEAM_ID=""
 if [[ "${SIGN_ID}" != "-" ]]; then
   HARDENED_RUNTIME="YES"
+  TEAM_ID="${APPLE_TEAM_ID:-}"
 fi
 
 echo "==> Generating Xcode project via XcodeGen"
@@ -29,6 +31,7 @@ xcodebuild \
   -arch arm64 \
   -derivedDataPath "${BUILD_DIR}" \
   CODE_SIGN_IDENTITY="${SIGN_ID}" \
+  DEVELOPMENT_TEAM="${TEAM_ID}" \
   ENABLE_HARDENED_RUNTIME="${HARDENED_RUNTIME}" \
   clean build
 
@@ -66,22 +69,23 @@ hdiutil create \
 if [[ "${SIGN_ID}" != "-" ]]; then
   echo "==> Signing DMG with Developer ID"
   codesign --force --timestamp --sign "${SIGN_ID}" "${DMG_DEST}"
-fi
 
-if [[ -n "${NOTARYTOOL_PROFILE:-}" ]]; then
-  echo "==> Submitting DMG for notarization (keychain profile: ${NOTARYTOOL_PROFILE})"
-  xcrun notarytool submit "${DMG_DEST}" --keychain-profile "${NOTARYTOOL_PROFILE}" --wait
-  xcrun stapler staple "${DMG_DEST}"
-elif [[ -n "${APPLE_ID:-}" && -n "${APPLE_TEAM_ID:-}" && -n "${APPLE_APP_PASSWORD:-}" ]]; then
-  echo "==> Submitting DMG for notarization (Apple ID: ${APPLE_ID})"
-  xcrun notarytool submit "${DMG_DEST}" \
-    --apple-id "${APPLE_ID}" \
-    --team-id "${APPLE_TEAM_ID}" \
-    --password "${APPLE_APP_PASSWORD}" \
-    --wait
-  xcrun stapler staple "${DMG_DEST}"
+  NOTARY_AUTH_ARGS=()
+  if [[ -n "${NOTARYTOOL_PROFILE:-}" ]]; then
+    NOTARY_AUTH_ARGS=(--keychain-profile "${NOTARYTOOL_PROFILE}")
+  elif [[ -n "${APPLE_ID:-}" && -n "${APPLE_TEAM_ID:-}" && -n "${APPLE_APP_PASSWORD:-}" ]]; then
+    NOTARY_AUTH_ARGS=(--apple-id "${APPLE_ID}" --team-id "${APPLE_TEAM_ID}" --password "${APPLE_APP_PASSWORD}")
+  fi
+
+  if [[ ${#NOTARY_AUTH_ARGS[@]} -gt 0 ]]; then
+    echo "==> Submitting DMG for notarization"
+    xcrun notarytool submit "${DMG_DEST}" "${NOTARY_AUTH_ARGS[@]}" --wait
+    xcrun stapler staple "${DMG_DEST}"
+  else
+    echo "==> Skipping notarization (set NOTARYTOOL_PROFILE or APPLE_ID/APPLE_TEAM_ID/APPLE_APP_PASSWORD to enable)"
+  fi
 else
-  echo "==> Skipping notarization (set NOTARYTOOL_PROFILE or APPLE_ID/APPLE_TEAM_ID/APPLE_APP_PASSWORD to enable)"
+  echo "==> Skipping notarization (ad-hoc signing; set DEVELOPER_ID_APPLICATION to enable Developer ID + notarization)"
 fi
 
 echo "==> Running automated release verification"
