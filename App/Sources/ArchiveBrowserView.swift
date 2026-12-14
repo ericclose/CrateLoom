@@ -348,10 +348,14 @@ struct ArchiveBrowserView: View {
             CompressionRequestSheet(
                 viewModel: sheetViewModel,
                 onDismiss: { compressionSheetViewModel = nil },
-                onCreated: { createdURL in
+                onCreated: { createdURLs in
                     compressionSheetViewModel = nil
-                    Task {
-                        await viewModel.openArchive(at: createdURL)
+                    if createdURLs.count == 1, let onlyURL = createdURLs.first {
+                        Task {
+                            await viewModel.openArchive(at: onlyURL)
+                        }
+                    } else if !createdURLs.isEmpty {
+                        NSWorkspace.shared.activateFileViewerSelecting(createdURLs)
                     }
                 }
             )

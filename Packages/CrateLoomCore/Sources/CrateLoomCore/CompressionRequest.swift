@@ -80,6 +80,10 @@ public enum CompressionFormat: String, Sendable, Equatable, CaseIterable, Identi
         self == .sevenZip
     }
 
+    public var supportsSplitVolumes: Bool {
+        self == .zip || self == .sevenZip
+    }
+
     public var isSingleFileStream: Bool {
         switch self {
         case .gz, .zst, .xz, .bz2:
@@ -122,14 +126,62 @@ public enum CompressionFormat: String, Sendable, Equatable, CaseIterable, Identi
     }
 
     public static func isSingleFileStreamEligible(for sources: [URL]) -> Bool {
-        guard sources.count == 1, let only = sources.first else {
-            return false
+        sources.count == 1 && areAllRegularFiles(sources)
+    }
+
+    public static func areAllRegularFiles(_ sources: [URL]) -> Bool {
+        guard !sources.isEmpty else { return false }
+        let fm = FileManager.default
+        return sources.allSatisfy { url in
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: url.path, isDirectory: &isDir) else {
+                return false
+            }
+            return !isDir.boolValue && !url.hasDirectoryPath
         }
-        var isDir: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: only.path, isDirectory: &isDir) else {
-            return false
+    }
+}
+
+public enum SplitVolumeUnit: String, Sendable, Equatable, CaseIterable, Identifiable {
+    case kilobytes = "k"
+    case megabytes = "m"
+    case gigabytes = "g"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .kilobytes: return "KB"
+        case .megabytes: return "MB"
+        case .gigabytes: return "GB"
         }
-        return !isDir.boolValue && !only.hasDirectoryPath
+    }
+}
+
+public struct SplitVolumeSize: Sendable, Equatable, Hashable {
+    public let value: Int
+    public let unit: SplitVolumeUnit
+
+    public init?(value: Int, unit: SplitVolumeUnit) {
+        guard value > 0 else { return nil }
+        self.value = value
+        self.unit = unit
+    }
+
+    public static func kilobytes(_ value: Int) -> SplitVolumeSize? {
+        SplitVolumeSize(value: value, unit: .kilobytes)
+    }
+
+    public static func megabytes(_ value: Int) -> SplitVolumeSize? {
+        SplitVolumeSize(value: value, unit: .megabytes)
+    }
+
+    public static func gigabytes(_ value: Int) -> SplitVolumeSize? {
+        SplitVolumeSize(value: value, unit: .gigabytes)
+    }
+
+    public var sevenZipFlag: String {
+        "-v\(value)\(unit.rawValue)"
     }
 }
 
@@ -218,6 +270,7 @@ public struct CompressionRequest: Sendable, Equatable {
     public var compressionLevel: CompressionLevel
     public var excludeMacOSMetadata: Bool
     public var encryption: ArchiveEncryption?
+    public var splitVolumeSize: SplitVolumeSize?
 
     public var outputURL: URL {
         Self.archiveURL(name: archiveName, format: format, in: destinationDirectory)
@@ -238,7 +291,8 @@ public struct CompressionRequest: Sendable, Equatable {
         format: CompressionFormat = .zip,
         compressionLevel: CompressionLevel = .normal,
         excludeMacOSMetadata: Bool = true,
-        encryption: ArchiveEncryption? = nil
+        encryption: ArchiveEncryption? = nil,
+        splitVolumeSize: SplitVolumeSize? = nil
     ) {
         self.sources = sources
         self.destinationDirectory = destinationDirectory
@@ -247,6 +301,50 @@ public struct CompressionRequest: Sendable, Equatable {
         self.compressionLevel = compressionLevel
         self.excludeMacOSMetadata = excludeMacOSMetadata
         self.encryption = encryption
+        self.splitVolumeSize = splitVolumeSize
+    }
+
+    public func expandIntoSeparateRequests() throws -> [CompressionRequest] {
+        guard !sources.isEmpty else {
+            throw ArchiveEngineError.emptySources
+        }
+        if format.isSingleFileStream && !CompressionFormat.areAllRegularFiles(sources) {
+            throw ArchiveEngineError.singleFileFormatRequiresSingleFile
+        }
+
+        let isSplit = splitVolumeSize != nil && format.supportsSplitVolumes
+        var reservedNames = Set<String>()
+        var expanded: [CompressionRequest] = []
+        expanded.reserveCapacity(sources.count)
+
+        for source in sources {
+            let base = Self.defaultBaseName(
+                for: [source],
+                format: format,
+                destinationDirectory: destinationDirectory
+            )
+            let uniqueName = Self.uniqueArchiveName(
+                base: base,
+                format: format,
+                in: destinationDirectory,
+                isSplit: isSplit,
+                excludingNames: reservedNames
+            )
+            reservedNames.insert(uniqueName.lowercased())
+            expanded.append(
+                CompressionRequest(
+                    sources: [source],
+                    destinationDirectory: destinationDirectory,
+                    archiveName: uniqueName,
+                    format: format,
+                    compressionLevel: compressionLevel,
+                    excludeMacOSMetadata: excludeMacOSMetadata,
+                    encryption: format.supportsEncryption ? encryption : nil,
+                    splitVolumeSize: isSplit ? splitVolumeSize : nil
+                )
+            )
+        }
+        return expanded
     }
 
     public static func makeDefault(
@@ -290,22 +388,39 @@ public struct CompressionRequest: Sendable, Equatable {
     public static func uniqueArchiveName(
         base: String,
         format: CompressionFormat,
-        in directory: URL
+        in directory: URL,
+        isSplit: Bool = false,
+        excludingNames: Set<String> = []
     ) -> String {
         let trimmed = base.trimmingCharacters(in: .whitespacesAndNewlines)
         let sanitized = trimmed.isEmpty ? "Archive" : trimmed
         let fm = FileManager.default
 
-        let initialURL = archiveURL(name: sanitized, format: format, in: directory)
-        if !fm.fileExists(atPath: initialURL.path) {
+        func isAvailable(_ candidate: String) -> Bool {
+            if excludingNames.contains(candidate.lowercased()) {
+                return false
+            }
+            let baseURL = archiveURL(name: candidate, format: format, in: directory)
+            if fm.fileExists(atPath: baseURL.path) {
+                return false
+            }
+            if isSplit {
+                let firstVolumeURL = directory.appendingPathComponent("\(baseURL.lastPathComponent).001")
+                if fm.fileExists(atPath: firstVolumeURL.path) {
+                    return false
+                }
+            }
+            return true
+        }
+
+        if isAvailable(sanitized) {
             return sanitized
         }
 
         var counter = 2
         while true {
             let candidate = "\(sanitized) (\(counter))"
-            let candidateURL = archiveURL(name: candidate, format: format, in: directory)
-            if !fm.fileExists(atPath: candidateURL.path) {
+            if isAvailable(candidate) {
                 return candidate
             }
             counter += 1

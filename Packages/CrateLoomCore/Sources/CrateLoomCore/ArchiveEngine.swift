@@ -440,11 +440,19 @@ public struct ArchiveEngine: Sendable {
         let fm = FileManager.default
         try fm.createDirectory(at: request.destinationDirectory, withIntermediateDirectories: true)
 
-        let tempURL = request.destinationDirectory
-            .appendingPathComponent(".CrateLoom-\(UUID().uuidString).tmp.\(request.format.fileExtension)")
+        let activeSplitVolume = request.format.supportsSplitVolumes ? request.splitVolumeSize : nil
+        let tempBaseName = ".CrateLoom-\(UUID().uuidString).tmp.\(request.format.fileExtension)"
+        let tempURL = request.destinationDirectory.appendingPathComponent(tempBaseName)
         defer {
             if fm.fileExists(atPath: tempURL.path) {
                 try? fm.removeItem(at: tempURL)
+            }
+            if activeSplitVolume != nil,
+               let siblings = try? fm.contentsOfDirectory(at: request.destinationDirectory, includingPropertiesForKeys: nil) {
+                let volumePrefix = tempBaseName + "."
+                for file in siblings where file.lastPathComponent.hasPrefix(volumePrefix) {
+                    try? fm.removeItem(at: file)
+                }
             }
         }
 
@@ -474,6 +482,9 @@ public struct ArchiveEngine: Sendable {
                     break
                 }
                 args.append("-p\(encryption.password)")
+            }
+            if let activeSplitVolume {
+                args.append(activeSplitVolume.sevenZipFlag)
             }
             if request.excludeMacOSMetadata {
                 args.append(contentsOf: Self.macOSMetadataExclusionFlags)
@@ -548,13 +559,40 @@ public struct ArchiveEngine: Sendable {
         let finalName = CompressionRequest.uniqueArchiveName(
             base: request.archiveName,
             format: request.format,
-            in: request.destinationDirectory
+            in: request.destinationDirectory,
+            isSplit: activeSplitVolume != nil
         )
         let finalURL = CompressionRequest.archiveURL(
             name: finalName,
             format: request.format,
             in: request.destinationDirectory
         )
+
+        if activeSplitVolume != nil {
+            let volumePrefix = tempBaseName + "."
+            let generatedVolumes = (try fm.contentsOfDirectory(
+                at: request.destinationDirectory,
+                includingPropertiesForKeys: nil
+            ))
+            .filter { $0.lastPathComponent.hasPrefix(volumePrefix) }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+
+            if !generatedVolumes.isEmpty {
+                var firstFinalVolume: URL?
+                for volume in generatedVolumes {
+                    let suffix = String(volume.lastPathComponent.dropFirst(tempBaseName.count))
+                    let destinationVolume = request.destinationDirectory
+                        .appendingPathComponent(finalURL.lastPathComponent + suffix)
+                    try fm.moveItem(at: volume, to: destinationVolume)
+                    if firstFinalVolume == nil {
+                        firstFinalVolume = destinationVolume
+                    }
+                }
+                progressTracker.finish()
+                return firstFinalVolume ?? finalURL
+            }
+        }
+
         try fm.moveItem(at: tempURL, to: finalURL)
         progressTracker.finish()
         return finalURL

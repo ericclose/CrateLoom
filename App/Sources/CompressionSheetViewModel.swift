@@ -2,6 +2,26 @@ import AppKit
 import CrateLoomCore
 import SwiftUI
 
+enum SplitVolumePreset: String, CaseIterable, Identifiable {
+    case off
+    case mb100
+    case mb500
+    case gb1
+    case custom
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .off: return "Off"
+        case .mb100: return "100 MB"
+        case .mb500: return "500 MB"
+        case .gb1: return "1 GB"
+        case .custom: return "Custom…"
+        }
+    }
+}
+
 @MainActor
 @Observable
 final class CompressionSheetViewModel: Identifiable {
@@ -13,6 +33,9 @@ final class CompressionSheetViewModel: Identifiable {
             if formatChanged {
                 if !request.format.supportsEncryption {
                     isEncryptionEnabled = false
+                }
+                if !request.format.supportsSplitVolumes {
+                    splitPreset = .off
                 }
                 if !hasCustomArchiveName {
                     baseArchiveName = CompressionRequest.defaultBaseName(
@@ -28,6 +51,18 @@ final class CompressionSheetViewModel: Identifiable {
         }
     }
 
+    var isSeparateArchivesMode = false {
+        didSet {
+            if !isSeparateArchivesMode && request.format.isSingleFileStream && !canUseSingleFileFormats {
+                request.format = .zip
+            }
+        }
+    }
+
+    var splitPreset: SplitVolumePreset = .off
+    var customSplitValue = "200"
+    var customSplitUnit: SplitVolumeUnit = .megabytes
+
     var isEncryptionEnabled = false
     var password = ""
     var confirmPassword = ""
@@ -37,10 +72,11 @@ final class CompressionSheetViewModel: Identifiable {
     private var hasCustomArchiveName = false
     private(set) var isCompressing = false
     private(set) var progress = CompressionProgress(percentage: 0)
+    private(set) var batchProgressLabel: String?
     private(set) var compressionStartDate: Date?
     var errorMessage: String?
 
-    private var activeTask: Task<URL, Error>?
+    private var activeTask: Task<[URL], Error>?
     private let engineProvider: () throws -> ArchiveEngine
 
     init(
@@ -56,8 +92,37 @@ final class CompressionSheetViewModel: Identifiable {
         self.engineProvider = engineProvider
     }
 
+    var canUseSeparateArchivesMode: Bool {
+        request.sources.count > 1
+    }
+
     var canUseSingleFileFormats: Bool {
-        CompressionFormat.isSingleFileStreamEligible(for: request.sources)
+        if isSeparateArchivesMode && canUseSeparateArchivesMode {
+            return CompressionFormat.areAllRegularFiles(request.sources)
+        }
+        return CompressionFormat.isSingleFileStreamEligible(for: request.sources)
+    }
+
+    var resolvedSplitVolumeSize: SplitVolumeSize? {
+        guard request.format.supportsSplitVolumes else { return nil }
+        switch splitPreset {
+        case .off:
+            return nil
+        case .mb100:
+            return .megabytes(100)
+        case .mb500:
+            return .megabytes(500)
+        case .gb1:
+            return .gigabytes(1)
+        case .custom:
+            let trimmed = customSplitValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let parsed = Int(trimmed) else { return nil }
+            return SplitVolumeSize(value: parsed, unit: customSplitUnit)
+        }
+    }
+
+    var hasInvalidCustomSplitSize: Bool {
+        request.format.supportsSplitVolumes && splitPreset == .custom && resolvedSplitVolumeSize == nil
     }
 
     var passwordMismatch: Bool {
@@ -65,13 +130,17 @@ final class CompressionSheetViewModel: Identifiable {
     }
 
     var canStart: Bool {
-        guard !isCompressing,
-              !request.archiveName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !request.sources.isEmpty
-        else {
+        guard !isCompressing, !request.sources.isEmpty else {
+            return false
+        }
+        if !isSeparateArchivesMode,
+           request.archiveName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return false
         }
         if request.format.isSingleFileStream && !canUseSingleFileFormats {
+            return false
+        }
+        if hasInvalidCustomSplitSize {
             return false
         }
         if isEncryptionEnabled && request.format.supportsEncryption {
@@ -100,11 +169,12 @@ final class CompressionSheetViewModel: Identifiable {
         }
     }
 
-    func startCompression(onComplete: @escaping (URL) -> Void) {
+    func startCompression(onComplete: @escaping ([URL]) -> Void) {
         guard canStart else { return }
         isCompressing = true
         errorMessage = nil
         progress = CompressionProgress(percentage: 0)
+        batchProgressLabel = nil
         compressionStartDate = Date()
 
         var snapshot = request
@@ -116,13 +186,38 @@ final class CompressionSheetViewModel: Identifiable {
         } else {
             snapshot.encryption = nil
         }
+        snapshot.splitVolumeSize = resolvedSplitVolumeSize
 
-        let task = Task { [engineProvider] () -> URL in
+        let runSeparate = isSeparateArchivesMode && canUseSeparateArchivesMode
+
+        let task = Task { [engineProvider] () -> [URL] in
             let engine = try engineProvider()
-            return try await engine.compress(snapshot) { update in
-                Task { @MainActor [weak self] in
-                    self?.progress = update
+            if runSeparate {
+                let items = try snapshot.expandIntoSeparateRequests()
+                var created: [URL] = []
+                created.reserveCapacity(items.count)
+                for (index, itemRequest) in items.enumerated() {
+                    try Task.checkCancellation()
+                    let label = "Compressing \(index + 1) of \(items.count): \(itemRequest.archiveName).\(itemRequest.format.fileExtension)…"
+                    await MainActor.run { [weak self] in
+                        self?.batchProgressLabel = label
+                        self?.progress = CompressionProgress(percentage: 0)
+                    }
+                    let outputURL = try await engine.compress(itemRequest) { update in
+                        Task { @MainActor [weak self] in
+                            self?.progress = update
+                        }
+                    }
+                    created.append(outputURL)
                 }
+                return created
+            } else {
+                let outputURL = try await engine.compress(snapshot) { update in
+                    Task { @MainActor [weak self] in
+                        self?.progress = update
+                    }
+                }
+                return [outputURL]
             }
         }
         activeTask = task
@@ -130,14 +225,15 @@ final class CompressionSheetViewModel: Identifiable {
         Task {
             defer {
                 isCompressing = false
+                batchProgressLabel = nil
                 compressionStartDate = nil
                 activeTask = nil
             }
             do {
-                let outputURL = try await task.value
+                let outputURLs = try await task.value
                 password = ""
                 confirmPassword = ""
-                onComplete(outputURL)
+                onComplete(outputURLs)
             } catch is CancellationError {
                 progress = CompressionProgress(percentage: 0)
             } catch {
@@ -154,7 +250,8 @@ final class CompressionSheetViewModel: Identifiable {
         let unique = CompressionRequest.uniqueArchiveName(
             base: baseArchiveName,
             format: request.format,
-            in: request.destinationDirectory
+            in: request.destinationDirectory,
+            isSplit: resolvedSplitVolumeSize != nil
         )
         if request.archiveName != unique {
             request.archiveName = unique

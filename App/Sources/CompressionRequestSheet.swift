@@ -5,7 +5,7 @@ import SwiftUI
 struct CompressionRequestSheet: View {
     @Bindable var viewModel: CompressionSheetViewModel
     let onDismiss: () -> Void
-    let onCreated: (URL) -> Void
+    let onCreated: ([URL]) -> Void
 
     private var sourceSummary: String {
         if viewModel.request.sources.count == 1, let first = viewModel.request.sources.first {
@@ -31,14 +31,25 @@ struct CompressionRequestSheet: View {
             }
 
             Form {
-                TextField(
-                    "Archive Name",
-                    text: Binding(
-                        get: { viewModel.request.archiveName },
-                        set: { viewModel.updateArchiveName($0) }
+                if viewModel.canUseSeparateArchivesMode {
+                    Picker("Archive Mode", selection: $viewModel.isSeparateArchivesMode) {
+                        Text("Single Archive").tag(false)
+                        Text("Separate Archives (\(viewModel.request.sources.count) items)").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(viewModel.isCompressing)
+                }
+
+                if !viewModel.isSeparateArchivesMode {
+                    TextField(
+                        "Archive Name",
+                        text: Binding(
+                            get: { viewModel.request.archiveName },
+                            set: { viewModel.updateArchiveName($0) }
+                        )
                     )
-                )
-                .disabled(viewModel.isCompressing)
+                    .disabled(viewModel.isCompressing)
+                }
 
                 Picker("Format", selection: $viewModel.request.format) {
                     Section(CompressionFormatGroup.popular.title) {
@@ -89,6 +100,42 @@ struct CompressionRequestSheet: View {
                 }
 
                 Section {
+                    Picker("Split to volumes", selection: $viewModel.splitPreset) {
+                        ForEach(SplitVolumePreset.allCases) { preset in
+                            Text(preset.displayName).tag(preset)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .disabled(viewModel.isCompressing || !viewModel.request.format.supportsSplitVolumes)
+
+                    if !viewModel.request.format.supportsSplitVolumes {
+                        Text("Split Archive volumes are available for ZIP and 7-Zip formats.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else if viewModel.splitPreset == .custom {
+                        HStack(spacing: 8) {
+                            TextField("Volume Size", text: $viewModel.customSplitValue)
+                                .textFieldStyle(.roundedBorder)
+                                .frame(width: 100)
+                                .disabled(viewModel.isCompressing)
+                            Picker("", selection: $viewModel.customSplitUnit) {
+                                Text("MB").tag(SplitVolumeUnit.megabytes)
+                                Text("GB").tag(SplitVolumeUnit.gigabytes)
+                            }
+                            .labelsHidden()
+                            .frame(width: 72)
+                            .disabled(viewModel.isCompressing)
+                            Spacer()
+                        }
+                        if viewModel.hasInvalidCustomSplitSize {
+                            Text("Enter a positive whole number for the volume size.")
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                        }
+                    }
+                }
+
+                Section {
                     Toggle("Encrypt with AES-256 password", isOn: $viewModel.isEncryptionEnabled)
                         .disabled(viewModel.isCompressing || !viewModel.request.format.supportsEncryption)
 
@@ -123,7 +170,7 @@ struct CompressionRequestSheet: View {
                 VStack(alignment: .leading, spacing: 6) {
                     ProgressView(value: Double(viewModel.progress.percentage), total: 100)
                     HStack(spacing: 10) {
-                        Text(viewModel.progress.currentEntry ?? "Preparing…")
+                        Text(viewModel.batchProgressLabel ?? viewModel.progress.currentEntry ?? "Preparing…")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -162,9 +209,9 @@ struct CompressionRequestSheet: View {
                     }
                     .keyboardShortcut(.cancelAction)
 
-                    Button("Compress") {
-                        viewModel.startCompression { createdURL in
-                            onCreated(createdURL)
+                    Button(viewModel.isSeparateArchivesMode ? "Create \(viewModel.request.sources.count) Archives" : "Compress") {
+                        viewModel.startCompression { createdURLs in
+                            onCreated(createdURLs)
                         }
                     }
                     .buttonStyle(.borderedProminent)
@@ -203,10 +250,12 @@ final class CompressionWindowController: NSObject, NSWindowDelegate {
             onDismiss: { [weak self] in
                 self?.close()
             },
-            onCreated: { [weak self] createdURL in
+            onCreated: { [weak self] createdURLs in
                 self?.activeCancelHandler = nil
                 self?.close()
-                NSWorkspace.shared.activateFileViewerSelecting([createdURL])
+                if !createdURLs.isEmpty {
+                    NSWorkspace.shared.activateFileViewerSelecting(createdURLs)
+                }
             }
         )
         .id(nextRunID())
