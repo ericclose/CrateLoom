@@ -1,0 +1,45 @@
+# CrateLoom
+
+A macOS desktop archiving application for creating, encrypting, inspecting, and modifying archive files directly from Finder or its main window.
+
+## Language
+
+**Archive**:
+A single container file holding a hierarchical tree of **Entries**. An **Archive** is either **Editable** (`.zip`, `.7z`) or **Read-Only** (`.tar.*`, `.rar`).
+_Avoid_: Compressed file, zip file, tarball, package
+
+**Entry**:
+A single file or directory stored at a relative path inside an **Archive**.
+_Avoid_: Item, member, node, archived file
+
+**Editable Archive**:
+An **Archive** whose format supports creating, encrypting, and modifying **Entries** in place (`.zip` and `.7z`).
+_Avoid_: Writable archive, mutable zip
+
+**Read-Only Archive**:
+An **Archive** whose format supports browsing, previewing, and extracting **Entries**, but not in-place modification (`.tar`, `.tar.gz`, `.tar.bz2`, `.tar.xz`, `.tar.zst`, `.rar`).
+_Avoid_: Extract-only archive
+
+**Compression Request**:
+A user-initiated request to package one or more source files or folders into a single **Archive** with chosen format, destination, exclusion rules, and optional encryption.
+_Avoid_: Zip task, pack job, compression action
+
+**Header Encryption**:
+Encryption of an **Archive**'s **Entry** listing in addition to file contents, preventing inspection of filenames until the password is supplied.
+_Avoid_: Filename hiding, metadata lock
+
+**Archive Session**:
+The active in-memory session for an open **Archive**, holding its verified password (if encrypted) and tracking open **Edit Workspaces** until the window closes.
+_Avoid_: Window state, password cache
+
+**Preview Cache**:
+An ephemeral extraction of an **Entry** created solely for read-only inspection and discarded without ever writing changes back to the **Archive**.
+_Avoid_: Temp preview, inspection copy
+
+**Edit Workspace**:
+An isolated temporary directory holding an **Entry** opened for external editing, monitored for changes that can be written back into its **Editable Archive**.
+_Avoid_: Scratch folder, shadow copy, temp edit dir
+
+**Smart Extraction**:
+Extracting an **Archive** directly into the destination when it has a single top-level **Entry**, or automatically wrapping its contents in a folder named after the **Archive** when it has multiple top-level **Entries**.
+_Avoid_: Auto-folder, unwrap, tar-bomb protection
