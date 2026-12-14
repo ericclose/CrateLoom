@@ -31,7 +31,7 @@ final class BrowserWindowController {
 
     @discardableResult
     func openNewWindow(initialArchiveURL: URL? = nil) -> ArchiveBrowserViewModel {
-        let viewModel = ArchiveBrowserViewModel()
+        let viewModel = ArchiveBrowserViewModel(loadInitialHome: initialArchiveURL == nil)
         let rootView = ArchiveBrowserView(viewModel: viewModel)
         let hostingController = NSHostingController(rootView: rootView)
 

@@ -33,6 +33,8 @@ final class ArchiveBrowserViewModel {
 
     private var session: ArchiveSession?
     private var activeOperationTask: Task<Void, Never>?
+    private var localListingTask: Task<Void, Never>?
+    private var navigationGeneration: UInt64 = 0
     private let engineProvider: () throws -> ArchiveEngine
 
     var isInArchiveMode: Bool {
@@ -63,12 +65,17 @@ final class ArchiveBrowserViewModel {
         }
     }
 
-    init(engineProvider: @escaping () throws -> ArchiveEngine = {
-        let sevenZipURL = try ArchiveEngine.resolveSevenZipURL()
-        return ArchiveEngine(sevenZipURL: sevenZipURL)
-    }) {
+    init(
+        loadInitialHome: Bool = true,
+        engineProvider: @escaping () throws -> ArchiveEngine = {
+            let sevenZipURL = try ArchiveEngine.resolveSevenZipURL()
+            return ArchiveEngine(sevenZipURL: sevenZipURL)
+        }
+    ) {
         self.engineProvider = engineProvider
-        loadLocalDirectory(navigator.homeDirectory)
+        if loadInitialHome {
+            loadLocalDirectory(navigator.homeDirectory)
+        }
     }
 
     // MARK: - Unified File Browser Navigation
@@ -82,6 +89,8 @@ final class ArchiveBrowserViewModel {
             let canProceed = await confirmUnappliedEditsBeforeSwitch()
             if !canProceed { return }
         }
+        navigationGeneration &+= 1
+        isLoading = false
         if session != nil || contents != nil {
             closeSession()
         }
@@ -137,29 +146,46 @@ final class ArchiveBrowserViewModel {
 
     func trashLocalItems(_ items: [LocalFileItem]) {
         guard !items.isEmpty else { return }
-        var firstError: Error?
-        for item in items {
-            do {
-                try FileManager.default.trashItem(at: item.url, resultingItemURL: nil)
-            } catch {
-                if firstError == nil {
-                    firstError = error
+        let urls = items.map(\.url)
+        Task {
+            let firstError: Error? = await Task.detached(priority: .userInitiated) {
+                var capturedError: Error?
+                for url in urls {
+                    do {
+                        try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+                    } catch {
+                        if capturedError == nil {
+                            capturedError = error
+                        }
+                    }
                 }
+                return capturedError
+            }.value
+            refreshLocalDirectory()
+            if let firstError {
+                errorMessage = firstError.localizedDescription
             }
-        }
-        refreshLocalDirectory()
-        if let firstError {
-            errorMessage = firstError.localizedDescription
         }
     }
 
     private func loadLocalDirectory(_ url: URL) {
+        localListingTask?.cancel()
         localDirectoryError = nil
-        do {
-            localItems = try LocalDirectoryListing.listItems(in: url)
-        } catch {
-            localItems = []
-            localDirectoryError = error.localizedDescription
+        let token = navigationGeneration
+        localListingTask = Task {
+            do {
+                let items = try await Task.detached(priority: .userInitiated) {
+                    try LocalDirectoryListing.listItems(in: url)
+                }.value
+                guard !Task.isCancelled, token == self.navigationGeneration else { return }
+                self.localItems = items
+            } catch is CancellationError {
+                // Superseded by newer navigation
+            } catch {
+                guard !Task.isCancelled, token == self.navigationGeneration else { return }
+                self.localItems = []
+                self.localDirectoryError = error.localizedDescription
+            }
         }
     }
 
@@ -168,23 +194,44 @@ final class ArchiveBrowserViewModel {
             errorMessage = "Another operation is currently in progress. Please wait for it to finish."
             return
         }
+
+        let reusingExisting = session?.archiveURL.standardizedFileURL == url.standardizedFileURL
+        if !reusingExisting && !pendingModifiedEdits.isEmpty {
+            let canProceed = await confirmUnappliedEditsBeforeSwitch()
+            if !canProceed { return }
+        }
+
+        navigationGeneration &+= 1
+        let token = navigationGeneration
+        localListingTask?.cancel()
         isLoading = true
         errorMessage = nil
-        defer { isLoading = false }
+        defer {
+            if token == navigationGeneration {
+                isLoading = false
+            }
+        }
 
         do {
             let engine = try engineProvider()
-            let reusingExisting = session?.archiveURL.standardizedFileURL == url.standardizedFileURL
-            if !reusingExisting && !pendingModifiedEdits.isEmpty {
-                let canProceed = await confirmUnappliedEditsBeforeSwitch()
-                if !canProceed { return }
-            }
             let candidateSession = reusingExisting ? session! : ArchiveSession(archiveURL: url, engine: engine)
 
             do {
                 let loaded = try await candidateSession.open(filenameEncoding: filenameEncoding)
+                guard token == navigationGeneration else {
+                    if !reusingExisting {
+                        await candidateSession.close()
+                    }
+                    return
+                }
                 await activateSession(candidateSession, loaded: loaded)
             } catch ArchiveEngineError.passwordRequired(let lockedURL) {
+                guard token == navigationGeneration else {
+                    if !reusingExisting {
+                        await candidateSession.close()
+                    }
+                    return
+                }
                 passwordPrompt = PasswordPromptState(
                     archiveURL: lockedURL,
                     mode: .openArchive(session: candidateSession, encoding: filenameEncoding),
@@ -192,7 +239,9 @@ final class ArchiveBrowserViewModel {
                 )
             }
         } catch {
-            errorMessage = error.localizedDescription
+            if token == navigationGeneration {
+                errorMessage = error.localizedDescription
+            }
         }
     }
 
@@ -580,6 +629,12 @@ final class ArchiveBrowserViewModel {
 
     func writeBackAllPendingEdits() async -> Bool {
         guard let activeSession = session else { return true }
+        isBusy = true
+        busyLabel = "Updating Archive…"
+        defer {
+            isBusy = false
+            busyLabel = ""
+        }
         let encoding = selectedEncoding
         let paths = pendingModifiedEdits.map(\.entryPath)
         for path in paths {
@@ -703,6 +758,8 @@ final class ArchiveBrowserViewModel {
     func closeSession() {
         activeOperationTask?.cancel()
         activeOperationTask = nil
+        localListingTask?.cancel()
+        localListingTask = nil
         resetSessionUIState()
         let current = session
         session = nil

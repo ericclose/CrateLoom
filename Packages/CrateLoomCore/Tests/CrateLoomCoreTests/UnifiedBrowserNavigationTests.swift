@@ -148,4 +148,33 @@ struct UnifiedBrowserNavigationTests {
         list.remove(a)
         #expect(list.urls == [d, c])
     }
+
+    @Test("Classifies directory symlinks as folders and macOS packages as non-regular, non-Archive items")
+    func classifiesSymlinksAndPackages() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CrateLoom-SymlinkPkg-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let targetDir = tempDir.appendingPathComponent("real-dir", isDirectory: true)
+        try FileManager.default.createDirectory(at: targetDir, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(
+            at: tempDir.appendingPathComponent("dir-link"),
+            withDestinationURL: targetDir
+        )
+
+        let appBundle = tempDir.appendingPathComponent("Sample.app", isDirectory: true)
+        try FileManager.default.createDirectory(at: appBundle, withIntermediateDirectories: true)
+
+        let items = try LocalDirectoryListing.listItems(in: tempDir)
+        let dirLink = try #require(items.first { $0.name == "dir-link" })
+        #expect(dirLink.isDirectory == true)
+        #expect(dirLink.isRegularFile == false)
+
+        let sampleApp = try #require(items.first { $0.name == "Sample.app" })
+        #expect(sampleApp.isPackage == true)
+        #expect(sampleApp.isDirectory == false)
+        #expect(sampleApp.isRegularFile == false)
+        #expect(sampleApp.isArchive == false)
+    }
 }

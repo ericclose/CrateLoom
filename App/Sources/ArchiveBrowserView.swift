@@ -78,7 +78,7 @@ struct ArchiveBrowserView: View {
     }
 
     private var selectedLocalRegularFiles: [LocalFileItem] {
-        selectedLocalItems.filter { !$0.isDirectory }
+        selectedLocalItems.filter(\.isRegularFile)
     }
 
     var body: some View {
@@ -185,6 +185,10 @@ struct ArchiveBrowserView: View {
         .onChange(of: viewModel.navigator.location) { _, _ in
             archiveSelection.removeAll()
             localSelection.removeAll()
+        }
+        .onChange(of: viewModel.localItems) { _, newItems in
+            let validIDs = Set(newItems.map(\.id))
+            localSelection = localSelection.intersection(validIDs)
         }
         .onChange(of: viewModel.contents) { oldContents, newContents in
             guard let newContents else {
@@ -304,6 +308,11 @@ struct ArchiveBrowserView: View {
                     ForEach(recentArchives.urls, id: \.self) { archiveURL in
                         let isActive = viewModel.contents?.url.standardizedFileURL == archiveURL.standardizedFileURL
                         Button {
+                            guard FileManager.default.fileExists(atPath: archiveURL.path) else {
+                                recentArchives.remove(archiveURL)
+                                viewModel.errorMessage = "\"\(archiveURL.lastPathComponent)\" could not be found and was removed from Recent Archives."
+                                return
+                            }
                             Task {
                                 await viewModel.openArchive(at: archiveURL)
                             }
@@ -679,7 +688,7 @@ struct ArchiveBrowserView: View {
                 }
             }
             .pickerStyle(.menu)
-            .help("Filename encoding for legacy ZIP archives")
+            .help("Filename encoding for legacy ZIP Archives")
         }
     }
 
@@ -791,7 +800,7 @@ struct ArchiveBrowserView: View {
             ? selectedLocalItems
             : [item]
         let allArchives = !targetItems.isEmpty && targetItems.allSatisfy(\.isArchive)
-        let regularFiles = targetItems.filter { !$0.isDirectory }
+        let regularFiles = targetItems.filter(\.isRegularFile)
 
         if targetItems.count == 1 {
             if item.isDirectory {

@@ -237,17 +237,25 @@ public struct LocalFileItem: Identifiable, Hashable, Sendable {
     public let url: URL
     public let name: String
     public let isDirectory: Bool
+    public let isPackage: Bool
     public let archiveFormat: ArchiveFormat?
     public let fileSize: UInt64?
     public let modifiedDate: Date?
 
+    public var isRegularFile: Bool {
+        !isDirectory && !isPackage
+    }
+
     public var isArchive: Bool {
-        !isDirectory && archiveFormat != nil
+        isRegularFile && archiveFormat != nil
     }
 
     public var kindDescription: String {
         if isDirectory {
             return "Folder"
+        }
+        if isPackage {
+            return url.pathExtension.lowercased() == "app" ? "Application" : "Package"
         }
         if let archiveFormat {
             return "\(archiveFormat.rawValue.uppercased()) Archive"
@@ -263,15 +271,17 @@ public struct LocalFileItem: Identifiable, Hashable, Sendable {
         url: URL,
         name: String,
         isDirectory: Bool,
+        isPackage: Bool = false,
         archiveFormat: ArchiveFormat?,
         fileSize: UInt64?,
         modifiedDate: Date?
     ) {
         self.url = url.standardizedFileURL
         self.name = name
-        self.isDirectory = isDirectory
-        self.archiveFormat = isDirectory ? nil : archiveFormat
-        self.fileSize = isDirectory ? nil : fileSize
+        self.isDirectory = isDirectory && !isPackage
+        self.isPackage = isPackage
+        self.archiveFormat = (isDirectory || isPackage) ? nil : archiveFormat
+        self.fileSize = (isDirectory || isPackage) ? nil : fileSize
         self.modifiedDate = modifiedDate
     }
 }
@@ -282,6 +292,7 @@ public enum LocalDirectoryListing {
         let keys: [URLResourceKey] = [
             .isDirectoryKey,
             .isPackageKey,
+            .isSymbolicLinkKey,
             .fileSizeKey,
             .contentModificationDateKey,
         ]
@@ -298,16 +309,32 @@ public enum LocalDirectoryListing {
 
         let items: [LocalFileItem] = urls.map { url in
             let values = try? url.resourceValues(forKeys: Set(keys))
-            let isDir = (values?.isDirectory ?? false) && !(values?.isPackage ?? false)
-            let archiveFormat = isDir ? nil : ArchiveFormat.detect(from: url)
-            let size = isDir ? nil : values?.fileSize.map { UInt64(max(0, $0)) }
+            let isSymlink = values?.isSymbolicLink ?? false
+
+            let effectiveValues: URLResourceValues?
+            let targetExists: Bool
+            if isSymlink {
+                let resolved = url.resolvingSymlinksInPath()
+                targetExists = FileManager.default.fileExists(atPath: resolved.path)
+                effectiveValues = targetExists ? (try? resolved.resourceValues(forKeys: Set(keys))) : nil
+            } else {
+                targetExists = true
+                effectiveValues = values
+            }
+
+            let isPackage = effectiveValues?.isPackage ?? false
+            let isDir = (effectiveValues?.isDirectory ?? false) && !isPackage
+            let isRegular = targetExists && !isDir && !isPackage
+            let archiveFormat = isRegular ? ArchiveFormat.detect(from: url) : nil
+            let size = isRegular ? effectiveValues?.fileSize.map { UInt64(max(0, $0)) } : nil
             return LocalFileItem(
                 url: url,
                 name: url.lastPathComponent,
                 isDirectory: isDir,
+                isPackage: isPackage,
                 archiveFormat: archiveFormat,
                 fileSize: size,
-                modifiedDate: values?.contentModificationDate
+                modifiedDate: values?.contentModificationDate ?? effectiveValues?.contentModificationDate
             )
         }
 

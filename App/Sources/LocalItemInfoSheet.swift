@@ -66,7 +66,7 @@ struct LocalItemInfoSheet: View {
                     }
                 }
 
-                if !item.isDirectory {
+                if item.isRegularFile {
                     Section("Checksums") {
                         if digests.isEmpty {
                             HStack {
