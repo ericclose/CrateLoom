@@ -85,7 +85,7 @@ final class CompressionSheetViewModel: Identifiable {
         if isEncryptionEnabled {
             snapshot.encryption = ArchiveEncryption(
                 password: password,
-                encryptHeaders: request.format == .sevenZip ? encryptHeaders : false
+                encryptHeaders: request.format.supportsHeaderEncryption ? encryptHeaders : false
             )
         } else {
             snapshot.encryption = nil

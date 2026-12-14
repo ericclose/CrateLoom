@@ -5,7 +5,6 @@ public actor ArchiveSession {
     public nonisolated let engine: ArchiveEngine
 
     private var verifiedPassword: String?
-    public private(set) var contents: ArchiveContents?
 
     public var hasVerifiedPassword: Bool {
         verifiedPassword != nil
@@ -33,15 +32,9 @@ public actor ArchiveSession {
         )
 
         if let password, !password.isEmpty {
-            if loaded.hasEncryptedEntries {
-                // Header-encrypted archives already verified the password during openArchive;
-                // for content-only encrypted archives, verify before caching.
-                try await engine.verifyPassword(password, for: archiveURL)
-            }
             verifiedPassword = password
         }
 
-        contents = loaded
         return loaded
     }
 
@@ -52,6 +45,5 @@ public actor ArchiveSession {
 
     public func close() {
         verifiedPassword = nil
-        contents = nil
     }
 }

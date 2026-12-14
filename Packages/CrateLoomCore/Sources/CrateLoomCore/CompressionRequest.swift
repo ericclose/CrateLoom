@@ -7,6 +7,7 @@ public enum EditableArchiveFormat: String, Sendable, Equatable, CaseIterable, Id
     public var id: String { rawValue }
     public var fileExtension: String { rawValue }
     public var sevenZipTypeFlag: String { rawValue }
+    public var supportsHeaderEncryption: Bool { self == .sevenZip }
 
     public var displayName: String {
         switch self {

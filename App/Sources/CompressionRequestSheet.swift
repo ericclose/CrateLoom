@@ -79,7 +79,7 @@ struct CompressionRequestSheet: View {
                                 .foregroundStyle(.red)
                         }
 
-                        if viewModel.request.format == .sevenZip {
+                        if viewModel.request.format.supportsHeaderEncryption {
                             Toggle("Encrypt filenames (Header Encryption)", isOn: $viewModel.encryptHeaders)
                                 .disabled(viewModel.isCompressing)
                         }

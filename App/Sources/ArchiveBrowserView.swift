@@ -49,7 +49,7 @@ struct ArchiveBrowserView: View {
                                 .padding(.vertical, 3)
                                 .background(.green.opacity(0.18), in: Capsule())
                                 .foregroundStyle(.green)
-                                .help("Password cached in memory for this window session")
+                                .help("Unlocked for this Archive Session (cleared when window closes)")
                         } else {
                             Button {
                                 viewModel.requestUnlockForCurrentArchive()

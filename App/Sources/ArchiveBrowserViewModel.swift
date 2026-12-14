@@ -14,7 +14,6 @@ final class ArchiveBrowserViewModel {
     var errorMessage: String?
 
     private var session: ArchiveSession?
-    private var pendingEncoding: FilenameEncoding = .automatic
     private let engineProvider: () throws -> ArchiveEngine
 
     init(engineProvider: @escaping () throws -> ArchiveEngine = {
@@ -27,32 +26,29 @@ final class ArchiveBrowserViewModel {
     func openArchive(at url: URL, filenameEncoding: FilenameEncoding = .automatic) async {
         isLoading = true
         errorMessage = nil
-        pendingEncoding = filenameEncoding
         defer { isLoading = false }
 
         do {
             let engine = try engineProvider()
-            let activeSession: ArchiveSession
-            if let existing = session, existing.archiveURL.standardizedFileURL == url.standardizedFileURL {
-                activeSession = existing
-            } else {
-                await session?.close()
-                let newSession = ArchiveSession(archiveURL: url, engine: engine)
-                session = newSession
-                isSessionUnlocked = false
-                activeSession = newSession
-            }
+            let reusingExisting = session?.archiveURL.standardizedFileURL == url.standardizedFileURL
+            let candidateSession = reusingExisting ? session! : ArchiveSession(archiveURL: url, engine: engine)
 
-            let loaded = try await activeSession.open(filenameEncoding: filenameEncoding)
-            contents = loaded
-            selectedEncoding = loaded.filenameEncoding
-            isSessionUnlocked = await activeSession.hasVerifiedPassword
-        } catch ArchiveEngineError.passwordRequired(let lockedURL) {
-            passwordPrompt = PasswordPromptState(
-                archiveURL: lockedURL,
-                requiresOpenOnUnlock: true,
-                errorMessage: nil
-            )
+            do {
+                let loaded = try await candidateSession.open(filenameEncoding: filenameEncoding)
+                if !reusingExisting {
+                    await session?.close()
+                    session = candidateSession
+                }
+                contents = loaded
+                selectedEncoding = loaded.filenameEncoding
+                isSessionUnlocked = await candidateSession.hasVerifiedPassword
+            } catch ArchiveEngineError.passwordRequired(let lockedURL) {
+                passwordPrompt = PasswordPromptState(
+                    archiveURL: lockedURL,
+                    mode: .openArchive(session: candidateSession, encoding: filenameEncoding),
+                    errorMessage: nil
+                )
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -62,28 +58,35 @@ final class ArchiveBrowserViewModel {
         guard let url = contents?.url else { return }
         passwordPrompt = PasswordPromptState(
             archiveURL: url,
-            requiresOpenOnUnlock: false,
+            mode: .unlockCurrent,
             errorMessage: nil
         )
     }
 
     func submitPassword(_ password: String) async {
-        guard var prompt = passwordPrompt, let activeSession = session else { return }
+        guard var prompt = passwordPrompt else { return }
         isLoading = true
         defer { isLoading = false }
 
         do {
-            if prompt.requiresOpenOnUnlock {
-                let loaded = try await activeSession.open(
+            switch prompt.mode {
+            case .openArchive(let candidateSession, let encoding):
+                let loaded = try await candidateSession.open(
                     password: password,
-                    filenameEncoding: pendingEncoding
+                    filenameEncoding: encoding
                 )
+                if session?.archiveURL.standardizedFileURL != candidateSession.archiveURL.standardizedFileURL {
+                    await session?.close()
+                    session = candidateSession
+                }
                 contents = loaded
                 selectedEncoding = loaded.filenameEncoding
-            } else {
+                isSessionUnlocked = await candidateSession.hasVerifiedPassword
+            case .unlockCurrent:
+                guard let activeSession = session else { return }
                 try await activeSession.verifyAndStorePassword(password)
+                isSessionUnlocked = await activeSession.hasVerifiedPassword
             }
-            isSessionUnlocked = await activeSession.hasVerifiedPassword
             passwordPrompt = nil
         } catch ArchiveEngineError.wrongPassword {
             prompt.errorMessage = "Incorrect password. Please try again."
@@ -95,11 +98,7 @@ final class ArchiveBrowserViewModel {
     }
 
     func cancelPasswordPrompt() {
-        let wasOpening = passwordPrompt?.requiresOpenOnUnlock ?? false
         passwordPrompt = nil
-        if wasOpening && contents == nil {
-            closeSession()
-        }
     }
 
     func reload(with encoding: FilenameEncoding) async {

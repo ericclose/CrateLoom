@@ -1,9 +1,15 @@
+import CrateLoomCore
 import SwiftUI
+
+enum PasswordPromptMode {
+    case openArchive(session: ArchiveSession, encoding: FilenameEncoding)
+    case unlockCurrent
+}
 
 struct PasswordPromptState: Identifiable {
     let id = UUID()
     let archiveURL: URL
-    let requiresOpenOnUnlock: Bool
+    let mode: PasswordPromptMode
     var errorMessage: String?
 }
 
@@ -44,7 +50,7 @@ struct PasswordPromptSheet: View {
                     .foregroundStyle(.red)
             }
 
-            Text("Password is kept only in memory for this window and cleared when closed.")
+            Text("Password is kept only in memory for this Archive Session and cleared when closed.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
