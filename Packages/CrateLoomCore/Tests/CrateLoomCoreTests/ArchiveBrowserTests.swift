@@ -6,7 +6,7 @@ import Testing
 struct ArchiveBrowserTests {
     private static func locateSevenZip() throws -> URL {
         let candidates = [
-            "/opt/homebrew/Cellar/sevenzip/26.06_1/libexec/7zz",
+            "/opt/homebrew/opt/sevenzip/libexec/7zz",
             "/opt/homebrew/bin/7zz",
             "/usr/local/bin/7zz",
         ]
@@ -73,26 +73,23 @@ struct ArchiveBrowserTests {
         let contents = try await engine.openArchive(at: zipURL)
 
         #expect(contents.format == .zip)
-        #expect(contents.isEditable == true)
+        #expect(contents.rootEntries.map(\.name) == ["docs", "README.md"])
 
-        // Root nodes: directories sorted before files alphabetically
-        #expect(contents.rootNodes.map(\.name) == ["docs", "README.md"])
+        let docsEntry = try #require(contents.rootEntries.first { $0.name == "docs" })
+        #expect(docsEntry.isDirectory == true)
+        let guidesEntry = try #require(docsEntry.children?.first { $0.name == "guides" })
+        #expect(guidesEntry.isDirectory == true)
+        let introEntry = try #require(guidesEntry.children?.first { $0.name == "intro.txt" })
+        #expect(introEntry.isDirectory == false)
+        #expect(introEntry.path == "docs/guides/intro.txt")
+        #expect(introEntry.uncompressedSize == 2048)
+        #expect(introEntry.compressedSize != nil)
+        #expect(introEntry.modifiedDate != nil)
 
-        let docsNode = try #require(contents.rootNodes.first { $0.name == "docs" })
-        #expect(docsNode.isDirectory == true)
-        let guidesNode = try #require(docsNode.children?.first { $0.name == "guides" })
-        #expect(guidesNode.isDirectory == true)
-        let introNode = try #require(guidesNode.children?.first { $0.name == "intro.txt" })
-        #expect(introNode.isDirectory == false)
-        #expect(introNode.path == "docs/guides/intro.txt")
-        #expect(introNode.uncompressedSize == 2048)
-        #expect(introNode.compressedSize != nil)
-        #expect(introNode.modifiedDate != nil)
-
-        let readmeNode = try #require(contents.rootNodes.first { $0.name == "README.md" })
-        #expect(readmeNode.isDirectory == false)
-        #expect(readmeNode.uncompressedSize == 15)
-        #expect(readmeNode.modifiedDate != nil)
+        let readmeEntry = try #require(contents.rootEntries.first { $0.name == "README.md" })
+        #expect(readmeEntry.isDirectory == false)
+        #expect(readmeEntry.uncompressedSize == 15)
+        #expect(readmeEntry.modifiedDate != nil)
     }
 
     @Test("Opens a nested .7z Archive and preserves Entry hierarchy and metadata")
@@ -102,8 +99,9 @@ struct ArchiveBrowserTests {
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
         let srcDir = tempDir.appendingPathComponent("src", isDirectory: true)
-        try FileManager.default.createDirectory(at: srcDir, withIntermediateDirectories: true)
-        try Data("let a = 1\n".utf8).write(to: srcDir.appendingPathComponent("main.swift"))
+        let coreDir = srcDir.appendingPathComponent("core", isDirectory: true)
+        try FileManager.default.createDirectory(at: coreDir, withIntermediateDirectories: true)
+        try Data(repeating: 0x42, count: 1024).write(to: coreDir.appendingPathComponent("main.swift"))
         try Data("let b = 2\n".utf8).write(to: srcDir.appendingPathComponent("helper.swift"))
 
         let sevenZipArchiveURL = tempDir.appendingPathComponent("project.7z")
@@ -119,13 +117,26 @@ struct ArchiveBrowserTests {
         let contents = try await engine.openArchive(at: sevenZipArchiveURL)
 
         #expect(contents.format == .sevenZip)
-        #expect(contents.isEditable == true)
-        #expect(contents.rootNodes.map(\.name) == ["src"])
+        #expect(contents.rootEntries.map(\.name) == ["src"])
 
-        let srcNode = try #require(contents.rootNodes.first)
-        #expect(srcNode.isDirectory == true)
-        #expect(srcNode.children?.map(\.name) == ["helper.swift", "main.swift"])
-        #expect(srcNode.children?.allSatisfy { $0.uncompressedSize == 10 && $0.modifiedDate != nil } == true)
+        let srcEntry = try #require(contents.rootEntries.first)
+        #expect(srcEntry.isDirectory == true)
+        #expect(srcEntry.children?.map(\.name) == ["core", "helper.swift"])
+
+        let coreEntry = try #require(srcEntry.children?.first { $0.name == "core" })
+        #expect(coreEntry.isDirectory == true)
+        let mainEntry = try #require(coreEntry.children?.first { $0.name == "main.swift" })
+        #expect(mainEntry.path == "src/core/main.swift")
+        #expect(mainEntry.uncompressedSize == 1024)
+        #expect(mainEntry.modifiedDate != nil)
+
+        let helperEntry = try #require(srcEntry.children?.first { $0.name == "helper.swift" })
+        #expect(helperEntry.uncompressedSize == 10)
+        #expect(helperEntry.modifiedDate != nil)
+
+        // In solid .7z archives, 7zz reports Packed Size on the first file of the solid block
+        let hasCompressedSize = [mainEntry, helperEntry].contains { $0.compressedSize != nil }
+        #expect(hasCompressedSize == true)
     }
 
     @Test("Throws unsupportedFormat for non-archive files and sevenZipNotFound for missing helper")

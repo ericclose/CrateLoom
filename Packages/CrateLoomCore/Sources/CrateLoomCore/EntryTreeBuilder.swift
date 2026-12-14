@@ -1,109 +1,104 @@
 import Foundation
 
 enum EntryTreeBuilder {
-    private final class MutableNode {
-        let path: String
-        let name: String
-        var isDirectory: Bool
-        var uncompressedSize: UInt64
-        var compressedSize: UInt64?
-        var modifiedDate: Date?
-        var children: [String: MutableNode] = [:]
+    private final class MutableEntry {
+        var entry: ArchiveEntry
+        var children: [String: MutableEntry] = [:]
 
-        init(
-            path: String,
-            name: String,
-            isDirectory: Bool,
-            uncompressedSize: UInt64 = 0,
-            compressedSize: UInt64? = nil,
-            modifiedDate: Date? = nil
-        ) {
-            self.path = path
-            self.name = name
-            self.isDirectory = isDirectory
-            self.uncompressedSize = uncompressedSize
-            self.compressedSize = compressedSize
-            self.modifiedDate = modifiedDate
+        init(entry: ArchiveEntry) {
+            self.entry = entry
         }
 
-        func freeze() -> EntryTreeNode {
-            let frozenChildren: [EntryTreeNode]?
-            if isDirectory {
+        func freeze() -> ArchiveEntry {
+            let frozenChildren: [ArchiveEntry]?
+            if entry.isDirectory {
                 frozenChildren = children.values
                     .map { $0.freeze() }
-                    .sorted(by: EntryTreeBuilder.sortNodes)
+                    .sorted(by: EntryTreeBuilder.sortEntries)
             } else {
                 frozenChildren = nil
             }
 
-            return EntryTreeNode(
-                path: path,
-                name: name,
-                isDirectory: isDirectory,
-                uncompressedSize: uncompressedSize,
-                compressedSize: compressedSize,
-                modifiedDate: modifiedDate,
+            return ArchiveEntry(
+                path: entry.path,
+                name: entry.name,
+                isDirectory: entry.isDirectory,
+                uncompressedSize: entry.uncompressedSize,
+                compressedSize: entry.compressedSize,
+                modifiedDate: entry.modifiedDate,
                 children: frozenChildren
             )
         }
     }
 
-    static func build(from entries: [ArchiveEntry]) -> [EntryTreeNode] {
-        var roots: [String: MutableNode] = [:]
+    static func build(from entries: [ArchiveEntry]) -> [ArchiveEntry] {
+        var roots: [String: MutableEntry] = [:]
 
         for entry in entries {
             let components = entry.path.split(separator: "/").map(String.init)
             guard !components.isEmpty else { continue }
 
-            var currentLevel = roots
-            var parentNode: MutableNode?
+            var parentEntry: MutableEntry?
             var runningPath = ""
 
             for (index, component) in components.enumerated() {
                 runningPath = runningPath.isEmpty ? component : "\(runningPath)/\(component)"
                 let isLast = index == components.count - 1
 
-                let existing = parentNode?.children[component] ?? currentLevel[component]
-                let node: MutableNode
+                let existing = parentEntry?.children[component] ?? roots[component]
+                let current: MutableEntry
 
                 if let existing {
-                    node = existing
+                    current = existing
                     if isLast {
-                        node.isDirectory = entry.isDirectory || !node.children.isEmpty
-                        node.uncompressedSize = entry.uncompressedSize
-                        node.compressedSize = entry.compressedSize
-                        node.modifiedDate = entry.modifiedDate
-                    } else {
-                        node.isDirectory = true
+                        let isDir = entry.isDirectory || !current.children.isEmpty
+                        current.entry = ArchiveEntry(
+                            path: runningPath,
+                            name: component,
+                            isDirectory: isDir,
+                            uncompressedSize: entry.uncompressedSize,
+                            compressedSize: entry.compressedSize,
+                            modifiedDate: entry.modifiedDate
+                        )
+                    } else if !current.entry.isDirectory {
+                        current.entry = ArchiveEntry(
+                            path: current.entry.path,
+                            name: current.entry.name,
+                            isDirectory: true,
+                            uncompressedSize: current.entry.uncompressedSize,
+                            compressedSize: current.entry.compressedSize,
+                            modifiedDate: current.entry.modifiedDate
+                        )
                     }
                 } else {
-                    node = MutableNode(
-                        path: runningPath,
-                        name: component,
-                        isDirectory: isLast ? entry.isDirectory : true,
-                        uncompressedSize: isLast ? entry.uncompressedSize : 0,
-                        compressedSize: isLast ? entry.compressedSize : nil,
-                        modifiedDate: isLast ? entry.modifiedDate : nil
-                    )
-                    if let parentNode {
-                        parentNode.children[component] = node
+                    let initial = isLast
+                        ? entry
+                        : ArchiveEntry(
+                            path: runningPath,
+                            name: component,
+                            isDirectory: true,
+                            uncompressedSize: 0,
+                            compressedSize: nil,
+                            modifiedDate: nil
+                        )
+                    current = MutableEntry(entry: initial)
+                    if let parentEntry {
+                        parentEntry.children[component] = current
                     } else {
-                        roots[component] = node
-                        currentLevel = roots
+                        roots[component] = current
                     }
                 }
 
-                parentNode = node
-                currentLevel = node.children
+                parentEntry = current
             }
         }
 
         return roots.values
             .map { $0.freeze() }
-            .sorted(by: sortNodes)
+            .sorted(by: sortEntries)
     }
 
-    private static func sortNodes(_ lhs: EntryTreeNode, _ rhs: EntryTreeNode) -> Bool {
+    private static func sortEntries(_ lhs: ArchiveEntry, _ rhs: ArchiveEntry) -> Bool {
         if lhs.isDirectory != rhs.isDirectory {
             return lhs.isDirectory && !rhs.isDirectory
         }

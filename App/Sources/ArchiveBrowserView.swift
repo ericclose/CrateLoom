@@ -3,7 +3,7 @@ import SwiftUI
 
 struct ArchiveBrowserView: View {
     @Bindable var viewModel: ArchiveBrowserViewModel
-    @State private var selection: EntryTreeNode.ID?
+    @State private var selection: ArchiveEntry.ID?
 
     private static let byteFormatter: ByteCountFormatter = {
         let formatter = ByteCountFormatter()
@@ -66,26 +66,26 @@ struct ArchiveBrowserView: View {
     }
 
     private func archiveTable(_ contents: ArchiveContents) -> some View {
-        Table(of: EntryTreeNode.self, selection: $selection) {
-            TableColumn("Name") { node in
+        Table(of: ArchiveEntry.self, selection: $selection) {
+            TableColumn("Name") { entry in
                 Label(
-                    node.name,
-                    systemImage: node.isDirectory ? "folder.fill" : "doc"
+                    entry.name,
+                    systemImage: entry.isDirectory ? "folder.fill" : "doc"
                 )
             }
             .width(min: 240, ideal: 340)
 
-            TableColumn("Size") { node in
-                Text(node.isDirectory ? "—" : Self.byteFormatter.string(fromByteCount: Int64(node.uncompressedSize)))
+            TableColumn("Size") { entry in
+                Text(entry.isDirectory ? "—" : Self.byteFormatter.string(fromByteCount: Int64(entry.uncompressedSize)))
                     .monospacedDigit()
-                    .foregroundStyle(node.isDirectory ? .secondary : .primary)
+                    .foregroundStyle(entry.isDirectory ? .secondary : .primary)
             }
             .width(min: 80, ideal: 100)
 
-            TableColumn("Compressed") { node in
-                if node.isDirectory {
+            TableColumn("Compressed") { entry in
+                if entry.isDirectory {
                     Text("—").foregroundStyle(.secondary)
-                } else if let compressed = node.compressedSize {
+                } else if let compressed = entry.compressedSize {
                     Text(Self.byteFormatter.string(fromByteCount: Int64(compressed)))
                         .monospacedDigit()
                 } else {
@@ -94,8 +94,8 @@ struct ArchiveBrowserView: View {
             }
             .width(min: 80, ideal: 100)
 
-            TableColumn("Modified") { node in
-                if let date = node.modifiedDate {
+            TableColumn("Modified") { entry in
+                if let date = entry.modifiedDate {
                     Text(date.formatted(date: .abbreviated, time: .shortened))
                         .monospacedDigit()
                 } else {
@@ -104,8 +104,8 @@ struct ArchiveBrowserView: View {
             }
             .width(min: 140, ideal: 170)
         } rows: {
-            OutlineGroup(contents.rootNodes, children: \.children) { node in
-                TableRow(node)
+            OutlineGroup(contents.rootEntries, children: \.children) { entry in
+                TableRow(entry)
             }
         }
     }

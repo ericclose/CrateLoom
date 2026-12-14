@@ -4,13 +4,6 @@ public enum ArchiveFormat: String, Sendable, Equatable, CaseIterable {
     case zip
     case sevenZip = "7z"
 
-    public var isEditable: Bool {
-        switch self {
-        case .zip, .sevenZip:
-            return true
-        }
-    }
-
     public static func detect(from url: URL) -> ArchiveFormat? {
         switch url.pathExtension.lowercased() {
         case "zip":
@@ -31,33 +24,7 @@ public struct ArchiveEntry: Sendable, Equatable, Identifiable {
     public let uncompressedSize: UInt64
     public let compressedSize: UInt64?
     public let modifiedDate: Date?
-
-    public init(
-        path: String,
-        name: String,
-        isDirectory: Bool,
-        uncompressedSize: UInt64,
-        compressedSize: UInt64?,
-        modifiedDate: Date?
-    ) {
-        self.path = path
-        self.name = name
-        self.isDirectory = isDirectory
-        self.uncompressedSize = uncompressedSize
-        self.compressedSize = compressedSize
-        self.modifiedDate = modifiedDate
-    }
-}
-
-public struct EntryTreeNode: Sendable, Equatable, Identifiable {
-    public var id: String { path }
-    public let path: String
-    public let name: String
-    public let isDirectory: Bool
-    public let uncompressedSize: UInt64
-    public let compressedSize: UInt64?
-    public let modifiedDate: Date?
-    public let children: [EntryTreeNode]?
+    public let children: [ArchiveEntry]?
 
     public init(
         path: String,
@@ -66,7 +33,7 @@ public struct EntryTreeNode: Sendable, Equatable, Identifiable {
         uncompressedSize: UInt64,
         compressedSize: UInt64?,
         modifiedDate: Date?,
-        children: [EntryTreeNode]?
+        children: [ArchiveEntry]? = nil
     ) {
         self.path = path
         self.name = name
@@ -81,21 +48,16 @@ public struct EntryTreeNode: Sendable, Equatable, Identifiable {
 public struct ArchiveContents: Sendable, Equatable {
     public let url: URL
     public let format: ArchiveFormat
-    public let entries: [ArchiveEntry]
-    public let rootNodes: [EntryTreeNode]
-
-    public var isEditable: Bool { format.isEditable }
+    public let rootEntries: [ArchiveEntry]
 
     public init(
         url: URL,
         format: ArchiveFormat,
-        entries: [ArchiveEntry],
-        rootNodes: [EntryTreeNode]
+        rootEntries: [ArchiveEntry]
     ) {
         self.url = url
         self.format = format
-        self.entries = entries
-        self.rootNodes = rootNodes
+        self.rootEntries = rootEntries
     }
 }
 
@@ -152,14 +114,13 @@ public struct ArchiveEngine: Sendable {
         }
 
         let output = String(decoding: result.stdout, as: UTF8.self)
-        let entries = SevenZipListingParser.parse(output)
-        let rootNodes = EntryTreeBuilder.build(from: entries)
+        let flatEntries = SevenZipListingParser.parse(output)
+        let rootEntries = EntryTreeBuilder.build(from: flatEntries)
 
         return ArchiveContents(
             url: url,
             format: format,
-            entries: entries,
-            rootNodes: rootNodes
+            rootEntries: rootEntries
         )
     }
 }
