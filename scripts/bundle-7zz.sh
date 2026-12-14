@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PINNED_7ZZ_VERSION="26.06"
-PINNED_7ZZ_SHA256="f45be05e8a8dbc25643865d183443a587a49e8b95e3bb796252141c5bb9ace7c"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/7zz-pin.env
+source "${SCRIPT_DIR}/7zz-pin.env"
 
 DEST_PATH="${1:-}"
 if [[ -z "${DEST_PATH}" ]]; then
@@ -55,6 +56,14 @@ SIGN_ID="${EXPANDED_CODE_SIGN_IDENTITY:--}"
 if [[ -z "${SIGN_ID}" ]]; then
   SIGN_ID="-"
 fi
-codesign --force --sign "${SIGN_ID}" "${DEST_PATH}"
+
+if [[ "${SIGN_ID}" == "-" ]]; then
+  # Preserve exact pinned binary bytes if it already carries a valid ad-hoc signature
+  if ! codesign --verify --strict "${DEST_PATH}" >/dev/null 2>&1; then
+    codesign --force --sign - "${DEST_PATH}"
+  fi
+else
+  codesign --force --options runtime --timestamp --sign "${SIGN_ID}" "${DEST_PATH}"
+fi
 
 echo "Bundled and verified 7zz (${PINNED_7ZZ_VERSION}, sha256=${ACTUAL_SHA256}) -> ${DEST_PATH}"
