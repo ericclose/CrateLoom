@@ -51,6 +51,21 @@ targets:
             LSHandlerRank: Alternate
             LSItemContentTypes:
               - com.rarlab.rar-archive
+          - CFBundleTypeName: Extended Archives and Disk Images
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.iso-image
+              - com.apple.disk-image-udif
+              - com.microsoft.cab-archive
+              - com.apple.xar-archive
+              - com.apple.installer-package-archive
+              - public.cpio-archive
+              - com.crateloom.lzma-archive
+              - com.crateloom.deb-archive
+              - com.crateloom.rpm-archive
+              - com.crateloom.wim-archive
+              - com.crateloom.split-archive
           - CFBundleTypeName: Files and Folders
             CFBundleTypeRole: Viewer
             LSHandlerRank: Alternate
@@ -96,7 +111,48 @@ targets:
             UTTypeTagSpecification:
               public.filename-extension:
                 - zst
+                - zstd
                 - tzst
+          - UTTypeIdentifier: com.crateloom.lzma-archive
+            UTTypeDescription: LZMA Compressed File
+            UTTypeConformsTo:
+              - public.data
+              - public.archive
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - lzma
+          - UTTypeIdentifier: com.crateloom.deb-archive
+            UTTypeDescription: Debian Package Archive
+            UTTypeConformsTo:
+              - public.data
+              - public.archive
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - deb
+          - UTTypeIdentifier: com.crateloom.rpm-archive
+            UTTypeDescription: RPM Package Archive
+            UTTypeConformsTo:
+              - public.data
+              - public.archive
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - rpm
+          - UTTypeIdentifier: com.crateloom.wim-archive
+            UTTypeDescription: Windows Imaging Archive
+            UTTypeConformsTo:
+              - public.data
+              - public.archive
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - wim
+          - UTTypeIdentifier: com.crateloom.split-archive
+            UTTypeDescription: Split Archive Volume
+            UTTypeConformsTo:
+              - public.data
+              - public.archive
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - "001"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.crateloom.app
@@ -117,6 +173,10 @@ targets:
       - name: Bundle & Verify 7zz Helper
         script: |
           "${SRCROOT}/scripts/bundle-7zz.sh"
+        basedOnDependencyAnalysis: false
+      - name: Bundle & Verify zstd Helper
+        script: |
+          "${SRCROOT}/scripts/bundle-zstd.sh"
         basedOnDependencyAnalysis: false
 
   CrateLoomFinderExtension:

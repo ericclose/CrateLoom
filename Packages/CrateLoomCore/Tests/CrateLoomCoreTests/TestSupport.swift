@@ -14,6 +14,18 @@ enum TestSupport {
         throw NSError(domain: "TestSetup", code: 1, userInfo: [NSLocalizedDescriptionKey: "7zz not found"])
     }
 
+    static func locateZstd() throws -> URL {
+        let candidates = [
+            "/opt/homebrew/opt/zstd/bin/zstd",
+            "/opt/homebrew/bin/zstd",
+            "/usr/local/bin/zstd",
+        ]
+        for path in candidates where FileManager.default.isExecutableFile(atPath: path) {
+            return URL(fileURLWithPath: path)
+        }
+        throw NSError(domain: "TestSetup", code: 2, userInfo: [NSLocalizedDescriptionKey: "zstd not found"])
+    }
+
     static func makeTempDir(prefix: String = "CrateLoomTests") throws -> URL {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("\(prefix)-\(UUID().uuidString)", isDirectory: true)

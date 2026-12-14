@@ -24,7 +24,7 @@ struct EditWorkspaceTests {
         try Data("original text".utf8).write(to: docsDir.appendingPathComponent("note.txt"))
 
         let engine = ArchiveEngine(sevenZipURL: sevenZipURL)
-        let req = try CompressionRequest.makeDefault(for: [docsDir], format: format)
+        let req = try CompressionRequest.makeDefault(for: [docsDir], format: format.asCompressionFormat)
         let archiveURL = try await engine.compress(req)
 
         let session = ArchiveSession(
@@ -90,7 +90,7 @@ struct EditWorkspaceTests {
         try Data("v1 secret".utf8).write(to: secretFile)
 
         let engine = ArchiveEngine(sevenZipURL: sevenZipURL)
-        var req = try CompressionRequest.makeDefault(for: [secretFile], format: format)
+        var req = try CompressionRequest.makeDefault(for: [secretFile], format: format.asCompressionFormat)
         req.encryption = ArchiveEncryption(password: "WritebackPass!", encryptHeaders: false)
         let encArchive = try await engine.compress(req)
 

@@ -17,7 +17,7 @@ struct StructuralEditingTests {
         try Data("v1".utf8).write(to: initialFile)
 
         let engine = ArchiveEngine(sevenZipURL: sevenZipURL)
-        let req = try CompressionRequest.makeDefault(for: [initialFile], format: format)
+        let req = try CompressionRequest.makeDefault(for: [initialFile], format: format.asCompressionFormat)
         let archiveURL = try await engine.compress(req)
 
         let session = ArchiveSession(archiveURL: archiveURL, engine: engine)
@@ -92,7 +92,7 @@ struct StructuralEditingTests {
         try Data("secret-b".utf8).write(to: fileB)
 
         let engine = ArchiveEngine(sevenZipURL: sevenZipURL)
-        var encReq = try CompressionRequest.makeDefault(for: [fileA], format: format)
+        var encReq = try CompressionRequest.makeDefault(for: [fileA], format: format.asCompressionFormat)
         encReq.encryption = ArchiveEncryption(password: "EditSecret99", encryptHeaders: false)
         let encArchive = try await engine.compress(encReq)
 
@@ -130,7 +130,7 @@ struct StructuralEditingTests {
         let seed = tempDir.appendingPathComponent("seed.txt")
         try Data("seed".utf8).write(to: seed)
         let engine = ArchiveEngine(sevenZipURL: sevenZipURL)
-        let req = try CompressionRequest.makeDefault(for: [seed], format: format)
+        let req = try CompressionRequest.makeDefault(for: [seed], format: format.asCompressionFormat)
         let archiveURL = try await engine.compress(req)
 
         let files: [URL] = try (1...4).map { idx in

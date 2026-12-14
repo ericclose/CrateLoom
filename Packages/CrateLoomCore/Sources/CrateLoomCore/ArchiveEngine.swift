@@ -9,32 +9,63 @@ public enum ArchiveFormat: String, Sendable, Equatable, CaseIterable {
     case tarXz = "tar.xz"
     case tarZst = "tar.zst"
     case rar
+    case gz
+    case zst
+    case xz
+    case bz2
+    case lzma
+    case iso
+    case dmg
+    case cab
+    case xar
+    case pkg
+    case deb
+    case rpm
+    case cpio
+    case wim
+    case splitVolume = "001"
 
     public var isEditable: Bool {
-        switch self {
-        case .zip, .sevenZip:
-            return true
-        case .tar, .tarGz, .tarBz2, .tarXz, .tarZst, .rar:
-            return false
-        }
+        self == .zip || self == .sevenZip
     }
 
     var isCompressedTar: Bool {
         switch self {
         case .tarGz, .tarBz2, .tarXz, .tarZst:
             return true
-        case .zip, .sevenZip, .tar, .rar:
+        default:
+            return false
+        }
+    }
+
+    public var isSingleFileStream: Bool {
+        switch self {
+        case .gz, .zst, .xz, .bz2, .lzma:
+            return true
+        default:
             return false
         }
     }
 
     public static var supportedFileExtensions: [String] {
-        ["zip", "7z", "tar", "gz", "tgz", "bz2", "tbz2", "xz", "txz", "zst", "tzst", "rar"]
+        [
+            "zip", "7z", "tar",
+            "gz", "gzip", "tgz",
+            "bz2", "bzip2", "tbz2", "tbz",
+            "xz", "txz",
+            "zst", "zstd", "tzst",
+            "rar", "lzma",
+            "iso", "dmg", "cab", "xar", "pkg", "deb", "rpm", "cpio", "wim",
+            "001",
+        ]
     }
 
     public static func stripArchiveExtension(from filename: String) -> String {
         let lower = filename.lowercased()
-        let multiSuffixes = [".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst"]
+        let multiSuffixes = [
+            ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst",
+            ".7z.001", ".zip.001", ".rar.001",
+        ]
         for suffix in multiSuffixes where lower.hasSuffix(suffix) {
             let stripped = String(filename.dropLast(suffix.count))
             return stripped.isEmpty ? "Archive" : stripped
@@ -48,7 +79,7 @@ public enum ArchiveFormat: String, Sendable, Equatable, CaseIterable {
         if lowerName.hasSuffix(".tar.gz") || lowerName.hasSuffix(".tgz") {
             return .tarGz
         }
-        if lowerName.hasSuffix(".tar.bz2") || lowerName.hasSuffix(".tbz2") {
+        if lowerName.hasSuffix(".tar.bz2") || lowerName.hasSuffix(".tbz2") || lowerName.hasSuffix(".tbz") {
             return .tarBz2
         }
         if lowerName.hasSuffix(".tar.xz") || lowerName.hasSuffix(".txz") {
@@ -58,14 +89,25 @@ public enum ArchiveFormat: String, Sendable, Equatable, CaseIterable {
             return .tarZst
         }
         switch url.pathExtension.lowercased() {
-        case "zip":
-            return .zip
-        case "7z":
-            return .sevenZip
-        case "tar":
-            return .tar
-        case "rar":
-            return .rar
+        case "zip": return .zip
+        case "7z": return .sevenZip
+        case "tar": return .tar
+        case "rar": return .rar
+        case "gz", "gzip": return .gz
+        case "zst", "zstd": return .zst
+        case "xz": return .xz
+        case "bz2", "bzip2": return .bz2
+        case "lzma": return .lzma
+        case "iso": return .iso
+        case "dmg": return .dmg
+        case "cab": return .cab
+        case "xar": return .xar
+        case "pkg": return .pkg
+        case "deb": return .deb
+        case "rpm": return .rpm
+        case "cpio": return .cpio
+        case "wim": return .wim
+        case "001": return .splitVolume
         default:
             return nil
         }
@@ -162,8 +204,10 @@ public struct ArchiveContents: Sendable, Equatable {
 
 public enum ArchiveEngineError: Error, Equatable, LocalizedError {
     case sevenZipNotFound(URL)
+    case zstdNotFound(URL)
     case unsupportedFormat(URL)
     case emptySources
+    case singleFileFormatRequiresSingleFile
     case cannotPreviewDirectory(String)
     case cannotEditDirectory(String)
     case entryNotFound(String)
@@ -177,10 +221,14 @@ public enum ArchiveEngineError: Error, Equatable, LocalizedError {
         switch self {
         case .sevenZipNotFound(let url):
             return "7zz helper not found at \(url.path)"
+        case .zstdNotFound(let url):
+            return "zstd helper not found at \(url.path)"
         case .unsupportedFormat(let url):
             return "Unsupported archive format: \(url.lastPathComponent)"
         case .emptySources:
             return "No files or folders were selected."
+        case .singleFileFormatRequiresSingleFile:
+            return "Single-file stream formats (.gz, .zst, .xz, .bz2) can only compress a single regular file."
         case .cannotPreviewDirectory(let path):
             return "Cannot preview directory: \(path)"
         case .cannotEditDirectory(let path):
@@ -203,9 +251,11 @@ public enum ArchiveEngineError: Error, Equatable, LocalizedError {
 
 public struct ArchiveEngine: Sendable {
     public let sevenZipURL: URL
+    public let zstdURL: URL?
 
-    public init(sevenZipURL: URL) {
+    public init(sevenZipURL: URL, zstdURL: URL? = nil) {
         self.sevenZipURL = sevenZipURL
+        self.zstdURL = zstdURL
     }
 
     public static func resolveSevenZipURL(bundleURL: URL = Bundle.main.bundleURL) throws -> URL {
@@ -217,6 +267,31 @@ public struct ArchiveEngine: Sendable {
             return bundled
         }
         throw ArchiveEngineError.sevenZipNotFound(bundled)
+    }
+
+    public static func resolveZstdURL(bundleURL: URL = Bundle.main.bundleURL) throws -> URL {
+        let bundled = bundleURL
+            .appendingPathComponent("Contents", isDirectory: true)
+            .appendingPathComponent("Helpers", isDirectory: true)
+            .appendingPathComponent("zstd", isDirectory: false)
+        if FileManager.default.isExecutableFile(atPath: bundled.path) {
+            return bundled
+        }
+        throw ArchiveEngineError.zstdNotFound(bundled)
+    }
+
+    private func resolvedZstdURL() throws -> URL {
+        if let zstdURL {
+            guard FileManager.default.isExecutableFile(atPath: zstdURL.path) else {
+                throw ArchiveEngineError.zstdNotFound(zstdURL)
+            }
+            return zstdURL
+        }
+        let sibling = sevenZipURL.deletingLastPathComponent().appendingPathComponent("zstd", isDirectory: false)
+        if FileManager.default.isExecutableFile(atPath: sibling.path) {
+            return sibling
+        }
+        return try Self.resolveZstdURL()
     }
 
     public func openArchive(
@@ -251,6 +326,22 @@ public struct ArchiveEngine: Sendable {
         var flatEntries = SevenZipListingParser.parse(output)
         if format == .zip {
             flatEntries = ZipFilenameDecoder.apply(encoding: filenameEncoding, to: flatEntries, zipURL: url)
+        }
+        if format.isSingleFileStream && flatEntries.isEmpty {
+            let inferredName = ArchiveFormat.stripArchiveExtension(from: url.lastPathComponent)
+            let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
+            let packedSize = (attrs?[.size] as? NSNumber)?.uint64Value
+            let modified = attrs?[.modificationDate] as? Date
+            flatEntries = [
+                ArchiveEntry(
+                    path: inferredName,
+                    name: inferredName,
+                    isDirectory: false,
+                    uncompressedSize: packedSize ?? 0,
+                    compressedSize: packedSize,
+                    modifiedDate: modified
+                )
+            ]
         }
         let rootEntries = EntryTreeBuilder.build(from: flatEntries)
 
@@ -296,6 +387,11 @@ public struct ArchiveEngine: Sendable {
                 firstArguments: ["x", "-so", passwordArg, archiveURL.path],
                 secondArguments: ["x", "-y", "-si", "-ttar", "-o\(destinationDirectory.path)", "--", entryPath]
             )
+        } else if format.isSingleFileStream {
+            result = try await SevenZipRunner.run(
+                executableURL: sevenZipURL,
+                arguments: ["x", "-y", passwordArg, "-o\(destinationDirectory.path)", archiveURL.path]
+            )
         } else {
             result = try await SevenZipRunner.run(
                 executableURL: sevenZipURL,
@@ -337,6 +433,9 @@ public struct ArchiveEngine: Sendable {
         guard !request.sources.isEmpty else {
             throw ArchiveEngineError.emptySources
         }
+        if request.format.isSingleFileStream && !CompressionFormat.isSingleFileStreamEligible(for: request.sources) {
+            throw ArchiveEngineError.singleFileFormatRequiresSingleFile
+        }
 
         let fm = FileManager.default
         try fm.createDirectory(at: request.destinationDirectory, withIntermediateDirectories: true)
@@ -349,22 +448,6 @@ public struct ArchiveEngine: Sendable {
             }
         }
 
-        var args = ["a", "-t\(request.format.sevenZipTypeFlag)", request.compressionLevel.sevenZipFlag, "-bsp1", "-bb1"]
-        if let encryption = request.encryption, !encryption.password.isEmpty {
-            switch request.format {
-            case .zip:
-                args.append("-mem=AES256")
-            case .sevenZip:
-                args.append(encryption.encryptHeaders ? "-mhe=on" : "-mhe=off")
-            }
-            args.append("-p\(encryption.password)")
-        }
-        if request.excludeMacOSMetadata {
-            args.append(contentsOf: ["-xr!.DS_Store", "-xr!__MACOSX", "-xr!._*"])
-        }
-        args.append(tempURL.path)
-        args.append(contentsOf: request.sources.map(\.path))
-
         let progressTracker = SevenZipProgressTracker(onProgress: onProgress)
         let chunkHandler: (@Sendable (String) -> Void)?
         if onProgress != nil {
@@ -375,11 +458,93 @@ public struct ArchiveEngine: Sendable {
             chunkHandler = nil
         }
 
-        let result = try await SevenZipRunner.runStreaming(
-            executableURL: sevenZipURL,
-            arguments: args,
-            onOutputChunk: chunkHandler
-        )
+        let result: SevenZipProcessResult
+        switch request.format {
+        case .zip, .sevenZip, .tar:
+            var args = ["a", "-t\(request.format.sevenZipTypeFlag)", request.compressionLevel.sevenZipFlag, "-bsp1", "-bb1"]
+            if request.format.supportsEncryption,
+               let encryption = request.encryption,
+               !encryption.password.isEmpty {
+                switch request.format {
+                case .zip:
+                    args.append("-mem=AES256")
+                case .sevenZip:
+                    args.append(encryption.encryptHeaders ? "-mhe=on" : "-mhe=off")
+                default:
+                    break
+                }
+                args.append("-p\(encryption.password)")
+            }
+            if request.excludeMacOSMetadata {
+                args.append(contentsOf: ["-xr!.DS_Store", "-xr!__MACOSX", "-xr!._*"])
+            }
+            args.append(tempURL.path)
+            args.append(contentsOf: request.sources.map(\.path))
+            result = try await SevenZipRunner.runStreaming(
+                executableURL: sevenZipURL,
+                arguments: args,
+                onOutputChunk: chunkHandler
+            )
+
+        case .tarGz, .tarBz2, .tarXz:
+            var tarArgs = ["a", "-ttar", "-so", "-an"]
+            if request.excludeMacOSMetadata {
+                tarArgs.append(contentsOf: ["-xr!.DS_Store", "-xr!__MACOSX", "-xr!._*"])
+            }
+            tarArgs.append(contentsOf: request.sources.map(\.path))
+            let compressArgs = [
+                "a", "-t\(request.format.sevenZipTypeFlag)",
+                request.compressionLevel.sevenZipFlag,
+                "-bsp1", "-si", tempURL.path
+            ]
+            result = try await SevenZipRunner.runPiped(
+                executableURL: sevenZipURL,
+                firstArguments: tarArgs,
+                secondArguments: compressArgs,
+                onOutputChunk: chunkHandler
+            )
+
+        case .tarZst:
+            let zstd = try resolvedZstdURL()
+            var tarArgs = ["a", "-ttar", "-so", "-an"]
+            if request.excludeMacOSMetadata {
+                tarArgs.append(contentsOf: ["-xr!.DS_Store", "-xr!__MACOSX", "-xr!._*"])
+            }
+            tarArgs.append(contentsOf: request.sources.map(\.path))
+            let zstdArgs = [request.compressionLevel.zstdLevelFlag, "-T0", "-q", "-f", "-o", tempURL.path]
+            result = try await SevenZipRunner.runPiped(
+                executableURL: sevenZipURL,
+                firstArguments: tarArgs,
+                secondExecutableURL: zstd,
+                secondArguments: zstdArgs,
+                onOutputChunk: nil
+            )
+
+        case .gz, .bz2, .xz:
+            let onlySource = request.sources[0]
+            let args = [
+                "a", "-t\(request.format.sevenZipTypeFlag)",
+                request.compressionLevel.sevenZipFlag,
+                "-bsp1", "-bb1",
+                tempURL.path,
+                onlySource.path
+            ]
+            result = try await SevenZipRunner.runStreaming(
+                executableURL: sevenZipURL,
+                arguments: args,
+                onOutputChunk: chunkHandler
+            )
+
+        case .zst:
+            let zstd = try resolvedZstdURL()
+            let onlySource = request.sources[0]
+            let zstdArgs = [request.compressionLevel.zstdLevelFlag, "-T0", "-q", "-f", "-o", tempURL.path, onlySource.path]
+            result = try await SevenZipRunner.runStreaming(
+                executableURL: zstd,
+                arguments: zstdArgs,
+                onOutputChunk: nil
+            )
+        }
 
         try Task.checkCancellation()
 

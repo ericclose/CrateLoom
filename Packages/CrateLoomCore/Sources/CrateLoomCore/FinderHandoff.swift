@@ -131,7 +131,7 @@ public enum FinderHandoff {
 
     public static func makeCompressionRequest(
         from url: URL,
-        format: EditableArchiveFormat = .zip
+        format: CompressionFormat = .zip
     ) throws -> CompressionRequest? {
         guard let sources = parseCompressURL(url) else {
             return nil
@@ -145,7 +145,7 @@ public enum FinderHandoff {
         }
         return try CompressionRequest.makeDefault(
             for: sources,
-            format: format,
+            format: format.asCompressionFormat,
             compressionLevel: .normal,
             excludeMacOSMetadata: true
         )

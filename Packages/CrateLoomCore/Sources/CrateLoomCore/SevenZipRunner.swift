@@ -21,11 +21,16 @@ enum SevenZipRunner {
     static func runPiped(
         executableURL: URL,
         firstArguments: [String],
+        secondExecutableURL: URL? = nil,
         secondArguments: [String],
         onOutputChunk: (@Sendable (String) -> Void)? = nil
     ) async throws -> SevenZipProcessResult {
+        let resolvedSecondURL = secondExecutableURL ?? executableURL
         guard FileManager.default.isExecutableFile(atPath: executableURL.path) else {
             throw ArchiveEngineError.sevenZipNotFound(executableURL)
+        }
+        guard FileManager.default.isExecutableFile(atPath: resolvedSecondURL.path) else {
+            throw ArchiveEngineError.zstdNotFound(resolvedSecondURL)
         }
 
         try Task.checkCancellation()
@@ -40,7 +45,7 @@ enum SevenZipRunner {
                 first.arguments = firstArguments
 
                 let second = Process()
-                second.executableURL = executableURL
+                second.executableURL = resolvedSecondURL
                 second.arguments = secondArguments
 
                 let bridgePipe = Pipe()

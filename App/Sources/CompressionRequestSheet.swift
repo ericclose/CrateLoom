@@ -41,11 +41,25 @@ struct CompressionRequestSheet: View {
                 .disabled(viewModel.isCompressing)
 
                 Picker("Format", selection: $viewModel.request.format) {
-                    ForEach(EditableArchiveFormat.allCases) { format in
-                        Text(format.displayName).tag(format)
+                    Section(CompressionFormatGroup.popular.title) {
+                        ForEach(CompressionFormat.formats(in: .popular)) { format in
+                            Text(format.displayName).tag(format)
+                        }
+                    }
+                    Section(CompressionFormatGroup.tarVariants.title) {
+                        ForEach(CompressionFormat.formats(in: .tarVariants)) { format in
+                            Text(format.displayName).tag(format)
+                        }
+                    }
+                    if viewModel.canUseSingleFileFormats {
+                        Section(CompressionFormatGroup.singleFileStreams.title) {
+                            ForEach(CompressionFormat.formats(in: .singleFileStreams)) { format in
+                                Text(format.displayName).tag(format)
+                            }
+                        }
                     }
                 }
-                .pickerStyle(.segmented)
+                .pickerStyle(.menu)
                 .disabled(viewModel.isCompressing)
 
                 Picker("Compression Level", selection: $viewModel.request.compressionLevel) {
@@ -69,14 +83,22 @@ struct CompressionRequestSheet: View {
                     }
                 }
 
-                Toggle("Exclude macOS metadata (.DS_Store, __MACOSX, ._*)", isOn: $viewModel.request.excludeMacOSMetadata)
-                    .disabled(viewModel.isCompressing)
+                if !viewModel.request.format.isSingleFileStream {
+                    Toggle("Exclude macOS metadata (.DS_Store, __MACOSX, ._*)", isOn: $viewModel.request.excludeMacOSMetadata)
+                        .disabled(viewModel.isCompressing)
+                }
 
                 Section {
                     Toggle("Encrypt with AES-256 password", isOn: $viewModel.isEncryptionEnabled)
-                        .disabled(viewModel.isCompressing)
+                        .disabled(viewModel.isCompressing || !viewModel.request.format.supportsEncryption)
 
-                    if viewModel.isEncryptionEnabled {
+                    if !viewModel.request.format.supportsEncryption {
+                        Text("Encryption is available for ZIP and 7-Zip formats.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    if viewModel.isEncryptionEnabled && viewModel.request.format.supportsEncryption {
                         SecureField("Password", text: $viewModel.password)
                             .disabled(viewModel.isCompressing)
                         SecureField("Confirm Password", text: $viewModel.confirmPassword)
@@ -344,7 +366,8 @@ private struct StandaloneQuickCompressionView: View {
             startDate = Date()
             do {
                 let sevenZipURL = try ArchiveEngine.resolveSevenZipURL()
-                let engine = ArchiveEngine(sevenZipURL: sevenZipURL)
+                let zstdURL = try? ArchiveEngine.resolveZstdURL()
+                let engine = ArchiveEngine(sevenZipURL: sevenZipURL, zstdURL: zstdURL)
                 let createdURL = try await engine.compress(request) { update in
                     Task { @MainActor in
                         progress = update

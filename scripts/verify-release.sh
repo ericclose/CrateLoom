@@ -62,6 +62,20 @@ verify_app_bundle() {
   "${helper}" i >/dev/null || { echo "FAIL: embedded 7zz failed to execute" >&2; exit 1; }
 
   check_binary_linkage "${helper}"
+
+  local zstd_helper="${app}/Contents/Helpers/zstd"
+  [[ -x "${zstd_helper}" ]] || { echo "FAIL: embedded zstd missing or not executable at ${zstd_helper}" >&2; exit 1; }
+  local zstd_arch
+  zstd_arch="$(file "${zstd_helper}")"
+  [[ "${zstd_arch}" == *"arm64"* ]] || { echo "FAIL: embedded zstd is not arm64: ${zstd_arch}" >&2; exit 1; }
+  "${zstd_helper}" --version >/dev/null || { echo "FAIL: embedded zstd failed to execute" >&2; exit 1; }
+  check_binary_linkage "${zstd_helper}"
+  for zstd_lib in libzstd.1.dylib liblzma.5.dylib liblz4.1.dylib; do
+    local lib_path="${app}/Contents/Helpers/${zstd_lib}"
+    [[ -f "${lib_path}" ]] || { echo "FAIL: embedded ${zstd_lib} missing at ${lib_path}" >&2; exit 1; }
+    check_binary_linkage "${lib_path}"
+  done
+
   check_binary_linkage "${app}/Contents/MacOS/CrateLoom"
 
   local appex="${app}/Contents/PlugIns/CrateLoomFinderExtension.appex"

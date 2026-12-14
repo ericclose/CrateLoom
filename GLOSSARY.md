@@ -17,8 +17,20 @@ An **Archive** whose format supports creating, encrypting, and modifying **Entri
 _Avoid_: Writable archive, mutable zip
 
 **Read-Only Archive**:
-An **Archive** whose format supports browsing, previewing, and extracting **Entries**, but not in-place modification (`.tar`, `.tar.gz`, `.tar.bz2`, `.tar.xz`, `.tar.zst`, `.rar`).
+An **Archive** whose format supports browsing, previewing, and extracting **Entries**, but not in-place modification (`.tar`, `.tar.gz`, `.tar.bz2`, `.tar.xz`, `.tar.zst`, `.rar`, single-file streams `.gz`/`.zst`/`.xz`/`.bz2`/`.lzma`, disk/package containers `.iso`/`.dmg`/`.cab`/`.xar`/`.pkg`/`.deb`/`.rpm`/`.cpio`/`.wim`, and **Split Archives**).
 _Avoid_: Extract-only archive
+
+**Split Archive**:
+An **Archive** divided into fixed-size sequential volume files (such as `.7z.001`/`.7z.002` or `.zip.001`/`.zip.002`) created with a volume size limit or opened from its first volume.
+_Avoid_: Multi-part archive, chunked zip, spanned archive
+
+**Separate Archives Mode**:
+A **Compression Request** mode that packages each selected source item into its own individual **Archive** rather than combining all sources into one container.
+_Avoid_: Batch pack, per-item zip
+
+**Unified File Browser**:
+The main window mode that navigates local directories and drills seamlessly into **Archives** as if they were folders, returning to the parent local directory when stepping up from an **Archive** root.
+_Avoid_: Dual browser, local explorer, hybrid viewer
 
 **Compression Request**:
 A user-initiated request to package one or more source files or folders into a single **Archive** with chosen format, destination, exclusion rules, and optional encryption.

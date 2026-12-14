@@ -8,7 +8,21 @@ final class CompressionSheetViewModel: Identifiable {
     let id = UUID()
     var request: CompressionRequest {
         didSet {
-            if oldValue.format != request.format || oldValue.destinationDirectory != request.destinationDirectory {
+            let formatChanged = oldValue.format != request.format
+            let destChanged = oldValue.destinationDirectory != request.destinationDirectory
+            if formatChanged {
+                if !request.format.supportsEncryption {
+                    isEncryptionEnabled = false
+                }
+                if !hasCustomArchiveName {
+                    baseArchiveName = CompressionRequest.defaultBaseName(
+                        for: request.sources,
+                        format: request.format,
+                        destinationDirectory: request.destinationDirectory
+                    )
+                }
+            }
+            if formatChanged || destChanged {
                 recomputeUniqueNameIfNeeded()
             }
         }
@@ -20,6 +34,7 @@ final class CompressionSheetViewModel: Identifiable {
     var encryptHeaders = true
 
     private var baseArchiveName: String
+    private var hasCustomArchiveName = false
     private(set) var isCompressing = false
     private(set) var progress = CompressionProgress(percentage: 0)
     private(set) var compressionStartDate: Date?
@@ -32,12 +47,17 @@ final class CompressionSheetViewModel: Identifiable {
         request: CompressionRequest,
         engineProvider: @escaping () throws -> ArchiveEngine = {
             let sevenZipURL = try ArchiveEngine.resolveSevenZipURL()
-            return ArchiveEngine(sevenZipURL: sevenZipURL)
+            let zstdURL = try? ArchiveEngine.resolveZstdURL()
+            return ArchiveEngine(sevenZipURL: sevenZipURL, zstdURL: zstdURL)
         }
     ) {
         self.request = request
         self.baseArchiveName = request.archiveName
         self.engineProvider = engineProvider
+    }
+
+    var canUseSingleFileFormats: Bool {
+        CompressionFormat.isSingleFileStreamEligible(for: request.sources)
     }
 
     var passwordMismatch: Bool {
@@ -51,7 +71,10 @@ final class CompressionSheetViewModel: Identifiable {
         else {
             return false
         }
-        if isEncryptionEnabled {
+        if request.format.isSingleFileStream && !canUseSingleFileFormats {
+            return false
+        }
+        if isEncryptionEnabled && request.format.supportsEncryption {
             return !password.isEmpty && password == confirmPassword
         }
         return true
@@ -60,6 +83,7 @@ final class CompressionSheetViewModel: Identifiable {
     func updateArchiveName(_ newName: String) {
         request.archiveName = newName
         baseArchiveName = newName
+        hasCustomArchiveName = true
     }
 
     func chooseDestinationDirectory() {
@@ -84,7 +108,7 @@ final class CompressionSheetViewModel: Identifiable {
         compressionStartDate = Date()
 
         var snapshot = request
-        if isEncryptionEnabled {
+        if isEncryptionEnabled && request.format.supportsEncryption {
             snapshot.encryption = ArchiveEncryption(
                 password: password,
                 encryptHeaders: request.format.supportsHeaderEncryption ? encryptHeaders : false
