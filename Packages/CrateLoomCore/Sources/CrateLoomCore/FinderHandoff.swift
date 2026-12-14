@@ -7,6 +7,8 @@ public enum FinderHandoffAction: Sendable, Equatable {
     case extractHere([URL])
     case extractToFolder([URL])
     case extractTo([URL])
+    case testArchives([URL])
+    case checksum([URL], ChecksumAlgorithm)
 }
 
 public enum FinderHandoff {
@@ -18,7 +20,10 @@ public enum FinderHandoff {
     public static let extractHereHost = "extract-here"
     public static let extractToFolderHost = "extract-to-folder"
     public static let extractToHost = "extract-to"
+    public static let testHost = "test"
+    public static let checksumHost = "checksum"
     private static let pathQueryName = "path"
+    private static let algorithmQueryName = "algorithm"
 
     public static func areAllSupportedArchives(_ urls: [URL]) -> Bool {
         !urls.isEmpty && urls.allSatisfy { !$0.hasDirectoryPath && ArchiveFormat.detect(from: $0) != nil }
@@ -52,6 +57,34 @@ public enum FinderHandoff {
         try makeActionURL(host: extractToHost, urls: archives)
     }
 
+    public static func makeTestURL(for archives: [URL]) throws -> URL {
+        try makeActionURL(host: testHost, urls: archives)
+    }
+
+    public static func makeChecksumURL(
+        for urls: [URL],
+        algorithm: ChecksumAlgorithm = .all
+    ) throws -> URL {
+        let fileURLs = urls.filter(\.isFileURL)
+        guard !fileURLs.isEmpty else {
+            throw ArchiveEngineError.emptySources
+        }
+
+        var components = URLComponents()
+        components.scheme = scheme
+        components.host = checksumHost
+        var items = [URLQueryItem(name: algorithmQueryName, value: algorithm.rawValue)]
+        items.append(contentsOf: fileURLs.map { url in
+            URLQueryItem(name: pathQueryName, value: url.standardizedFileURL.path)
+        })
+        components.queryItems = items
+
+        guard let url = components.url else {
+            throw ArchiveEngineError.emptySources
+        }
+        return url
+    }
+
     public static func parseAction(from url: URL) -> FinderHandoffAction? {
         guard url.scheme?.lowercased() == scheme,
               let host = url.host?.lowercased(),
@@ -76,6 +109,14 @@ public enum FinderHandoff {
             return .extractToFolder(urls)
         case extractToHost:
             return .extractTo(urls)
+        case testHost:
+            return .testArchives(urls)
+        case checksumHost:
+            let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            let rawAlgorithm = components?.queryItems?
+                .first(where: { $0.name == algorithmQueryName })?.value
+            let algorithm = rawAlgorithm.flatMap(ChecksumAlgorithm.init(rawValue:)) ?? .all
+            return .checksum(urls, algorithm)
         default:
             return nil
         }

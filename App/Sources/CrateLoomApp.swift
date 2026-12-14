@@ -10,6 +10,8 @@ enum IncomingIntent: Equatable {
     case extractHere([URL])
     case extractToFolder([URL])
     case extractTo([URL])
+    case testArchives([URL])
+    case checksum([URL], ChecksumAlgorithm)
 }
 
 struct IncomingPayload: Equatable {
@@ -83,6 +85,14 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
                 case .extractTo(let archives):
                     if handoffIntent == nil {
                         handoffIntent = .extractTo(archives)
+                    }
+                case .testArchives(let archives):
+                    if handoffIntent == nil {
+                        handoffIntent = .testArchives(archives)
+                    }
+                case .checksum(let urls, let algorithm):
+                    if handoffIntent == nil {
+                        handoffIntent = .checksum(urls, algorithm)
                     }
                 }
             } else {

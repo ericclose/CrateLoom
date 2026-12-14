@@ -65,6 +65,14 @@ final class FinderSync: FIFinderSync {
             extractToItem.target = self
             submenu.addItem(extractToItem)
 
+            let testItem = NSMenuItem(
+                title: "Test Archive",
+                action: #selector(testArchivesSelected(_:)),
+                keyEquivalent: ""
+            )
+            testItem.target = self
+            submenu.addItem(testItem)
+
             submenu.addItem(.separator())
         }
 
@@ -97,6 +105,23 @@ final class FinderSync: FIFinderSync {
         )
         compressItem.target = self
         submenu.addItem(compressItem)
+
+        submenu.addItem(.separator())
+
+        let checksumParent = NSMenuItem(title: "Checksum", action: nil, keyEquivalent: "")
+        let checksumMenu = NSMenu(title: "Checksum")
+        for algorithm in ChecksumAlgorithm.allCases {
+            let algItem = NSMenuItem(
+                title: algorithm.displayName,
+                action: #selector(checksumSelected(_:)),
+                keyEquivalent: ""
+            )
+            algItem.target = self
+            algItem.representedObject = algorithm.rawValue
+            checksumMenu.addItem(algItem)
+        }
+        checksumParent.submenu = checksumMenu
+        submenu.addItem(checksumParent)
 
         parentItem.submenu = submenu
         rootMenu.addItem(parentItem)
@@ -134,6 +159,16 @@ final class FinderSync: FIFinderSync {
 
     @objc private func extractToSelected(_ sender: AnyObject?) {
         openHandoff { try FinderHandoff.makeExtractToURL(for: $0) }
+    }
+
+    @objc private func testArchivesSelected(_ sender: AnyObject?) {
+        openHandoff { try FinderHandoff.makeTestURL(for: $0) }
+    }
+
+    @objc private func checksumSelected(_ sender: AnyObject?) {
+        let rawAlgorithm = (sender as? NSMenuItem)?.representedObject as? String
+        let algorithm = rawAlgorithm.flatMap(ChecksumAlgorithm.init(rawValue:)) ?? .all
+        openHandoff { try FinderHandoff.makeChecksumURL(for: $0, algorithm: algorithm) }
     }
 
     private func openHandoff(_ buildURL: ([URL]) throws -> URL) {

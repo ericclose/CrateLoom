@@ -51,6 +51,16 @@ struct FinderHandoffTests {
         let extractToURL = try FinderHandoff.makeExtractToURL(for: [archiveA])
         #expect(extractToURL.host == FinderHandoff.extractToHost)
         #expect(FinderHandoff.parseAction(from: extractToURL) == .extractTo([archiveA]))
+
+        let testURL = try FinderHandoff.makeTestURL(for: [archiveA, archiveB])
+        #expect(testURL.host == FinderHandoff.testHost)
+        #expect(FinderHandoff.parseAction(from: testURL) == .testArchives([archiveA, archiveB]))
+
+        for alg in ChecksumAlgorithm.allCases {
+            let checksumURL = try FinderHandoff.makeChecksumURL(for: [archiveA], algorithm: alg)
+            #expect(checksumURL.host == FinderHandoff.checksumHost)
+            #expect(FinderHandoff.parseAction(from: checksumURL) == .checksum([archiveA], alg))
+        }
     }
 
     @Test("Round-trips Quick Compression URLs for .zip and .7z with collision-safe naming")

@@ -13,6 +13,7 @@ enum PasswordPromptMode {
     case unlockAndRenameEntry(oldPath: String, newName: String)
     case unlockAndCreateFolder(name: String, targetDirectory: String)
     case unlockAndEditEntry(entry: ArchiveEntry)
+    case unlockAndTestIntegrity
     case batchPassword(onResult: (String?) -> Void)
 }
 

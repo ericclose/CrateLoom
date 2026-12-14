@@ -22,6 +22,8 @@ final class ArchiveBrowserViewModel {
     var previewURL: URL?
     var passwordPrompt: PasswordPromptState?
     var conflictPrompt: ConflictPromptState?
+    var checksumReport: ChecksumReport?
+    var integrityReport: IntegrityTestReport?
     var errorMessage: String?
 
     private var session: ArchiveSession?
@@ -104,7 +106,8 @@ final class ArchiveBrowserViewModel {
                  .unlockAndDeleteEntries,
                  .unlockAndRenameEntry,
                  .unlockAndCreateFolder,
-                 .unlockAndEditEntry:
+                 .unlockAndEditEntry,
+                 .unlockAndTestIntegrity:
                 try await unlockActiveSession(with: password)
             case .batchPassword(let onResult):
                 passwordPrompt = nil
@@ -147,6 +150,8 @@ final class ArchiveBrowserViewModel {
             createFolder(named: name, in: targetDirectory)
         case .unlockAndEditEntry(let entry):
             await openEntryForEditing(entry)
+        case .unlockAndTestIntegrity:
+            testCurrentArchive()
         case .batchPassword:
             break
         }
@@ -189,6 +194,127 @@ final class ArchiveBrowserViewModel {
             )
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    // MARK: - Archive Integrity Test & Checksum
+
+    func testCurrentArchive() {
+        guard !isBusy, let activeSession = session else { return }
+        runBusyOperation(label: "Testing Archive Integrity…") { [weak self] in
+            guard let self else { return }
+            do {
+                let result = try await activeSession.testIntegrity { update in
+                    Task { @MainActor [weak self] in
+                        self?.operationProgress = update
+                    }
+                }
+                self.integrityReport = IntegrityTestReport(results: [result])
+            } catch ArchiveEngineError.passwordRequired(let lockedURL) {
+                self.passwordPrompt = PasswordPromptState(
+                    archiveURL: lockedURL,
+                    mode: .unlockAndTestIntegrity,
+                    errorMessage: nil
+                )
+            } catch is CancellationError {
+                // Cleanly cancelled
+            } catch {
+                self.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func testArchivesFromFinder(_ archiveURLs: [URL]) {
+        guard !isBusy else {
+            errorMessage = "Another operation is currently in progress. Please wait for it to finish."
+            return
+        }
+        let supportedArchives = archiveURLs.filter { !$0.hasDirectoryPath && ArchiveFormat.detect(from: $0) != nil }
+        guard !supportedArchives.isEmpty else { return }
+
+        let label = supportedArchives.count == 1
+            ? "Testing \(supportedArchives[0].lastPathComponent)…"
+            : "Testing \(supportedArchives.count) Archives…"
+        runBusyOperation(label: label) { [weak self] in
+            guard let self else { return }
+            var results: [ArchiveIntegrityTestResult] = []
+            do {
+                let engine = try self.engineProvider()
+                for archiveURL in supportedArchives {
+                    if let result = try await self.testSingleArchiveWithPrompt(at: archiveURL, engine: engine) {
+                        results.append(result)
+                    }
+                }
+            } catch is CancellationError {
+                // Cleanly cancelled
+            } catch {
+                self.errorMessage = error.localizedDescription
+            }
+            if !results.isEmpty {
+                self.integrityReport = IntegrityTestReport(results: results)
+            }
+        }
+    }
+
+    private func testSingleArchiveWithPrompt(
+        at archiveURL: URL,
+        engine: ArchiveEngine
+    ) async throws -> ArchiveIntegrityTestResult? {
+        var passwordError: String?
+        var enteredPassword: String?
+
+        while true {
+            do {
+                return try await engine.testArchive(
+                    at: archiveURL,
+                    password: enteredPassword,
+                    onProgress: { update in
+                        Task { @MainActor [weak self] in
+                            self?.operationProgress = update
+                        }
+                    }
+                )
+            } catch ArchiveEngineError.passwordRequired {
+                guard let supplied = await promptForBatchPassword(for: archiveURL, errorMessage: passwordError) else {
+                    return nil
+                }
+                enteredPassword = supplied
+                passwordError = nil
+            } catch ArchiveEngineError.wrongPassword {
+                passwordError = "Incorrect password. Please try again."
+                guard let supplied = await promptForBatchPassword(for: archiveURL, errorMessage: passwordError) else {
+                    return nil
+                }
+                enteredPassword = supplied
+            }
+        }
+    }
+
+    func computeChecksumsFromFinder(_ urls: [URL], algorithm: ChecksumAlgorithm) {
+        guard !isBusy else {
+            errorMessage = "Another operation is currently in progress. Please wait for it to finish."
+            return
+        }
+        guard !urls.isEmpty else { return }
+
+        runBusyOperation(label: "Computing \(algorithm.displayName) Checksum…") { [weak self] in
+            guard let self else { return }
+            do {
+                let results = try await ArchiveEngine.computeChecksums(
+                    for: urls,
+                    algorithm: algorithm,
+                    onProgress: { update in
+                        Task { @MainActor [weak self] in
+                            self?.operationProgress = update
+                        }
+                    }
+                )
+                self.checksumReport = ChecksumReport(algorithm: algorithm, results: results)
+            } catch is CancellationError {
+                // Cleanly cancelled
+            } catch {
+                self.errorMessage = error.localizedDescription
+            }
         }
     }
 

@@ -167,6 +167,14 @@ struct ArchiveBrowserView: View {
                     .disabled(viewModel.isBusy)
                     .help("Smart Extraction of the entire Archive")
 
+                    Button {
+                        viewModel.testCurrentArchive()
+                    } label: {
+                        Label("Test", systemImage: "checkmark.shield")
+                    }
+                    .disabled(viewModel.isBusy)
+                    .help("Run Archive Integrity Test")
+
                     if !selection.isEmpty {
                         Button {
                             viewModel.presentExtractSelectedPanel(entryIDs: selection)
@@ -336,6 +344,10 @@ struct ArchiveBrowserView: View {
                 Task {
                     await viewModel.extractArchivesFromFinder(archiveURLs, promptForDestination: true, strategy: .smart)
                 }
+            case .testArchives(let archiveURLs):
+                viewModel.testArchivesFromFinder(archiveURLs)
+            case .checksum(let urls, let algorithm):
+                viewModel.computeChecksumsFromFinder(urls, algorithm: algorithm)
             }
         }
         .sheet(item: $compressionSheetViewModel) { sheetViewModel in
@@ -364,6 +376,16 @@ struct ArchiveBrowserView: View {
         }
         .sheet(item: $viewModel.conflictPrompt) { conflictState in
             ConflictResolutionSheet(state: conflictState)
+        }
+        .sheet(item: $viewModel.checksumReport) { report in
+            ChecksumResultsSheet(report: report) {
+                viewModel.checksumReport = nil
+            }
+        }
+        .sheet(item: $viewModel.integrityReport) { report in
+            IntegrityTestReportSheet(report: report) {
+                viewModel.integrityReport = nil
+            }
         }
         .quickLookPreview($viewModel.previewURL)
         .background(

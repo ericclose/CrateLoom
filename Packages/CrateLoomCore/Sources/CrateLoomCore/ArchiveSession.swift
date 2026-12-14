@@ -80,6 +80,19 @@ public actor ArchiveSession {
         return extractedURL
     }
 
+    public func testIntegrity(
+        onProgress: (@Sendable (OperationProgress) -> Void)? = nil
+    ) async throws -> ArchiveIntegrityTestResult {
+        if lastHasEncryptedEntries && verifiedPassword == nil {
+            throw ArchiveEngineError.passwordRequired(archiveURL)
+        }
+        return try await engine.testArchive(
+            at: archiveURL,
+            password: verifiedPassword,
+            onProgress: onProgress
+        )
+    }
+
     public func extractAll(
         to destinationDirectory: URL,
         strategy: ExtractionStrategy = .smart,
