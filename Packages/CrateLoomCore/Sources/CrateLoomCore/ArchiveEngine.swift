@@ -266,6 +266,19 @@ public struct ArchiveEngine: Sendable {
         if FileManager.default.isExecutableFile(atPath: bundled.path) {
             return bundled
         }
+        if bundleURL.pathExtension.lowercased() == "appex" {
+            let containingApp = bundleURL
+                .deletingLastPathComponent()
+                .deletingLastPathComponent()
+                .deletingLastPathComponent()
+            let hostHelper = containingApp
+                .appendingPathComponent("Contents", isDirectory: true)
+                .appendingPathComponent("Helpers", isDirectory: true)
+                .appendingPathComponent("7zz", isDirectory: false)
+            if FileManager.default.isExecutableFile(atPath: hostHelper.path) {
+                return hostHelper
+            }
+        }
         throw ArchiveEngineError.sevenZipNotFound(bundled)
     }
 

@@ -53,6 +53,9 @@ if [[ "${SIGN_ID}" != "-" ]]; then
   codesign --force --options runtime --timestamp --sign "${SIGN_ID}" \
     --entitlements "${REPO_ROOT}/FinderExtension/Resources/FinderExtension.entitlements" \
     "${APP_DEST}/Contents/PlugIns/CrateLoomFinderExtension.appex"
+  codesign --force --options runtime --timestamp --sign "${SIGN_ID}" \
+    --entitlements "${REPO_ROOT}/QuickLookExtension/Resources/QuickLookExtension.entitlements" \
+    "${APP_DEST}/Contents/PlugIns/CrateLoomQuickLook.appex"
   codesign --force --options runtime --timestamp --sign "${SIGN_ID}" "${APP_DEST}"
 fi
 

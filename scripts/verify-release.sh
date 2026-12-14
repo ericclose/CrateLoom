@@ -89,6 +89,16 @@ verify_app_bundle() {
   ext_entitlements="$(codesign -d --entitlements :- "${appex}" 2>/dev/null || true)"
   [[ "${ext_entitlements}" == *"com.apple.security.app-sandbox"* ]] || { echo "FAIL: Finder Sync Extension missing App Sandbox entitlement" >&2; exit 1; }
 
+  local ql_appex="${app}/Contents/PlugIns/CrateLoomQuickLook.appex"
+  [[ -d "${ql_appex}" ]] || { echo "FAIL: Quick Look Extension missing at ${ql_appex}" >&2; exit 1; }
+  check_binary_linkage "${ql_appex}/Contents/MacOS/CrateLoomQuickLook"
+  assert_plist_value "${ql_appex}/Contents/Info.plist" ":CFBundleIdentifier" "com.crateloom.app.quicklook" "Quick Look Extension CFBundleIdentifier"
+  assert_plist_value "${ql_appex}/Contents/Info.plist" ":NSExtension:NSExtensionPointIdentifier" "com.apple.quicklook.preview" "Quick Look Extension point"
+  local ql_entitlements
+  ql_entitlements="$(codesign -d --entitlements :- "${ql_appex}" 2>/dev/null || true)"
+  [[ "${ql_entitlements}" == *"com.apple.security.app-sandbox"* ]] || { echo "FAIL: Quick Look Extension missing App Sandbox entitlement" >&2; exit 1; }
+  codesign --verify --strict "${ql_appex}"
+
   local info_plist="${app}/Contents/Info.plist"
   assert_plist_value "${info_plist}" ":CFBundleIdentifier" "com.crateloom.app" "App CFBundleIdentifier"
   assert_plist_value "${info_plist}" ":NSServices:0:NSMessage" "compressSelectedFiles" "NSServices message"

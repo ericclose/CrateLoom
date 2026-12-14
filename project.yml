@@ -169,6 +169,8 @@ targets:
       - package: CrateLoomCore
       - target: CrateLoomFinderExtension
         embed: true
+      - target: CrateLoomQuickLook
+        embed: true
     postBuildScripts:
       - name: Bundle & Verify 7zz Helper
         script: |
@@ -202,6 +204,57 @@ targets:
         ONLY_ACTIVE_ARCH: YES
         ENABLE_APP_SANDBOX: YES
         CODE_SIGN_ENTITLEMENTS: FinderExtension/Resources/FinderExtension.entitlements
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
+    dependencies:
+      - package: CrateLoomCore
+
+  CrateLoomQuickLook:
+    type: app-extension
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: QuickLookExtension/Sources
+    info:
+      path: QuickLookExtension/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: CrateLoom Quick Look
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.quicklook.preview
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PreviewViewController
+          NSExtensionAttributes:
+            QLSupportedContentTypes:
+              - public.zip-archive
+              - org.7-zip.7-zip-archive
+              - public.tar-archive
+              - org.gnu.gnu-zip-archive
+              - public.bzip2-archive
+              - org.tukaani.xz-archive
+              - com.facebook.zstd-archive
+              - com.rarlab.rar-archive
+              - public.iso-image
+              - com.apple.disk-image-udif
+              - com.microsoft.cab-archive
+              - com.apple.xar-archive
+              - com.apple.installer-package-archive
+              - public.cpio-archive
+              - com.crateloom.lzma-archive
+              - com.crateloom.deb-archive
+              - com.crateloom.rpm-archive
+              - com.crateloom.wim-archive
+              - com.crateloom.split-archive
+            QLSupportsSearchableItems: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.crateloom.app.quicklook
+        SWIFT_VERSION: "6.0"
+        ARCHS: arm64
+        ONLY_ACTIVE_ARCH: YES
+        ENABLE_APP_SANDBOX: YES
+        CODE_SIGN_ENTITLEMENTS: QuickLookExtension/Resources/QuickLookExtension.entitlements
         CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: "-"
         DEVELOPMENT_TEAM: ""
