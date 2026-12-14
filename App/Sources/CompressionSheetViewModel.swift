@@ -14,6 +14,11 @@ final class CompressionSheetViewModel: Identifiable {
         }
     }
 
+    var isEncryptionEnabled = false
+    var password = ""
+    var confirmPassword = ""
+    var encryptHeaders = true
+
     private var baseArchiveName: String
     private(set) var isCompressing = false
     private(set) var progress = CompressionProgress(percentage: 0)
@@ -34,10 +39,21 @@ final class CompressionSheetViewModel: Identifiable {
         self.engineProvider = engineProvider
     }
 
+    var passwordMismatch: Bool {
+        isEncryptionEnabled && !confirmPassword.isEmpty && password != confirmPassword
+    }
+
     var canStart: Bool {
-        !isCompressing
-            && !request.archiveName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !request.sources.isEmpty
+        guard !isCompressing,
+              !request.archiveName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !request.sources.isEmpty
+        else {
+            return false
+        }
+        if isEncryptionEnabled {
+            return !password.isEmpty && password == confirmPassword
+        }
+        return true
     }
 
     func updateArchiveName(_ newName: String) {
@@ -65,7 +81,16 @@ final class CompressionSheetViewModel: Identifiable {
         errorMessage = nil
         progress = CompressionProgress(percentage: 0)
 
-        let snapshot = request
+        var snapshot = request
+        if isEncryptionEnabled {
+            snapshot.encryption = ArchiveEncryption(
+                password: password,
+                encryptHeaders: request.format == .sevenZip ? encryptHeaders : false
+            )
+        } else {
+            snapshot.encryption = nil
+        }
+
         let task = Task { [engineProvider] () -> URL in
             let engine = try engineProvider()
             return try await engine.compress(snapshot) { update in
@@ -83,6 +108,8 @@ final class CompressionSheetViewModel: Identifiable {
             }
             do {
                 let outputURL = try await task.value
+                password = ""
+                confirmPassword = ""
                 onComplete(outputURL)
             } catch is CancellationError {
                 progress = CompressionProgress(percentage: 0)

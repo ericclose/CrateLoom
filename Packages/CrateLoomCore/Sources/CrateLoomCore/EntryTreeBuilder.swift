@@ -26,6 +26,7 @@ enum EntryTreeBuilder {
                 uncompressedSize: entry.uncompressedSize,
                 compressedSize: entry.compressedSize,
                 modifiedDate: entry.modifiedDate,
+                isEncrypted: entry.isEncrypted,
                 children: frozenChildren
             )
         }
@@ -58,7 +59,8 @@ enum EntryTreeBuilder {
                             isDirectory: isDir,
                             uncompressedSize: entry.uncompressedSize,
                             compressedSize: entry.compressedSize,
-                            modifiedDate: entry.modifiedDate
+                            modifiedDate: entry.modifiedDate,
+                            isEncrypted: entry.isEncrypted
                         )
                     } else if !current.entry.isDirectory {
                         current.entry = ArchiveEntry(
@@ -67,7 +69,8 @@ enum EntryTreeBuilder {
                             isDirectory: true,
                             uncompressedSize: current.entry.uncompressedSize,
                             compressedSize: current.entry.compressedSize,
-                            modifiedDate: current.entry.modifiedDate
+                            modifiedDate: current.entry.modifiedDate,
+                            isEncrypted: current.entry.isEncrypted
                         )
                     }
                 } else {

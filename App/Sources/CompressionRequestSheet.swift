@@ -62,6 +62,29 @@ struct CompressionRequestSheet: View {
 
                 Toggle("Exclude macOS metadata (.DS_Store, __MACOSX, ._*)", isOn: $viewModel.request.excludeMacOSMetadata)
                     .disabled(viewModel.isCompressing)
+
+                Section {
+                    Toggle("Encrypt with AES-256 password", isOn: $viewModel.isEncryptionEnabled)
+                        .disabled(viewModel.isCompressing)
+
+                    if viewModel.isEncryptionEnabled {
+                        SecureField("Password", text: $viewModel.password)
+                            .disabled(viewModel.isCompressing)
+                        SecureField("Confirm Password", text: $viewModel.confirmPassword)
+                            .disabled(viewModel.isCompressing)
+
+                        if viewModel.passwordMismatch {
+                            Text("Passwords do not match.")
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                        }
+
+                        if viewModel.request.format == .sevenZip {
+                            Toggle("Encrypt filenames (Header Encryption)", isOn: $viewModel.encryptHeaders)
+                                .disabled(viewModel.isCompressing)
+                        }
+                    }
+                }
             }
             .formStyle(.grouped)
 

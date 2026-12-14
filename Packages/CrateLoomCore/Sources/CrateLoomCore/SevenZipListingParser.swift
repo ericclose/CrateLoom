@@ -34,6 +34,7 @@ enum SevenZipListingParser {
                 value.isEmpty ? nil : UInt64(value)
             }
             let modifiedDate = currentBlock["Modified"].flatMap(parseDate)
+            let isEncrypted = currentBlock["Encrypted"] == "+"
 
             let name = (cleanPath as NSString).lastPathComponent
             entries.append(ArchiveEntry(
@@ -42,7 +43,8 @@ enum SevenZipListingParser {
                 isDirectory: isDirectory,
                 uncompressedSize: uncompressedSize,
                 compressedSize: compressedSize,
-                modifiedDate: modifiedDate
+                modifiedDate: modifiedDate,
+                isEncrypted: isEncrypted
             ))
         }
 

@@ -41,6 +41,25 @@ struct ArchiveBrowserView: View {
                             .help("Read-Only Archive: browsing and extraction only")
                     }
 
+                    if contents.hasEncryptedEntries {
+                        if viewModel.isSessionUnlocked {
+                            Label("Unlocked", systemImage: "lock.open.fill")
+                                .font(.caption)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(.green.opacity(0.18), in: Capsule())
+                                .foregroundStyle(.green)
+                                .help("Password cached in memory for this window session")
+                        } else {
+                            Button {
+                                viewModel.requestUnlockForCurrentArchive()
+                            } label: {
+                                Label("Unlock", systemImage: "key.fill")
+                            }
+                            .help("Enter password for encrypted Entries in this Archive")
+                        }
+                    }
+
                     Text(contents.format.rawValue.uppercased())
                         .font(.caption.monospaced())
                         .padding(.horizontal, 6)
@@ -112,6 +131,18 @@ struct ArchiveBrowserView: View {
                     compressionSheetViewModel = nil
                     Task {
                         await viewModel.openArchive(at: createdURL)
+                    }
+                }
+            )
+        }
+        .sheet(item: $viewModel.passwordPrompt) { promptState in
+            PasswordPromptSheet(
+                state: promptState,
+                isSubmitting: viewModel.isLoading,
+                onCancel: { viewModel.cancelPasswordPrompt() },
+                onSubmit: { password in
+                    Task {
+                        await viewModel.submitPassword(password)
                     }
                 }
             )
@@ -207,10 +238,18 @@ struct ArchiveBrowserView: View {
     private func archiveTable(_ contents: ArchiveContents) -> some View {
         Table(of: ArchiveEntry.self, selection: $selection) {
             TableColumn("Name") { entry in
-                Label(
-                    entry.name,
-                    systemImage: entry.isDirectory ? "folder.fill" : "doc"
-                )
+                HStack(spacing: 6) {
+                    Label(
+                        entry.name,
+                        systemImage: entry.isDirectory ? "folder.fill" : "doc"
+                    )
+                    if entry.isEncrypted {
+                        Image(systemName: "lock.fill")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .help("Encrypted Entry")
+                    }
+                }
             }
             .width(min: 240, ideal: 340)
 

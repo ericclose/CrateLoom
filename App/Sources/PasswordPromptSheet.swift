@@ -1,0 +1,76 @@
+import SwiftUI
+
+struct PasswordPromptState: Identifiable {
+    let id = UUID()
+    let archiveURL: URL
+    let requiresOpenOnUnlock: Bool
+    var errorMessage: String?
+}
+
+struct PasswordPromptSheet: View {
+    let state: PasswordPromptState
+    let isSubmitting: Bool
+    let onCancel: () -> Void
+    let onSubmit: (String) -> Void
+
+    @State private var password = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                Image(systemName: "lock.shield.fill")
+                    .font(.title2)
+                    .foregroundStyle(.tint)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Password Required")
+                        .font(.headline)
+                    Text(state.archiveURL.lastPathComponent)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+
+            SecureField("Enter archive password", text: $password)
+                .textFieldStyle(.roundedBorder)
+                .disabled(isSubmitting)
+                .onSubmit {
+                    submitIfReady()
+                }
+
+            if let errorMessage = state.errorMessage {
+                Text(errorMessage)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+
+            Text("Password is kept only in memory for this window and cleared when closed.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) {
+                    onCancel()
+                }
+                .keyboardShortcut(.cancelAction)
+                .disabled(isSubmitting)
+
+                Button("Unlock") {
+                    submitIfReady()
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+                .disabled(isSubmitting || password.isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 400)
+        .interactiveDismissDisabled(isSubmitting)
+    }
+
+    private func submitIfReady() {
+        guard !isSubmitting, !password.isEmpty else { return }
+        onSubmit(password)
+    }
+}

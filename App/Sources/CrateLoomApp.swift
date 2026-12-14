@@ -50,6 +50,9 @@ private struct ArchiveBrowserWindow: View {
         .focusedSceneValue(\.openArchiveAction) {
             viewModel.presentOpenPanel()
         }
+        .onDisappear {
+            viewModel.closeSession()
+        }
     }
 }
 

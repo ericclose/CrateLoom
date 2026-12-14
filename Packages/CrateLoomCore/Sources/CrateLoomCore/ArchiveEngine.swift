@@ -69,6 +69,7 @@ public struct ArchiveEntry: Sendable, Equatable, Identifiable {
     public let uncompressedSize: UInt64
     public let compressedSize: UInt64?
     public let modifiedDate: Date?
+    public let isEncrypted: Bool
     public let children: [ArchiveEntry]?
 
     public init(
@@ -78,6 +79,7 @@ public struct ArchiveEntry: Sendable, Equatable, Identifiable {
         uncompressedSize: UInt64,
         compressedSize: UInt64?,
         modifiedDate: Date?,
+        isEncrypted: Bool = false,
         children: [ArchiveEntry]? = nil
     ) {
         self.path = path
@@ -86,6 +88,7 @@ public struct ArchiveEntry: Sendable, Equatable, Identifiable {
         self.uncompressedSize = uncompressedSize
         self.compressedSize = compressedSize
         self.modifiedDate = modifiedDate
+        self.isEncrypted = isEncrypted
         self.children = children
     }
 
@@ -97,8 +100,14 @@ public struct ArchiveEntry: Sendable, Equatable, Identifiable {
             uncompressedSize: uncompressedSize,
             compressedSize: compressedSize,
             modifiedDate: modifiedDate,
+            isEncrypted: isEncrypted,
             children: children
         )
+    }
+
+    var containsEncryptedDescendant: Bool {
+        if isEncrypted { return true }
+        return children?.contains(where: \.containsEncryptedDescendant) ?? false
     }
 }
 
@@ -109,6 +118,9 @@ public struct ArchiveContents: Sendable, Equatable {
     public let rootEntries: [ArchiveEntry]
 
     public var isEditable: Bool { format.isEditable }
+    public var hasEncryptedEntries: Bool {
+        rootEntries.contains(where: \.containsEncryptedDescendant)
+    }
 
     public init(
         url: URL,
@@ -127,6 +139,8 @@ public enum ArchiveEngineError: Error, Equatable, LocalizedError {
     case sevenZipNotFound(URL)
     case unsupportedFormat(URL)
     case emptySources
+    case passwordRequired(URL)
+    case wrongPassword(URL)
     case processFailed(exitCode: Int32, stderr: String)
 
     public var errorDescription: String? {
@@ -137,6 +151,10 @@ public enum ArchiveEngineError: Error, Equatable, LocalizedError {
             return "Unsupported archive format: \(url.lastPathComponent)"
         case .emptySources:
             return "No source files or folders selected for compression."
+        case .passwordRequired(let url):
+            return "Password required to open \(url.lastPathComponent)."
+        case .wrongPassword(let url):
+            return "Incorrect password for \(url.lastPathComponent)."
         case .processFailed(let exitCode, let stderr):
             return "7zz exited with code \(exitCode): \(stderr)"
         }
@@ -163,31 +181,30 @@ public struct ArchiveEngine: Sendable {
 
     public func openArchive(
         at url: URL,
-        filenameEncoding: FilenameEncoding = .automatic
+        filenameEncoding: FilenameEncoding = .automatic,
+        password: String? = nil
     ) async throws -> ArchiveContents {
         guard let format = ArchiveFormat.detect(from: url) else {
             throw ArchiveEngineError.unsupportedFormat(url)
         }
 
+        let passwordArg = "-p\(password ?? "")"
         let result: SevenZipProcessResult
         if format.isCompressedTar {
             result = try await SevenZipRunner.runPiped(
                 executableURL: sevenZipURL,
-                firstArguments: ["x", "-so", url.path],
+                firstArguments: ["x", "-so", passwordArg, url.path],
                 secondArguments: ["l", "-slt", "-si", "-ttar"]
             )
         } else {
             result = try await SevenZipRunner.run(
                 executableURL: sevenZipURL,
-                arguments: ["l", "-slt", url.path]
+                arguments: ["l", "-slt", passwordArg, url.path]
             )
         }
 
         guard result.exitCode == 0 else {
-            let stderr = String(data: result.stderr, encoding: .utf8)
-                ?? String(data: result.stdout, encoding: .utf8)
-                ?? ""
-            throw ArchiveEngineError.processFailed(exitCode: result.exitCode, stderr: stderr)
+            throw classifyFailure(result: result, archiveURL: url, passwordProvided: password != nil)
         }
 
         let output = String(decoding: result.stdout, as: UTF8.self)
@@ -203,6 +220,34 @@ public struct ArchiveEngine: Sendable {
             filenameEncoding: filenameEncoding,
             rootEntries: rootEntries
         )
+    }
+
+    public func verifyPassword(_ password: String, for url: URL) async throws {
+        guard ArchiveFormat.detect(from: url) != nil else {
+            throw ArchiveEngineError.unsupportedFormat(url)
+        }
+        let result = try await SevenZipRunner.run(
+            executableURL: sevenZipURL,
+            arguments: ["t", "-p\(password)", url.path]
+        )
+        guard result.exitCode == 0 else {
+            throw classifyFailure(result: result, archiveURL: url, passwordProvided: true)
+        }
+    }
+
+    private func classifyFailure(
+        result: SevenZipProcessResult,
+        archiveURL: URL,
+        passwordProvided: Bool
+    ) -> ArchiveEngineError {
+        let stderr = String(data: result.stderr, encoding: .utf8) ?? ""
+        let stdout = String(data: result.stdout, encoding: .utf8) ?? ""
+        let combined = "\(stderr)\n\(stdout)"
+        if combined.contains("Wrong password") || combined.contains("Cannot open encrypted archive") {
+            return passwordProvided ? .wrongPassword(archiveURL) : .passwordRequired(archiveURL)
+        }
+        let message = stderr.isEmpty ? stdout : stderr
+        return .processFailed(exitCode: result.exitCode, stderr: message)
     }
 
     public func compress(
@@ -225,6 +270,15 @@ public struct ArchiveEngine: Sendable {
         }
 
         var args = ["a", "-t\(request.format.sevenZipTypeFlag)", "-bsp1", "-bb1"]
+        if let encryption = request.encryption, !encryption.password.isEmpty {
+            switch request.format {
+            case .zip:
+                args.append("-mem=AES256")
+            case .sevenZip:
+                args.append(encryption.encryptHeaders ? "-mhe=on" : "-mhe=off")
+            }
+            args.append("-p\(encryption.password)")
+        }
         if request.excludeMacOSMetadata {
             args.append(contentsOf: ["-xr!.DS_Store", "-xr!__MACOSX", "-xr!._*"])
         }

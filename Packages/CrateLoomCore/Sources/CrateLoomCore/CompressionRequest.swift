@@ -28,12 +28,30 @@ public struct CompressionProgress: Sendable, Equatable {
     }
 }
 
+public struct ArchiveEncryption: Sendable, Equatable, CustomStringConvertible, CustomDebugStringConvertible {
+    public var password: String
+    /// Applies to `.7z` archives (encrypts entry filenames as well as contents). Default is `true`.
+    public var encryptHeaders: Bool
+
+    public init(password: String, encryptHeaders: Bool = true) {
+        self.password = password
+        self.encryptHeaders = encryptHeaders
+    }
+
+    public var description: String {
+        "ArchiveEncryption(password: <redacted>, encryptHeaders: \(encryptHeaders))"
+    }
+
+    public var debugDescription: String { description }
+}
+
 public struct CompressionRequest: Sendable, Equatable {
     public let sources: [URL]
     public var destinationDirectory: URL
     public var archiveName: String
     public var format: EditableArchiveFormat
     public var excludeMacOSMetadata: Bool
+    public var encryption: ArchiveEncryption?
 
     public var outputURL: URL {
         Self.archiveURL(name: archiveName, format: format, in: destinationDirectory)
@@ -52,13 +70,15 @@ public struct CompressionRequest: Sendable, Equatable {
         destinationDirectory: URL,
         archiveName: String,
         format: EditableArchiveFormat = .zip,
-        excludeMacOSMetadata: Bool = true
+        excludeMacOSMetadata: Bool = true,
+        encryption: ArchiveEncryption? = nil
     ) {
         self.sources = sources
         self.destinationDirectory = destinationDirectory
         self.archiveName = archiveName
         self.format = format
         self.excludeMacOSMetadata = excludeMacOSMetadata
+        self.encryption = encryption
     }
 
     public static func makeDefault(
