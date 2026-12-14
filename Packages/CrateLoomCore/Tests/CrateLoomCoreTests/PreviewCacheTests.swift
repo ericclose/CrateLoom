@@ -1,0 +1,131 @@
+import Foundation
+import Testing
+@testable import CrateLoomCore
+
+@Suite("Preview Cache Integration Tests")
+struct PreviewCacheTests {
+    @Test("Extracts only the requested Entry into isolated Preview Cache and cleans up on session close")
+    func extractsSingleEntryAndCleansUpOnClose() async throws {
+        let sevenZipURL = try TestSupport.locateSevenZip()
+        let tempDir = try TestSupport.makeTempDir(prefix: "CrateLoomPreviewTests")
+        let cacheRoot = try TestSupport.makeTempDir(prefix: "CrateLoomPreviewRoot")
+        defer {
+            try? FileManager.default.removeItem(at: tempDir)
+            try? FileManager.default.removeItem(at: cacheRoot)
+        }
+
+        let docsDir = tempDir.appendingPathComponent("docs", isDirectory: true)
+        try FileManager.default.createDirectory(at: docsDir, withIntermediateDirectories: true)
+        try Data("preview target content".utf8).write(to: docsDir.appendingPathComponent("target.txt"))
+        try Data("other file content".utf8).write(to: docsDir.appendingPathComponent("other.txt"))
+
+        let zipURL = tempDir.appendingPathComponent("multi.zip")
+        try TestSupport.runTool(sevenZipURL.path, args: ["a", "-tzip", zipURL.path, "docs"], cwd: tempDir)
+        let originalArchiveData = try Data(contentsOf: zipURL)
+
+        let engine = ArchiveEngine(sevenZipURL: sevenZipURL)
+        let session = ArchiveSession(archiveURL: zipURL, engine: engine, previewCacheRoot: cacheRoot)
+        let contents = try await session.open()
+
+        let docsEntry = try #require(contents.rootEntries.first { $0.name == "docs" })
+        let targetEntry = try #require(docsEntry.children?.first { $0.name == "target.txt" })
+
+        let previewURL = try await session.extractForPreview(entry: targetEntry)
+        #expect(FileManager.default.fileExists(atPath: previewURL.path))
+        #expect(try Data(contentsOf: previewURL) == Data("preview target content".utf8))
+
+        // Only target.txt was extracted — sibling other.txt must NOT exist in the Preview Cache
+        let siblingURL = previewURL.deletingLastPathComponent().appendingPathComponent("other.txt")
+        #expect(!FileManager.default.fileExists(atPath: siblingURL.path))
+
+        // Preview Cache file is strictly read-only and never modifies the source Archive
+        let attrs = try FileManager.default.attributesOfItem(atPath: previewURL.path)
+        let permissions = (attrs[.posixPermissions] as? NSNumber)?.intValue ?? 0
+        #expect((permissions & 0o222) == 0)
+        #expect(try Data(contentsOf: zipURL) == originalArchiveData)
+
+        // Closing the ArchiveSession removes its Preview Cache directory
+        let sessionCacheDir = previewURL.deletingLastPathComponent().deletingLastPathComponent()
+        #expect(FileManager.default.fileExists(atPath: sessionCacheDir.path))
+        await session.close()
+        #expect(!FileManager.default.fileExists(atPath: previewURL.path))
+        #expect(!FileManager.default.fileExists(atPath: sessionCacheDir.path))
+    }
+
+    @Test("Previewing an encrypted Entry requires password once, reuses ArchiveSession password, and cleans up")
+    func previewsEncryptedEntryUsingSessionPassword() async throws {
+        let sevenZipURL = try TestSupport.locateSevenZip()
+        let tempDir = try TestSupport.makeTempDir(prefix: "CrateLoomEncPreview")
+        let cacheRoot = try TestSupport.makeTempDir(prefix: "CrateLoomEncPreviewRoot")
+        defer {
+            try? FileManager.default.removeItem(at: tempDir)
+            try? FileManager.default.removeItem(at: cacheRoot)
+        }
+
+        let secretFile = tempDir.appendingPathComponent("secret.txt")
+        try Data("encrypted preview payload".utf8).write(to: secretFile)
+
+        var req = try CompressionRequest.makeDefault(for: [secretFile], format: .zip)
+        req.encryption = ArchiveEncryption(password: "PreviewPass42")
+        let engine = ArchiveEngine(sevenZipURL: sevenZipURL)
+        let zipURL = try await engine.compress(req)
+
+        let session = ArchiveSession(archiveURL: zipURL, engine: engine, previewCacheRoot: cacheRoot)
+        let contents = try await session.open()
+        let entry = try #require(contents.rootEntries.first { $0.name == "secret.txt" })
+
+        // Without password cached, previewing an encrypted Entry throws .passwordRequired
+        await #expect(throws: ArchiveEngineError.passwordRequired(zipURL)) {
+            _ = try await session.extractForPreview(entry: entry)
+        }
+
+        // After unlocking the ArchiveSession, preview succeeds using the cached password
+        try await session.verifyAndStorePassword("PreviewPass42")
+        let previewURL = try await session.extractForPreview(entry: entry)
+        #expect(try Data(contentsOf: previewURL) == Data("encrypted preview payload".utf8))
+
+        await session.close()
+        #expect(!FileManager.default.fileExists(atPath: previewURL.path))
+    }
+
+    @Test("Extracts single Entry for preview from a compressed tar.gz Read-Only Archive")
+    func previewsEntryFromTarGz() async throws {
+        let sevenZipURL = try TestSupport.locateSevenZip()
+        let tempDir = try TestSupport.makeTempDir(prefix: "CrateLoomTarPreview")
+        let cacheRoot = try TestSupport.makeTempDir(prefix: "CrateLoomTarPreviewRoot")
+        defer {
+            try? FileManager.default.removeItem(at: tempDir)
+            try? FileManager.default.removeItem(at: cacheRoot)
+        }
+
+        let pkgDir = tempDir.appendingPathComponent("pkg", isDirectory: true)
+        try FileManager.default.createDirectory(at: pkgDir, withIntermediateDirectories: true)
+        try Data("tar preview text".utf8).write(to: pkgDir.appendingPathComponent("readme.txt"))
+        let tgzURL = tempDir.appendingPathComponent("bundle.tar.gz")
+        try TestSupport.runTool("/usr/bin/tar", args: ["-czf", tgzURL.path, "-C", tempDir.path, "pkg"], env: ["COPYFILE_DISABLE": "1"])
+
+        let engine = ArchiveEngine(sevenZipURL: sevenZipURL)
+        let session = ArchiveSession(archiveURL: tgzURL, engine: engine, previewCacheRoot: cacheRoot)
+        let contents = try await session.open()
+        let pkg = try #require(contents.rootEntries.first { $0.name == "pkg" })
+        let readme = try #require(pkg.children?.first { $0.name == "readme.txt" })
+
+        let previewURL = try await session.extractForPreview(entry: readme)
+        #expect(try Data(contentsOf: previewURL) == Data("tar preview text".utf8))
+        await session.close()
+        #expect(!FileManager.default.fileExists(atPath: previewURL.path))
+    }
+
+    @Test("Purges stale Preview Cache directories on launch")
+    func purgesStalePreviewCaches() throws {
+        let cacheRoot = try TestSupport.makeTempDir(prefix: "CrateLoomStaleRoot")
+        defer { try? FileManager.default.removeItem(at: cacheRoot) }
+
+        let staleSessionDir = cacheRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: staleSessionDir, withIntermediateDirectories: true)
+        try Data("stale".utf8).write(to: staleSessionDir.appendingPathComponent("old.txt"))
+
+        PreviewCache.purgeStaleCaches(in: cacheRoot)
+        #expect(!FileManager.default.fileExists(atPath: staleSessionDir.path))
+    }
+}

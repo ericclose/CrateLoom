@@ -10,6 +10,7 @@ final class ArchiveBrowserViewModel {
     private(set) var isLoading = false
     private(set) var selectedEncoding: FilenameEncoding = .automatic
     private(set) var isSessionUnlocked = false
+    var previewURL: URL?
     var passwordPrompt: PasswordPromptState?
     var errorMessage: String?
 
@@ -36,6 +37,7 @@ final class ArchiveBrowserViewModel {
             do {
                 let loaded = try await candidateSession.open(filenameEncoding: filenameEncoding)
                 if !reusingExisting {
+                    previewURL = nil
                     await session?.close()
                     session = candidateSession
                 }
@@ -86,6 +88,13 @@ final class ArchiveBrowserViewModel {
                 guard let activeSession = session else { return }
                 try await activeSession.verifyAndStorePassword(password)
                 isSessionUnlocked = await activeSession.hasVerifiedPassword
+            case .unlockAndPreview(let entry):
+                guard let activeSession = session else { return }
+                try await activeSession.verifyAndStorePassword(password)
+                isSessionUnlocked = await activeSession.hasVerifiedPassword
+                passwordPrompt = nil
+                previewURL = try await activeSession.extractForPreview(entry: entry)
+                return
             }
             passwordPrompt = nil
         } catch ArchiveEngineError.wrongPassword {
@@ -106,13 +115,48 @@ final class ArchiveBrowserViewModel {
         await openArchive(at: url, filenameEncoding: encoding)
     }
 
+    func entry(for id: ArchiveEntry.ID?) -> ArchiveEntry? {
+        guard let id, let rootEntries = contents?.rootEntries else { return nil }
+        return findEntry(id: id, in: rootEntries)
+    }
+
+    func previewEntry(_ entry: ArchiveEntry) async {
+        guard !entry.isDirectory, let activeSession = session else { return }
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+
+        do {
+            previewURL = try await activeSession.extractForPreview(entry: entry)
+        } catch ArchiveEngineError.passwordRequired(let lockedURL) {
+            passwordPrompt = PasswordPromptState(
+                archiveURL: lockedURL,
+                mode: .unlockAndPreview(entry: entry),
+                errorMessage: nil
+            )
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     func closeSession() {
+        previewURL = nil
         let current = session
         session = nil
         isSessionUnlocked = false
         Task {
             await current?.close()
         }
+    }
+
+    private func findEntry(id: ArchiveEntry.ID, in entries: [ArchiveEntry]) -> ArchiveEntry? {
+        for entry in entries {
+            if entry.id == id { return entry }
+            if let children = entry.children, let match = findEntry(id: id, in: children) {
+                return match
+            }
+        }
+        return nil
     }
 
     func presentOpenPanel() {

@@ -139,6 +139,8 @@ public enum ArchiveEngineError: Error, Equatable, LocalizedError {
     case sevenZipNotFound(URL)
     case unsupportedFormat(URL)
     case emptySources
+    case cannotPreviewDirectory(String)
+    case entryNotFound(String)
     case passwordRequired(URL)
     case wrongPassword(URL)
     case processFailed(exitCode: Int32, stderr: String)
@@ -151,6 +153,10 @@ public enum ArchiveEngineError: Error, Equatable, LocalizedError {
             return "Unsupported archive format: \(url.lastPathComponent)"
         case .emptySources:
             return "No source files or folders selected for compression."
+        case .cannotPreviewDirectory(let path):
+            return "Cannot preview directory: \(path)"
+        case .entryNotFound(let path):
+            return "Entry not found in archive: \(path)"
         case .passwordRequired(let url):
             return "Password required to open \(url.lastPathComponent)."
         case .wrongPassword(let url):
@@ -233,6 +239,46 @@ public struct ArchiveEngine: Sendable {
         guard result.exitCode == 0 else {
             throw classifyFailure(result: result, archiveURL: url, passwordProvided: true)
         }
+    }
+
+    public func extractSingleEntry(
+        _ entryPath: String,
+        from archiveURL: URL,
+        to destinationDirectory: URL,
+        password: String? = nil
+    ) async throws -> URL {
+        guard let format = ArchiveFormat.detect(from: archiveURL) else {
+            throw ArchiveEngineError.unsupportedFormat(archiveURL)
+        }
+
+        let fm = FileManager.default
+        try fm.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
+
+        let passwordArg = "-p\(password ?? "")"
+        let result: SevenZipProcessResult
+        if format.isCompressedTar {
+            result = try await SevenZipRunner.runPiped(
+                executableURL: sevenZipURL,
+                firstArguments: ["x", "-so", passwordArg, archiveURL.path],
+                secondArguments: ["x", "-y", "-si", "-ttar", "-o\(destinationDirectory.path)", "--", entryPath]
+            )
+        } else {
+            result = try await SevenZipRunner.run(
+                executableURL: sevenZipURL,
+                arguments: ["x", "-y", passwordArg, "-o\(destinationDirectory.path)", archiveURL.path, "--", entryPath]
+            )
+        }
+
+        guard result.exitCode == 0 else {
+            throw classifyFailure(result: result, archiveURL: archiveURL, passwordProvided: password != nil)
+        }
+
+        let extractedURL = destinationDirectory.appendingPathComponent(entryPath).standardizedFileURL
+        let rootPrefix = destinationDirectory.standardizedFileURL.path + "/"
+        guard extractedURL.path.hasPrefix(rootPrefix), fm.fileExists(atPath: extractedURL.path) else {
+            throw ArchiveEngineError.entryNotFound(entryPath)
+        }
+        return extractedURL
     }
 
     private func classifyFailure(

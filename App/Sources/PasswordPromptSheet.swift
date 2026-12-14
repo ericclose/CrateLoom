@@ -4,6 +4,7 @@ import SwiftUI
 enum PasswordPromptMode {
     case openArchive(session: ArchiveSession, encoding: FilenameEncoding)
     case unlockCurrent
+    case unlockAndPreview(entry: ArchiveEntry)
 }
 
 struct PasswordPromptState: Identifiable {

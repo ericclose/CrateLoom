@@ -1,4 +1,5 @@
 import CrateLoomCore
+import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -74,6 +75,17 @@ struct ArchiveBrowserView: View {
                             }
                             .help("Enter password for encrypted Entries in this Archive")
                         }
+                    }
+
+                    if let selectedEntry = viewModel.entry(for: selection), !selectedEntry.isDirectory {
+                        Button {
+                            Task {
+                                await viewModel.previewEntry(selectedEntry)
+                            }
+                        } label: {
+                            Label("Quick Look", systemImage: "eye")
+                        }
+                        .help("Preview selected Entry with Quick Look (Space)")
                     }
 
                     Text(contents.format.rawValue.uppercased())
@@ -167,6 +179,7 @@ struct ArchiveBrowserView: View {
                 }
             )
         }
+        .quickLookPreview($viewModel.previewURL)
         .frame(minWidth: 720, minHeight: 460)
     }
 
@@ -305,6 +318,19 @@ struct ArchiveBrowserView: View {
             OutlineGroup(contents.rootEntries, children: \.children) { entry in
                 TableRow(entry)
             }
+        }
+        .onKeyPress(.space) {
+            if viewModel.previewURL != nil {
+                viewModel.previewURL = nil
+                return .handled
+            }
+            guard let entry = viewModel.entry(for: selection), !entry.isDirectory else {
+                return .ignored
+            }
+            Task {
+                await viewModel.previewEntry(entry)
+            }
+            return .handled
         }
     }
 }
