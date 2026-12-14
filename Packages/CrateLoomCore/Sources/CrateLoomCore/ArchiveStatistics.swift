@@ -13,7 +13,9 @@ public struct ArchiveStatistics: Sendable, Equatable {
     /// Ratio of compressed size to uncompressed size expressed as a whole percentage (e.g. `45` means 45%).
     public var compressionRatioPercentage: Int? {
         guard let compressedSize, uncompressedSize > 0 else { return nil }
-        return Int(((Double(compressedSize) / Double(uncompressedSize)) * 100.0).rounded())
+        let raw = ((Double(compressedSize) / Double(uncompressedSize)) * 100.0).rounded()
+        guard raw.isFinite, raw >= 0 else { return nil }
+        return Int(min(raw, Double(Int.max)))
     }
 
     public init(
@@ -31,7 +33,7 @@ public struct ArchiveStatistics: Sendable, Equatable {
 
 public extension ArchiveContents {
     func overallStatistics(archiveFileSize: UInt64? = nil) -> ArchiveStatistics {
-        let stats = Self.accumulateStatistics(entries: rootEntries)
+        let stats = Self.accumulateAll(entries: rootEntries)
         let resolvedCompressed = stats.compressedSize ?? archiveFileSize
         return ArchiveStatistics(
             fileCount: stats.fileCount,
@@ -45,43 +47,88 @@ public extension ArchiveContents {
         guard !selectedIDs.isEmpty else {
             return ArchiveStatistics(fileCount: 0, folderCount: 0, uncompressedSize: 0, compressedSize: nil)
         }
-        let selectedEntries = selectedIDs.compactMap { entry(for: $0) }
-        return Self.accumulateStatistics(entries: selectedEntries)
+        return Self.accumulateMatching(entries: rootEntries, selectedIDs: selectedIDs)
     }
 
-    private static func accumulateStatistics(entries: [ArchiveEntry]) -> ArchiveStatistics {
+    private static func accumulateAll(entries: [ArchiveEntry]) -> ArchiveStatistics {
+        var acc = Accumulator()
+        func walk(_ list: [ArchiveEntry]) {
+            for entry in list {
+                acc.visit(entry)
+                if let children = entry.children {
+                    walk(children)
+                }
+            }
+        }
+        walk(entries)
+        return acc.finalize()
+    }
+
+    private static func accumulateMatching(
+        entries: [ArchiveEntry],
+        selectedIDs: Set<ArchiveEntry.ID>
+    ) -> ArchiveStatistics {
+        var acc = Accumulator()
+
+        func walkAllDescendants(_ list: [ArchiveEntry]) {
+            for entry in list {
+                acc.visit(entry)
+                if let children = entry.children {
+                    walkAllDescendants(children)
+                }
+            }
+        }
+
+        func search(_ list: [ArchiveEntry]) {
+            for entry in list {
+                if selectedIDs.contains(entry.id) {
+                    acc.visit(entry)
+                    if let children = entry.children {
+                        walkAllDescendants(children)
+                    }
+                } else if let children = entry.children {
+                    search(children)
+                }
+            }
+        }
+
+        search(entries)
+        return acc.finalize()
+    }
+
+    private struct Accumulator {
         var visited = Set<ArchiveEntry.ID>()
         var fileCount = 0
         var folderCount = 0
         var uncompressedTotal: UInt64 = 0
         var compressedTotal: UInt64 = 0
-        var hasKnownCompressedSize = false
+        var allFilesHaveCompressedSize = true
 
-        func walk(_ list: [ArchiveEntry]) {
-            for entry in list {
-                guard visited.insert(entry.id).inserted else { continue }
-                if entry.isDirectory {
-                    folderCount += 1
-                    if let children = entry.children {
-                        walk(children)
-                    }
+        mutating func visit(_ entry: ArchiveEntry) {
+            guard visited.insert(entry.id).inserted else { return }
+            if entry.isDirectory {
+                folderCount += 1
+            } else {
+                fileCount += 1
+                let (uSum, uOverflow) = uncompressedTotal.addingReportingOverflow(entry.uncompressedSize)
+                uncompressedTotal = uOverflow ? .max : uSum
+                if let compressed = entry.compressedSize {
+                    let (cSum, cOverflow) = compressedTotal.addingReportingOverflow(compressed)
+                    compressedTotal = cOverflow ? .max : cSum
                 } else {
-                    fileCount += 1
-                    uncompressedTotal += entry.uncompressedSize
-                    if let compressed = entry.compressedSize {
-                        compressedTotal += compressed
-                        hasKnownCompressedSize = true
-                    }
+                    allFilesHaveCompressedSize = false
                 }
             }
         }
 
-        walk(entries)
-        return ArchiveStatistics(
-            fileCount: fileCount,
-            folderCount: folderCount,
-            uncompressedSize: uncompressedTotal,
-            compressedSize: hasKnownCompressedSize ? compressedTotal : nil
-        )
+        func finalize() -> ArchiveStatistics {
+            let resolvedCompressed: UInt64? = (fileCount > 0 && allFilesHaveCompressedSize) ? compressedTotal : nil
+            return ArchiveStatistics(
+                fileCount: fileCount,
+                folderCount: folderCount,
+                uncompressedSize: uncompressedTotal,
+                compressedSize: resolvedCompressed
+            )
+        }
     }
 }

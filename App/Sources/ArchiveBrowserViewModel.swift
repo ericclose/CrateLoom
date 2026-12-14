@@ -18,6 +18,7 @@ final class ArchiveBrowserViewModel {
     private(set) var operationProgress = OperationProgress(percentage: 0)
     private(set) var operationStartDate: Date?
     private(set) var archiveFileSize: UInt64?
+    private(set) var overallStatistics: ArchiveStatistics?
     private(set) var selectedEncoding: FilenameEncoding = .automatic
     private(set) var isSessionUnlocked = false
     private(set) var pendingModifiedEdits: [TrackedEdit] = []
@@ -517,8 +518,7 @@ final class ArchiveBrowserViewModel {
             await session?.close()
             session = candidateSession
         }
-        contents = loaded
-        archiveFileSize = Self.readFileSize(at: loaded.url)
+        updateLoadedContents(loaded)
         selectedEncoding = loaded.filenameEncoding
         isSessionUnlocked = await candidateSession.hasVerifiedPassword
     }
@@ -748,7 +748,7 @@ final class ArchiveBrowserViewModel {
         for path in paths {
             do {
                 let updated = try await activeSession.writeBackEdit(for: path, filenameEncoding: encoding)
-                contents = updated
+                updateLoadedContents(updated)
                 pendingModifiedEdits.removeAll { $0.entryPath == path }
             } catch {
                 errorMessage = error.localizedDescription
@@ -811,8 +811,7 @@ final class ArchiveBrowserViewModel {
             guard let self else { return }
             do {
                 let updated = try await operation(activeSession)
-                self.contents = updated
-                self.archiveFileSize = Self.readFileSize(at: updated.url)
+                self.updateLoadedContents(updated)
             } catch ArchiveEngineError.passwordRequired(let lockedURL) {
                 self.passwordPrompt = PasswordPromptState(
                     archiveURL: lockedURL,
@@ -870,6 +869,8 @@ final class ArchiveBrowserViewModel {
         resetSessionUIState()
         let current = session
         session = nil
+        archiveFileSize = nil
+        overallStatistics = nil
         isSessionUnlocked = false
         Task {
             await current?.close()
@@ -909,8 +910,16 @@ final class ArchiveBrowserViewModel {
         }
     }
 
+    private func updateLoadedContents(_ loaded: ArchiveContents) {
+        contents = loaded
+        let fileSize = Self.readFileSize(at: loaded.url)
+        archiveFileSize = fileSize
+        overallStatistics = loaded.overallStatistics(archiveFileSize: fileSize)
+    }
+
     private static func readFileSize(at url: URL) -> UInt64? {
-        (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.uint64Value
+        let resolvedPath = url.resolvingSymlinksInPath().path
+        return (try? FileManager.default.attributesOfItem(atPath: resolvedPath)[.size] as? NSNumber)?.uint64Value
     }
 
     private func promptForConflict(_ conflict: FileConflict) async -> ConflictDecision {

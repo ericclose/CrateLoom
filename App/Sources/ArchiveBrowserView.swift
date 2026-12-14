@@ -102,7 +102,7 @@ struct ArchiveBrowserView: View {
                     Spacer()
                     if let startDate = viewModel.operationStartDate {
                         TimelineView(.periodic(from: startDate, by: 1)) { context in
-                            Text(Self.formatElapsed(from: startDate, to: context.date))
+                            Text(ElapsedTimeFormatter.format(from: startDate, to: context.date))
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
@@ -120,11 +120,11 @@ struct ArchiveBrowserView: View {
                 .background(.bar)
             }
 
-            if let contents = viewModel.contents {
+            if let contents = viewModel.contents, let overall = viewModel.overallStatistics {
                 Divider()
                 ArchiveStatusBar(
                     contents: contents,
-                    archiveFileSize: viewModel.archiveFileSize,
+                    overallStatistics: overall,
                     selection: selection,
                     isSessionUnlocked: viewModel.isSessionUnlocked
                 )
@@ -334,6 +334,7 @@ struct ArchiveBrowserView: View {
             guard let newContents else {
                 currentDirectoryPath = ""
                 selection.removeAll()
+                isShowingInfoSheet = false
                 return
             }
             if oldContents?.url.standardizedFileURL != newContents.url.standardizedFileURL {
@@ -414,14 +415,15 @@ struct ArchiveBrowserView: View {
             }
         }
         .sheet(isPresented: $isShowingInfoSheet) {
-            if let contents = viewModel.contents {
+            if let contents = viewModel.contents, let overall = viewModel.overallStatistics {
                 ArchiveInfoSheet(
                     contents: contents,
-                    archiveFileSize: viewModel.archiveFileSize,
+                    overallStatistics: overall,
                     isSessionUnlocked: viewModel.isSessionUnlocked
                 ) {
                     isShowingInfoSheet = false
                 }
+                .id(contents.url)
             }
         }
         .quickLookPreview($viewModel.previewURL)
@@ -445,13 +447,6 @@ struct ArchiveBrowserView: View {
         if panel.runModal() == .OK, !panel.urls.isEmpty {
             presentCompressionSheet(for: panel.urls)
         }
-    }
-
-    private static func formatElapsed(from start: Date, to now: Date) -> String {
-        let totalSeconds = max(0, Int(now.timeIntervalSince(start)))
-        let minutes = totalSeconds / 60
-        let seconds = totalSeconds % 60
-        return String(format: "%02d:%02d", minutes, seconds)
     }
 
     private func navigate(to directoryPath: String) {
@@ -699,7 +694,7 @@ struct ArchiveBrowserView: View {
 
 private struct ArchiveStatusBar: View {
     let contents: ArchiveContents
-    let archiveFileSize: UInt64?
+    let overallStatistics: ArchiveStatistics
     let selection: Set<ArchiveEntry.ID>
     let isSessionUnlocked: Bool
 
@@ -710,12 +705,11 @@ private struct ArchiveStatusBar: View {
     }()
 
     var body: some View {
-        let overall = contents.overallStatistics(archiveFileSize: archiveFileSize)
-        let activeStats = selection.isEmpty ? overall : contents.selectionStatistics(for: selection)
+        let activeStats = selection.isEmpty ? overallStatistics : contents.selectionStatistics(for: selection)
 
         HStack(spacing: 12) {
             // Segment 1: Selected / Total Entries
-            Text(entrySummary(overall: overall))
+            Text(entrySummary(overall: overallStatistics))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -756,7 +750,9 @@ private struct ArchiveStatusBar: View {
             return "\(selection.count) of \(overall.totalEntryCount) selected"
         }
         let entryWord = overall.totalEntryCount == 1 ? "Entry" : "Entries"
-        return "\(overall.totalEntryCount) \(entryWord) (\(overall.fileCount) files, \(overall.folderCount) folders)"
+        let fileWord = overall.fileCount == 1 ? "file" : "files"
+        let folderWord = overall.folderCount == 1 ? "folder" : "folders"
+        return "\(overall.totalEntryCount) \(entryWord) (\(overall.fileCount) \(fileWord), \(overall.folderCount) \(folderWord))"
     }
 
     private func compressedSummary(stats: ArchiveStatistics) -> String {

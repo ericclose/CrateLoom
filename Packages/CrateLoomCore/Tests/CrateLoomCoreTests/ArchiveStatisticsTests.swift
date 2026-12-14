@@ -91,4 +91,13 @@ struct ArchiveStatisticsTests {
         #expect(withDiskSize.compressedSize == 2500)
         #expect(withDiskSize.compressionRatioPercentage == 25)
     }
+
+    @Test("Handles zero-byte Archives and incompressible >100% ratios safely")
+    func handlesZeroByteAndExpandedRatios() {
+        let zeroStats = ArchiveStatistics(fileCount: 1, folderCount: 0, uncompressedSize: 0, compressedSize: 20)
+        #expect(zeroStats.compressionRatioPercentage == nil)
+
+        let expandedStats = ArchiveStatistics(fileCount: 1, folderCount: 0, uncompressedSize: 100, compressedSize: 112)
+        #expect(expandedStats.compressionRatioPercentage == 112)
+    }
 }

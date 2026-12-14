@@ -2,9 +2,18 @@ import AppKit
 import CrateLoomCore
 import SwiftUI
 
+enum ElapsedTimeFormatter {
+    static func format(from start: Date, to now: Date) -> String {
+        let totalSeconds = max(0, Int(now.timeIntervalSince(start)))
+        let minutes = totalSeconds / 60
+        let seconds = totalSeconds % 60
+        return String(format: "%02d:%02d", minutes, seconds)
+    }
+}
+
 struct ArchiveInfoSheet: View {
     let contents: ArchiveContents
-    let archiveFileSize: UInt64?
+    let overallStatistics: ArchiveStatistics
     let isSessionUnlocked: Bool
     let onDismiss: () -> Void
 
@@ -20,19 +29,17 @@ struct ArchiveInfoSheet: View {
         return formatter
     }()
 
-    private var stats: ArchiveStatistics {
-        contents.overallStatistics(archiveFileSize: archiveFileSize)
-    }
-
     private var encryptionSummary: String {
         if !contents.hasEncryptedEntries {
             return "None"
         }
-        let state = isSessionUnlocked ? "Unlocked" : "Locked"
-        if contents.format == .sevenZip {
-            return "AES-256 / Header Encryption (\(state))"
-        }
-        return "AES-256 (\(state))"
+        return isSessionUnlocked ? "Encrypted (Unlocked)" : "Encrypted (Locked)"
+    }
+
+    private var entryCountSummary: String {
+        let fileLabel = overallStatistics.fileCount == 1 ? "file" : "files"
+        let folderLabel = overallStatistics.folderCount == 1 ? "folder" : "folders"
+        return "\(overallStatistics.totalEntryCount) (\(overallStatistics.fileCount) \(fileLabel), \(overallStatistics.folderCount) \(folderLabel))"
     }
 
     var body: some View {
@@ -61,17 +68,17 @@ struct ArchiveInfoSheet: View {
                         Text("\(contents.format.rawValue.uppercased()) · \(contents.isEditable ? "Editable Archive" : "Read-Only Archive")")
                     }
                     LabeledContent("Entries") {
-                        Text("\(stats.totalEntryCount) (\(stats.fileCount) files, \(stats.folderCount) folders)")
+                        Text(entryCountSummary)
                             .monospacedDigit()
                     }
                     LabeledContent("Uncompressed Size") {
-                        Text(Self.byteFormatter.string(fromByteCount: Int64(clamping: stats.uncompressedSize)))
+                        Text(Self.byteFormatter.string(fromByteCount: Int64(clamping: overallStatistics.uncompressedSize)))
                             .monospacedDigit()
                     }
                     LabeledContent("Compressed Size") {
-                        if let compressed = stats.compressedSize {
+                        if let compressed = overallStatistics.compressedSize {
                             let sizeText = Self.byteFormatter.string(fromByteCount: Int64(clamping: compressed))
-                            if let ratio = stats.compressionRatioPercentage {
+                            if let ratio = overallStatistics.compressionRatioPercentage {
                                 Text("\(sizeText) (\(ratio)%)")
                                     .monospacedDigit()
                             } else {
@@ -92,11 +99,11 @@ struct ArchiveInfoSheet: View {
                             if isComputingChecksums {
                                 ProgressView()
                                     .controlSize(.small)
-                                Text("Computing SHA-256 & CRC-32…")
+                                Text("Computing Checksums…")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             } else {
-                                Button("Compute SHA-256 & CRC-32") {
+                                Button("Compute SHA-256, SHA-1 & CRC-32") {
                                     startChecksumComputation()
                                 }
                             }
@@ -148,19 +155,25 @@ struct ArchiveInfoSheet: View {
         .frame(width: 520)
         .onDisappear {
             checksumTask?.cancel()
+            checksumTask = nil
         }
     }
 
     private func startChecksumComputation() {
+        guard !isComputingChecksums else { return }
+        checksumTask?.cancel()
         isComputingChecksums = true
         checksumError = nil
         let targetURL = contents.url
         checksumTask = Task {
-            defer { isComputingChecksums = false }
+            defer {
+                isComputingChecksums = false
+                checksumTask = nil
+            }
             do {
                 let results = try await ArchiveEngine.computeChecksums(for: [targetURL], algorithm: .all)
                 if let first = results.first {
-                    digests = first.digests.filter { $0.algorithm == .sha256 || $0.algorithm == .crc32 }
+                    digests = first.digests
                 }
             } catch is CancellationError {
                 // Dismissed

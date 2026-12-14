@@ -108,7 +108,7 @@ struct CompressionRequestSheet: View {
                         Spacer()
                         if let startDate = viewModel.compressionStartDate {
                             TimelineView(.periodic(from: startDate, by: 1)) { context in
-                                Text(Self.formatElapsed(from: startDate, to: context.date))
+                                Text(ElapsedTimeFormatter.format(from: startDate, to: context.date))
                                     .font(.caption.monospacedDigit())
                                     .foregroundStyle(.secondary)
                             }
@@ -153,12 +153,5 @@ struct CompressionRequestSheet: View {
         .padding(20)
         .frame(width: 480)
         .interactiveDismissDisabled(viewModel.isCompressing)
-    }
-
-    private static func formatElapsed(from start: Date, to now: Date) -> String {
-        let totalSeconds = max(0, Int(now.timeIntervalSince(start)))
-        let minutes = totalSeconds / 60
-        let seconds = totalSeconds % 60
-        return String(format: "%02d:%02d", minutes, seconds)
     }
 }
