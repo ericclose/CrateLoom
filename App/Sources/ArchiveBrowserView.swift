@@ -373,8 +373,6 @@ struct ArchiveBrowserView: View {
                 }
             case .testArchives(let archiveURLs):
                 viewModel.testArchivesFromFinder(archiveURLs)
-            case .checksum(let urls, let algorithm):
-                viewModel.computeChecksumsFromFinder(urls, algorithm: algorithm)
             }
         }
         .sheet(item: $compressionSheetViewModel) { sheetViewModel in
@@ -403,11 +401,6 @@ struct ArchiveBrowserView: View {
         }
         .sheet(item: $viewModel.conflictPrompt) { conflictState in
             ConflictResolutionSheet(state: conflictState)
-        }
-        .sheet(item: $viewModel.checksumReport) { report in
-            ChecksumResultsSheet(report: report) {
-                viewModel.checksumReport = nil
-            }
         }
         .sheet(item: $viewModel.integrityReport) { report in
             IntegrityTestReportSheet(report: report) {

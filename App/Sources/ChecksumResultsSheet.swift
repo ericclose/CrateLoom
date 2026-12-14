@@ -121,6 +121,154 @@ struct ChecksumResultsSheet: View {
     }
 }
 
+@MainActor
+final class ChecksumWindowController {
+    static let shared = ChecksumWindowController()
+
+    private(set) var window: NSWindow?
+    private var activeRunID = UUID()
+
+    var isVisible: Bool {
+        window?.isVisible == true
+    }
+
+    func present(urls: [URL], algorithm: ChecksumAlgorithm) {
+        let runID = UUID()
+        activeRunID = runID
+
+        let rootView = StandaloneChecksumView(
+            urls: urls,
+            algorithm: algorithm,
+            onClose: { [weak self] in
+                self?.close()
+            }
+        )
+        .id(runID)
+
+        let hostingController = NSHostingController(rootView: rootView)
+        hostingController.sizingOptions = .preferredContentSize
+
+        let targetWindow: NSWindow
+        if let existing = window {
+            existing.contentViewController = hostingController
+            targetWindow = existing
+        } else {
+            let newWindow = NSWindow(contentViewController: hostingController)
+            newWindow.title = "Checksums"
+            newWindow.styleMask = [.titled, .closable, .miniaturizable]
+            newWindow.isReleasedWhenClosed = false
+            newWindow.center()
+            window = newWindow
+            targetWindow = newWindow
+        }
+
+        targetWindow.title = "Checksums (\(algorithm.displayName))"
+        targetWindow.setContentSize(hostingController.view.fittingSize)
+        targetWindow.center()
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        targetWindow.makeKeyAndOrderFront(nil)
+    }
+
+    func close() {
+        window?.close()
+    }
+}
+
+private struct StandaloneChecksumView: View {
+    let urls: [URL]
+    let algorithm: ChecksumAlgorithm
+    let onClose: () -> Void
+
+    @State private var report: ChecksumReport?
+    @State private var progress = OperationProgress(percentage: 0)
+    @State private var startDate = Date()
+    @State private var errorMessage: String?
+
+    var body: some View {
+        Group {
+            if let report {
+                ChecksumResultsSheet(report: report, onDismiss: onClose)
+            } else if let errorMessage {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.title2)
+                            .foregroundStyle(.red)
+                        Text("Checksum Failed")
+                            .font(.headline)
+                    }
+                    Text(errorMessage)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    HStack {
+                        Spacer()
+                        Button("Close", action: onClose)
+                            .buttonStyle(.borderedProminent)
+                            .keyboardShortcut(.defaultAction)
+                    }
+                }
+                .padding(20)
+                .frame(width: 420)
+            } else {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "number.square.fill")
+                            .font(.title2)
+                            .foregroundStyle(.tint)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(algorithm == .all ? "Computing Checksums…" : "Computing \(algorithm.displayName) Checksum…")
+                                .font(.headline)
+                            Text(progress.currentEntry ?? (urls.first?.lastPathComponent ?? ""))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        Spacer()
+                    }
+
+                    ProgressView(value: Double(progress.percentage), total: 100)
+
+                    HStack {
+                        TimelineView(.periodic(from: startDate, by: 1)) { context in
+                            Text(ElapsedTimeFormatter.format(from: startDate, to: context.date))
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text("\(progress.percentage)%")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        Button("Cancel", role: .cancel, action: onClose)
+                            .controlSize(.small)
+                    }
+                }
+                .padding(20)
+                .frame(width: 440)
+            }
+        }
+        .task {
+            startDate = Date()
+            do {
+                let results = try await ArchiveEngine.computeChecksums(
+                    for: urls,
+                    algorithm: algorithm,
+                    onProgress: { update in
+                        Task { @MainActor in
+                            progress = update
+                        }
+                    }
+                )
+                report = ChecksumReport(algorithm: algorithm, results: results)
+            } catch is CancellationError {
+                // Closed by user
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+}
+
 struct IntegrityTestReportSheet: View {
     let report: IntegrityTestReport
     let onDismiss: () -> Void

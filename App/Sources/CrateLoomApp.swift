@@ -11,7 +11,6 @@ enum IncomingIntent: Equatable {
     case extractToFolder([URL])
     case extractTo([URL])
     case testArchives([URL])
-    case checksum([URL], ChecksumAlgorithm)
 }
 
 struct IncomingPayload: Equatable {
@@ -24,6 +23,7 @@ struct IncomingPayload: Equatable {
 final class IncomingFileDelivery {
     static let shared = IncomingFileDelivery()
     private(set) var pendingPayload: IncomingPayload?
+    var suppressNextEmptyMainWindow = false
 
     func deliver(_ intent: IncomingIntent) {
         pendingPayload = IncomingPayload(intent: intent)
@@ -55,6 +55,7 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
 
     func application(_ application: NSApplication, open urls: [URL]) {
         var handoffIntent: IncomingIntent?
+        var checksumRequest: ([URL], ChecksumAlgorithm)?
         var directURLs: [URL] = []
 
         for url in urls {
@@ -90,9 +91,9 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
                     if handoffIntent == nil {
                         handoffIntent = .testArchives(archives)
                     }
-                case .checksum(let urls, let algorithm):
-                    if handoffIntent == nil {
-                        handoffIntent = .checksum(urls, algorithm)
+                case .checksum(let targetURLs, let algorithm):
+                    if checksumRequest == nil {
+                        checksumRequest = (targetURLs, algorithm)
                     }
                 }
             } else {
@@ -101,11 +102,28 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let resolvedIntent = handoffIntent
+        let resolvedChecksum = checksumRequest
         Task { @MainActor in
-            if let resolvedIntent {
+            if let (targetURLs, algorithm) = resolvedChecksum {
+                IncomingFileDelivery.shared.suppressNextEmptyMainWindow = true
+                ChecksumWindowController.shared.present(urls: targetURLs, algorithm: algorithm)
+                Self.hideEmptyMainWindowsIfNeeded()
+            } else if let resolvedIntent {
+                IncomingFileDelivery.shared.suppressNextEmptyMainWindow = false
                 IncomingFileDelivery.shared.deliver(resolvedIntent)
             } else if !directURLs.isEmpty {
+                IncomingFileDelivery.shared.suppressNextEmptyMainWindow = false
                 IncomingFileDelivery.shared.deliver(.openOrCompress(directURLs))
+            }
+        }
+    }
+
+    @MainActor
+    private static func hideEmptyMainWindowsIfNeeded() {
+        let checksumWindow = ChecksumWindowController.shared.window
+        for window in NSApplication.shared.windows where window !== checksumWindow && window.isVisible {
+            if window.title == "CrateLoom" {
+                window.close()
             }
         }
     }
@@ -154,6 +172,21 @@ private struct ArchiveBrowserWindow: View {
         )
         .focusedSceneValue(\.openArchiveAction) {
             viewModel.presentOpenPanel()
+        }
+        .onAppear {
+            if incomingDelivery.suppressNextEmptyMainWindow,
+               viewModel.contents == nil,
+               incomingDelivery.pendingPayload == nil {
+                incomingDelivery.suppressNextEmptyMainWindow = false
+                DispatchQueue.main.async {
+                    let checksumWindow = ChecksumWindowController.shared.window
+                    for window in NSApplication.shared.windows where window !== checksumWindow && window.isVisible {
+                        if window.title == "CrateLoom" {
+                            window.close()
+                        }
+                    }
+                }
+            }
         }
         .onDisappear {
             viewModel.closeSession()

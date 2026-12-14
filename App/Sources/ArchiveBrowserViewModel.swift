@@ -25,7 +25,6 @@ final class ArchiveBrowserViewModel {
     var previewURL: URL?
     var passwordPrompt: PasswordPromptState?
     var conflictPrompt: ConflictPromptState?
-    var checksumReport: ChecksumReport?
     var integrityReport: IntegrityTestReport?
     var errorMessage: String?
 
@@ -294,37 +293,6 @@ final class ArchiveBrowserViewModel {
                     return nil
                 }
                 enteredPassword = supplied
-            }
-        }
-    }
-
-    func computeChecksumsFromFinder(_ urls: [URL], algorithm: ChecksumAlgorithm) {
-        guard !isBusy else {
-            errorMessage = "Another operation is currently in progress. Please wait for it to finish."
-            return
-        }
-        guard !urls.isEmpty else { return }
-
-        let progressLabel = algorithm == .all
-            ? "Computing Checksums…"
-            : "Computing \(algorithm.displayName) Checksum…"
-        runBusyOperation(label: progressLabel) { [weak self] in
-            guard let self else { return }
-            do {
-                let results = try await ArchiveEngine.computeChecksums(
-                    for: urls,
-                    algorithm: algorithm,
-                    onProgress: { update in
-                        Task { @MainActor [weak self] in
-                            self?.operationProgress = update
-                        }
-                    }
-                )
-                self.checksumReport = ChecksumReport(algorithm: algorithm, results: results)
-            } catch is CancellationError {
-                // Cleanly cancelled
-            } catch {
-                self.errorMessage = error.localizedDescription
             }
         }
     }
