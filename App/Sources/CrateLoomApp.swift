@@ -117,13 +117,15 @@ final class BrowserWindowController {
     }
 
     func focusSearchInFrontWindow() {
-        if let keyWindow = NSApplication.shared.keyWindow,
-           let entry = entries[ObjectIdentifier(keyWindow)] {
-            entry.viewModel.focusSearchField()
+        guard let keyWindow = NSApplication.shared.keyWindow,
+              let entry = entries[ObjectIdentifier(keyWindow)]
+        else {
             return
         }
-        if let existing = entries.values.first(where: { $0.window.isVisible }) {
-            existing.viewModel.focusSearchField()
+        entry.viewModel.focusSearchField()
+        if let searchItem = keyWindow.toolbar?.items.compactMap({ $0 as? NSSearchToolbarItem }).first {
+            searchItem.beginSearchInteraction()
+            keyWindow.makeFirstResponder(searchItem.searchField)
         }
     }
 }

@@ -15,6 +15,8 @@ struct ArchiveBrowserView: View {
     @Bindable var viewModel: ArchiveBrowserViewModel
     @State private var archiveSelection: Set<ArchiveEntry.ID> = []
     @State private var localSelection: Set<LocalFileItem.ID> = []
+    @State private var cachedArchiveEntries: [ArchiveEntry] = []
+    @State private var cachedLocalItems: [LocalFileItem] = []
     @State private var searchText = ""
     @State private var isSearchPresented = false
     @State private var compressionSheetViewModel: CompressionSheetViewModel?
@@ -89,10 +91,6 @@ struct ArchiveBrowserView: View {
 
     private var isSearchingArchive: Bool {
         viewModel.isInArchiveMode && isSearchActive
-    }
-
-    private var displayedLocalItems: [LocalFileItem] {
-        LocalDirectoryListing.filterItems(viewModel.localItems, matching: searchText)
     }
 
     private var selectedLocalRegularFiles: [LocalFileItem] {
@@ -206,6 +204,9 @@ struct ArchiveBrowserView: View {
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
             handleDroppedProviders(providers)
         }
+        .onAppear {
+            recomputeDisplayedItems()
+        }
         .onChange(of: viewModel.searchFocusTrigger) { _, _ in
             isSearchPresented = true
         }
@@ -215,38 +216,25 @@ struct ArchiveBrowserView: View {
             if !searchText.isEmpty {
                 searchText = ""
             }
+            recomputeDisplayedItems()
         }
         .onChange(of: searchText) { _, _ in
-            if let contents = viewModel.contents {
-                let visibleEntries = isSearchingArchive
-                    ? contents.searchEntries(matching: searchText)
-                    : contents.entries(inDirectory: viewModel.currentArchiveDirectoryPath)
-                let visibleIDs = Set(visibleEntries.map(\.id))
-                archiveSelection = archiveSelection.intersection(visibleIDs)
-            } else {
-                let validIDs = Set(displayedLocalItems.map(\.id))
-                localSelection = localSelection.intersection(validIDs)
-            }
+            recomputeDisplayedItems()
         }
         .onChange(of: viewModel.localItems) { _, _ in
-            let validIDs = Set(displayedLocalItems.map(\.id))
-            localSelection = localSelection.intersection(validIDs)
+            recomputeDisplayedItems()
         }
         .onChange(of: viewModel.contents) { oldContents, newContents in
             guard let newContents else {
                 archiveSelection.removeAll()
+                cachedArchiveEntries = []
                 isShowingInfoSheet = false
                 return
             }
             if oldContents?.url.standardizedFileURL != newContents.url.standardizedFileURL {
                 archiveSelection.removeAll()
-            } else {
-                let visibleEntries = isSearchingArchive
-                    ? newContents.searchEntries(matching: searchText)
-                    : newContents.entries(inDirectory: viewModel.currentArchiveDirectoryPath)
-                let visibleIDs = Set(visibleEntries.map(\.id))
-                archiveSelection = archiveSelection.intersection(visibleIDs)
             }
+            recomputeDisplayedItems()
         }
         .sheet(item: $compressionSheetViewModel) { sheetViewModel in
             CompressionRequestSheet(
@@ -516,7 +504,7 @@ struct ArchiveBrowserView: View {
                 )
             } else {
                 LocalStatusBar(
-                    items: displayedLocalItems,
+                    items: cachedLocalItems,
                     totalItemCount: viewModel.localItems.count,
                     isFiltered: isSearchActive,
                     selection: localSelection
@@ -772,7 +760,7 @@ struct ArchiveBrowserView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if displayedLocalItems.isEmpty {
+        } else if cachedLocalItems.isEmpty {
             ContentUnavailableView {
                 Label("No Matching Items", systemImage: "magnifyingglass")
             } description: {
@@ -828,7 +816,7 @@ struct ArchiveBrowserView: View {
                 }
                 .width(min: 140, ideal: 170)
             } rows: {
-                ForEach(displayedLocalItems) { item in
+                ForEach(cachedLocalItems) { item in
                     TableRow(item)
                         .contextMenu {
                             localContextMenu(for: item)
@@ -943,9 +931,7 @@ struct ArchiveBrowserView: View {
     private func archiveTable(_ contents: ArchiveContents) -> some View {
         let currentDir = viewModel.currentArchiveDirectoryPath
         let searching = isSearchingArchive
-        let visibleEntries = searching
-            ? contents.searchEntries(matching: searchText)
-            : contents.entries(inDirectory: currentDir)
+        let visibleEntries = cachedArchiveEntries
 
         VStack(spacing: 0) {
             if searching {
@@ -1009,22 +995,22 @@ struct ArchiveBrowserView: View {
             } else {
                 Table(of: ArchiveEntry.self, selection: $archiveSelection) {
                     TableColumn("Name") { entry in
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                Label(
-                                    entry.name,
-                                    systemImage: entry.isDirectory ? "folder.fill" : "doc"
-                                )
-                                if entry.isEncrypted {
-                                    Image(systemName: "lock.fill")
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                        .help("Encrypted Entry")
-                                }
+                        HStack(spacing: 6) {
+                            Label(
+                                entry.name,
+                                systemImage: entry.isDirectory ? "folder.fill" : "doc"
+                            )
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            if entry.isEncrypted {
+                                Image(systemName: "lock.fill")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .help("Encrypted Entry")
                             }
                             if searching {
                                 Text(entry.path)
-                                    .font(.caption2)
+                                    .font(.caption)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                                     .truncationMode(.middle)
@@ -1047,107 +1033,124 @@ struct ArchiveBrowserView: View {
                             return handleDroppedProviders(providers, targetDirectoryOverride: entry.path)
                         }
                     }
-                    .width(min: 240, ideal: 340)
+                    .width(min: 240, ideal: 360)
 
-                TableColumn("Size") { entry in
-                    Text(entry.isDirectory ? "—" : Self.byteFormatter.string(fromByteCount: Int64(entry.uncompressedSize)))
-                        .monospacedDigit()
-                        .foregroundStyle(entry.isDirectory ? .secondary : .primary)
-                }
-                .width(min: 80, ideal: 100)
-
-                TableColumn("Compressed") { entry in
-                    if entry.isDirectory {
-                        Text("—").foregroundStyle(.secondary)
-                    } else if let compressed = entry.compressedSize {
-                        Text(Self.byteFormatter.string(fromByteCount: Int64(compressed)))
+                    TableColumn("Size") { entry in
+                        Text(entry.isDirectory ? "—" : Self.byteFormatter.string(fromByteCount: Int64(entry.uncompressedSize)))
                             .monospacedDigit()
-                    } else {
-                        Text("—").foregroundStyle(.secondary)
+                            .foregroundStyle(entry.isDirectory ? .secondary : .primary)
                     }
-                }
-                .width(min: 80, ideal: 100)
+                    .width(min: 80, ideal: 100)
 
-                TableColumn("Modified") { entry in
-                    if let date = entry.modifiedDate {
-                        Text(date.formatted(date: .abbreviated, time: .shortened))
-                            .monospacedDigit()
-                    } else {
-                        Text("—").foregroundStyle(.secondary)
-                    }
-                }
-                .width(min: 140, ideal: 170)
-            } rows: {
-                ForEach(visibleEntries) { entry in
-                    TableRow(entry)
-                        .itemProvider {
-                            viewModel.makeDragItemProvider(for: entry)
+                    TableColumn("Compressed") { entry in
+                        if entry.isDirectory {
+                            Text("—").foregroundStyle(.secondary)
+                        } else if let compressed = entry.compressedSize {
+                            Text(Self.byteFormatter.string(fromByteCount: Int64(compressed)))
+                                .monospacedDigit()
+                        } else {
+                            Text("—").foregroundStyle(.secondary)
                         }
-                        .contextMenu {
-                            if entry.isDirectory {
-                                Button("Open Folder") {
-                                    searchText = ""
-                                    viewModel.navigateToArchiveDirectory(entry.path)
-                                }
-                            } else {
-                                Button("Quick Look") {
-                                    Task { await viewModel.previewEntry(entry) }
-                                }
+                    }
+                    .width(min: 80, ideal: 100)
+
+                    TableColumn("Modified") { entry in
+                        if let date = entry.modifiedDate {
+                            Text(date.formatted(date: .abbreviated, time: .shortened))
+                                .monospacedDigit()
+                        } else {
+                            Text("—").foregroundStyle(.secondary)
+                        }
+                    }
+                    .width(min: 140, ideal: 170)
+                } rows: {
+                    ForEach(visibleEntries) { entry in
+                        TableRow(entry)
+                            .itemProvider {
+                                viewModel.makeDragItemProvider(for: entry)
                             }
-                            Button("Extract…") {
-                                let targetIDs: Set<ArchiveEntry.ID> = archiveSelection.contains(entry.id)
-                                    ? archiveSelection
-                                    : [entry.id]
-                                viewModel.presentExtractSelectedPanel(entryIDs: targetIDs)
-                            }
-                            if contents.isEditable {
-                                Divider()
-                                if !entry.isDirectory {
-                                    Button("Edit in Default App") {
-                                        Task { await viewModel.openEntryForEditing(entry) }
-                                    }
-                                }
-                                Button("Rename…") {
-                                    renameText = entry.name
-                                    renamingEntry = entry
-                                }
+                            .contextMenu {
                                 if entry.isDirectory {
-                                    Button("New Folder Inside…") {
-                                        newFolderTargetDirectory = entry.path
-                                        newFolderName = ""
-                                        isShowingNewFolderAlert = true
+                                    Button("Open Folder") {
+                                        searchText = ""
+                                        viewModel.navigateToArchiveDirectory(entry.path)
+                                    }
+                                } else {
+                                    Button("Quick Look") {
+                                        Task { await viewModel.previewEntry(entry) }
                                     }
                                 }
-                                Button("Delete", role: .destructive) {
-                                    archiveSelection.remove(entry.id)
-                                    viewModel.deleteEntries([entry.path])
+                                Button("Extract…") {
+                                    let targetIDs: Set<ArchiveEntry.ID> = archiveSelection.contains(entry.id)
+                                        ? archiveSelection
+                                        : [entry.id]
+                                    viewModel.presentExtractSelectedPanel(entryIDs: targetIDs)
+                                }
+                                if contents.isEditable {
+                                    Divider()
+                                    if !entry.isDirectory {
+                                        Button("Edit in Default App") {
+                                            Task { await viewModel.openEntryForEditing(entry) }
+                                        }
+                                    }
+                                    Button("Rename…") {
+                                        renameText = entry.name
+                                        renamingEntry = entry
+                                    }
+                                    if entry.isDirectory {
+                                        Button("New Folder Inside…") {
+                                            newFolderTargetDirectory = entry.path
+                                            newFolderName = ""
+                                            isShowingNewFolderAlert = true
+                                        }
+                                    }
+                                    Button("Delete", role: .destructive) {
+                                        archiveSelection.remove(entry.id)
+                                        viewModel.deleteEntries([entry.path])
+                                    }
                                 }
                             }
-                        }
+                    }
                 }
-            }
-            .onKeyPress(.space) {
-                if viewModel.previewURL != nil {
-                    viewModel.previewURL = nil
+                .onKeyPress(.space) {
+                    if viewModel.previewURL != nil {
+                        viewModel.previewURL = nil
+                        return .handled
+                    }
+                    guard archiveSelection.count == 1,
+                          let onlyID = archiveSelection.first,
+                          let entry = viewModel.entry(for: onlyID),
+                          !entry.isDirectory
+                    else {
+                        return .ignored
+                    }
+                    Task {
+                        await viewModel.previewEntry(entry)
+                    }
                     return .handled
                 }
-                guard archiveSelection.count == 1,
-                      let onlyID = archiveSelection.first,
-                      let entry = viewModel.entry(for: onlyID),
-                      !entry.isDirectory
-                else {
-                    return .ignored
-                }
-                Task {
-                    await viewModel.previewEntry(entry)
-                }
-                return .handled
             }
-        }
         }
     }
 
     // MARK: - Helpers
+
+    private func recomputeDisplayedItems() {
+        if let contents = viewModel.contents {
+            let entries = isSearchingArchive
+                ? contents.searchEntries(matching: searchText)
+                : contents.entries(inDirectory: viewModel.currentArchiveDirectoryPath)
+            cachedArchiveEntries = entries
+            let visibleIDs = Set(entries.map(\.id))
+            archiveSelection = archiveSelection.intersection(visibleIDs)
+        } else {
+            cachedArchiveEntries = []
+            let filtered = LocalDirectoryListing.filterItems(viewModel.localItems, matching: searchText)
+            cachedLocalItems = filtered
+            let validIDs = Set(filtered.map(\.id))
+            localSelection = localSelection.intersection(validIDs)
+        }
+    }
 
     private var trashConfirmationTitle: String {
         if pendingTrashItems.count == 1, let only = pendingTrashItems.first {

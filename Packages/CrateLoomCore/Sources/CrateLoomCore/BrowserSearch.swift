@@ -19,9 +19,7 @@ public extension ArchiveContents {
         into matches: inout [ArchiveEntry]
     ) {
         for entry in entries {
-            if entry.name.localizedCaseInsensitiveContains(query)
-                || entry.path.localizedCaseInsensitiveContains(query)
-            {
+            if entry.path.localizedCaseInsensitiveContains(query) {
                 matches.append(entry)
             }
             if let children = entry.children, !children.isEmpty {
