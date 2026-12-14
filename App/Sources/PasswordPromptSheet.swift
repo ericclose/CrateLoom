@@ -5,6 +5,8 @@ enum PasswordPromptMode {
     case openArchive(session: ArchiveSession, encoding: FilenameEncoding)
     case unlockCurrent
     case unlockAndPreview(entry: ArchiveEntry)
+    case unlockAndExtractAll(destination: URL)
+    case unlockAndExtractEntries(entries: [ArchiveEntry], destination: URL)
 }
 
 struct PasswordPromptState: Identifiable {

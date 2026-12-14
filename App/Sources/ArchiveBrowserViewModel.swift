@@ -9,13 +9,17 @@ final class ArchiveBrowserViewModel {
     private(set) var contents: ArchiveContents?
     private(set) var isLoading = false
     private(set) var isUnlocking = false
+    private(set) var isExtracting = false
+    private(set) var extractionProgress = CompressionProgress(percentage: 0)
     private(set) var selectedEncoding: FilenameEncoding = .automatic
     private(set) var isSessionUnlocked = false
     var previewURL: URL?
     var passwordPrompt: PasswordPromptState?
+    var conflictPrompt: ConflictPromptState?
     var errorMessage: String?
 
     private var session: ArchiveSession?
+    private var activeExtractionTask: Task<Void, Never>?
     private let engineProvider: () throws -> ArchiveEngine
 
     init(engineProvider: @escaping () throws -> ArchiveEngine = {
@@ -70,7 +74,13 @@ final class ArchiveBrowserViewModel {
         guard var prompt = passwordPrompt else { return }
         isUnlocking = true
 
-        var entryToPreviewAfterUnlock: ArchiveEntry?
+        enum PostUnlockAction {
+            case preview(ArchiveEntry)
+            case extractAll(URL)
+            case extractEntries([ArchiveEntry], URL)
+        }
+        var postAction: PostUnlockAction?
+
         do {
             switch prompt.mode {
             case .openArchive(let candidateSession, let encoding):
@@ -90,7 +100,13 @@ final class ArchiveBrowserViewModel {
                 try await unlockActiveSession(with: password)
             case .unlockAndPreview(let entry):
                 try await unlockActiveSession(with: password)
-                entryToPreviewAfterUnlock = entry
+                postAction = .preview(entry)
+            case .unlockAndExtractAll(let destination):
+                try await unlockActiveSession(with: password)
+                postAction = .extractAll(destination)
+            case .unlockAndExtractEntries(let entries, let destination):
+                try await unlockActiveSession(with: password)
+                postAction = .extractEntries(entries, destination)
             }
             passwordPrompt = nil
             isUnlocking = false
@@ -106,8 +122,15 @@ final class ArchiveBrowserViewModel {
             return
         }
 
-        if let entry = entryToPreviewAfterUnlock {
+        switch postAction {
+        case .preview(let entry):
             await previewEntry(entry)
+        case .extractAll(let destination):
+            startExtractAll(to: destination)
+        case .extractEntries(let entries, let destination):
+            startExtractEntries(entries, to: destination)
+        case nil:
+            break
         }
     }
 
@@ -123,6 +146,10 @@ final class ArchiveBrowserViewModel {
     func entry(for id: ArchiveEntry.ID?) -> ArchiveEntry? {
         guard let id else { return nil }
         return contents?.entry(for: id)
+    }
+
+    func entries(for ids: Set<ArchiveEntry.ID>) -> [ArchiveEntry] {
+        ids.compactMap { contents?.entry(for: $0) }
     }
 
     func previewEntry(_ entry: ArchiveEntry) async {
@@ -142,7 +169,125 @@ final class ArchiveBrowserViewModel {
         }
     }
 
+    func presentExtractAllPanel() {
+        guard let destination = chooseDestinationDirectory(prompt: "Extract Here") else { return }
+        startExtractAll(to: destination)
+    }
+
+    func presentExtractSelectedPanel(entryIDs: Set<ArchiveEntry.ID>) {
+        let selected = entries(for: entryIDs)
+        guard !selected.isEmpty,
+              let destination = chooseDestinationDirectory(prompt: "Extract Selected")
+        else { return }
+        startExtractEntries(selected, to: destination)
+    }
+
+    func startExtractAll(to destination: URL) {
+        guard !isExtracting, let activeSession = session else { return }
+        runExtractionTask { [weak self] in
+            guard let self else { return }
+            do {
+                let extracted = try await activeSession.extractAll(
+                    to: destination,
+                    onProgress: { update in
+                        Task { @MainActor [weak self] in
+                            self?.extractionProgress = update
+                        }
+                    },
+                    onConflict: { conflict in
+                        await self.promptForConflict(conflict)
+                    }
+                )
+                if let first = extracted.first {
+                    NSWorkspace.shared.activateFileViewerSelecting([first])
+                }
+            } catch ArchiveEngineError.passwordRequired(let lockedURL) {
+                self.passwordPrompt = PasswordPromptState(
+                    archiveURL: lockedURL,
+                    mode: .unlockAndExtractAll(destination: destination),
+                    errorMessage: nil
+                )
+            } catch is CancellationError {
+                // Cleanly cancelled
+            } catch {
+                self.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func startExtractEntries(_ selectedEntries: [ArchiveEntry], to destination: URL) {
+        guard !isExtracting, !selectedEntries.isEmpty, let activeSession = session else { return }
+        runExtractionTask { [weak self] in
+            guard let self else { return }
+            do {
+                let extracted = try await activeSession.extractEntries(
+                    selectedEntries,
+                    to: destination,
+                    onProgress: { update in
+                        Task { @MainActor [weak self] in
+                            self?.extractionProgress = update
+                        }
+                    },
+                    onConflict: { conflict in
+                        await self.promptForConflict(conflict)
+                    }
+                )
+                if !extracted.isEmpty {
+                    NSWorkspace.shared.activateFileViewerSelecting(extracted)
+                }
+            } catch ArchiveEngineError.passwordRequired(let lockedURL) {
+                self.passwordPrompt = PasswordPromptState(
+                    archiveURL: lockedURL,
+                    mode: .unlockAndExtractEntries(entries: selectedEntries, destination: destination),
+                    errorMessage: nil
+                )
+            } catch is CancellationError {
+                // Cleanly cancelled
+            } catch {
+                self.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func cancelExtraction() {
+        activeExtractionTask?.cancel()
+    }
+
+    func makeDragItemProvider(for entry: ArchiveEntry) -> NSItemProvider {
+        let provider = NSItemProvider()
+        guard let activeSession = session else { return provider }
+
+        provider.suggestedName = entry.name
+        provider.registerFileRepresentation(
+            forTypeIdentifier: UTType.data.identifier,
+            fileOptions: [],
+            visibility: .all
+        ) { completion in
+            let dragDir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("CrateLoom-Drag-\(UUID().uuidString)", isDirectory: true)
+            let task = Task {
+                do {
+                    let extracted = try await activeSession.extractEntries([entry], to: dragDir)
+                    if let url = extracted.first {
+                        completion(url, false, nil)
+                    } else {
+                        completion(nil, false, ArchiveEngineError.entryNotFound(entry.path))
+                    }
+                } catch {
+                    try? FileManager.default.removeItem(at: dragDir)
+                    completion(nil, false, error)
+                }
+            }
+            let progress = Progress(totalUnitCount: 1)
+            progress.cancellationHandler = { task.cancel() }
+            return progress
+        }
+        return provider
+    }
+
     func closeSession() {
+        activeExtractionTask?.cancel()
+        activeExtractionTask = nil
         previewURL = nil
         let current = session
         session = nil
@@ -165,6 +310,39 @@ final class ArchiveBrowserViewModel {
                 await openArchive(at: url)
             }
         }
+    }
+
+    private func runExtractionTask(_ operation: @escaping @MainActor () async -> Void) {
+        isExtracting = true
+        errorMessage = nil
+        extractionProgress = CompressionProgress(percentage: 0)
+        activeExtractionTask = Task {
+            defer {
+                isExtracting = false
+                activeExtractionTask = nil
+            }
+            await operation()
+        }
+    }
+
+    private func promptForConflict(_ conflict: FileConflict) async -> ConflictDecision {
+        await withCheckedContinuation { continuation in
+            conflictPrompt = ConflictPromptState(conflict: conflict) { [weak self] decision in
+                self?.conflictPrompt = nil
+                continuation.resume(returning: decision)
+            }
+        }
+    }
+
+    private func chooseDestinationDirectory(prompt: String) -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = contents?.url.deletingLastPathComponent()
+        panel.prompt = prompt
+        return panel.runModal() == .OK ? panel.url : nil
     }
 
     private func unlockActiveSession(with password: String) async throws {

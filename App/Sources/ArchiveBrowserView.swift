@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 struct ArchiveBrowserView: View {
     @Bindable var viewModel: ArchiveBrowserViewModel
-    @State private var selection: ArchiveEntry.ID?
+    @State private var selection: Set<ArchiveEntry.ID> = []
     @State private var compressionSheetViewModel: CompressionSheetViewModel?
     @State private var isDropTargeted = false
     @AppStorage("hasDismissedFinderOnboarding") private var hasDismissedFinderOnboarding = false
@@ -43,6 +43,30 @@ struct ArchiveBrowserView: View {
                     emptyState
                 }
             }
+
+            if viewModel.isExtracting {
+                Divider()
+                HStack(spacing: 12) {
+                    ProgressView(value: Double(viewModel.extractionProgress.percentage), total: 100)
+                        .frame(width: 180)
+                    Text(viewModel.extractionProgress.currentEntry ?? "Extracting…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer()
+                    Text("\(viewModel.extractionProgress.percentage)%")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    Button("Cancel") {
+                        viewModel.cancelExtraction()
+                    }
+                    .controlSize(.small)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(.bar)
+            }
         }
         .navigationTitle(viewModel.contents?.url.lastPathComponent ?? "CrateLoom")
         .toolbar {
@@ -77,7 +101,10 @@ struct ArchiveBrowserView: View {
                         }
                     }
 
-                    if let selectedEntry = viewModel.entry(for: selection), !selectedEntry.isDirectory {
+                    if selection.count == 1,
+                       let onlyID = selection.first,
+                       let selectedEntry = viewModel.entry(for: onlyID),
+                       !selectedEntry.isDirectory {
                         Button {
                             Task {
                                 await viewModel.previewEntry(selectedEntry)
@@ -86,6 +113,24 @@ struct ArchiveBrowserView: View {
                             Label("Quick Look", systemImage: "eye")
                         }
                         .help("Preview selected Entry with Quick Look (Space)")
+                    }
+
+                    Button {
+                        viewModel.presentExtractAllPanel()
+                    } label: {
+                        Label("Extract All", systemImage: "arrow.down.doc")
+                    }
+                    .disabled(viewModel.isExtracting)
+                    .help("Smart Extraction of the entire Archive")
+
+                    if !selection.isEmpty {
+                        Button {
+                            viewModel.presentExtractSelectedPanel(entryIDs: selection)
+                        } label: {
+                            Label("Extract Selected", systemImage: "square.and.arrow.up")
+                        }
+                        .disabled(viewModel.isExtracting)
+                        .help("Extract only the selected Entries")
                     }
 
                     Text(contents.format.rawValue.uppercased())
@@ -178,6 +223,9 @@ struct ArchiveBrowserView: View {
                     }
                 }
             )
+        }
+        .sheet(item: $viewModel.conflictPrompt) { conflictState in
+            ConflictResolutionSheet(state: conflictState)
         }
         .quickLookPreview($viewModel.previewURL)
         .frame(minWidth: 720, minHeight: 460)
@@ -317,6 +365,9 @@ struct ArchiveBrowserView: View {
         } rows: {
             OutlineGroup(contents.rootEntries, children: \.children) { entry in
                 TableRow(entry)
+                    .itemProvider {
+                        viewModel.makeDragItemProvider(for: entry)
+                    }
             }
         }
         .onKeyPress(.space) {
@@ -324,7 +375,11 @@ struct ArchiveBrowserView: View {
                 viewModel.previewURL = nil
                 return .handled
             }
-            guard let entry = viewModel.entry(for: selection), !entry.isDirectory else {
+            guard selection.count == 1,
+                  let onlyID = selection.first,
+                  let entry = viewModel.entry(for: onlyID),
+                  !entry.isDirectory
+            else {
                 return .ignored
             }
             Task {

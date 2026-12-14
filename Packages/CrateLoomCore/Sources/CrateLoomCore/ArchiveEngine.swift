@@ -32,6 +32,17 @@ public enum ArchiveFormat: String, Sendable, Equatable, CaseIterable {
         ["zip", "7z", "tar", "gz", "tgz", "bz2", "tbz2", "xz", "txz", "zst", "tzst", "rar"]
     }
 
+    public func stripArchiveExtension(from filename: String) -> String {
+        let lower = filename.lowercased()
+        let multiSuffixes = [".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst"]
+        for suffix in multiSuffixes where lower.hasSuffix(suffix) {
+            let stripped = String(filename.dropLast(suffix.count))
+            return stripped.isEmpty ? "Archive" : stripped
+        }
+        let stem = (filename as NSString).deletingPathExtension
+        return stem.isEmpty ? filename : stem
+    }
+
     public static func detect(from url: URL) -> ArchiveFormat? {
         let lowerName = url.lastPathComponent.lowercased()
         if lowerName.hasSuffix(".tar.gz") || lowerName.hasSuffix(".tgz") {
@@ -295,7 +306,7 @@ public struct ArchiveEngine: Sendable {
         return extractedURL
     }
 
-    private func classifyFailure(
+    func classifyFailure(
         result: SevenZipProcessResult,
         archiveURL: URL,
         passwordProvided: Bool
@@ -345,7 +356,7 @@ public struct ArchiveEngine: Sendable {
         args.append(tempURL.path)
         args.append(contentsOf: request.sources.map(\.path))
 
-        let progressTracker = CompressionProgressTracker(onProgress: onProgress)
+        let progressTracker = SevenZipProgressTracker(onProgress: onProgress)
         let chunkHandler: (@Sendable (String) -> Void)?
         if onProgress != nil {
             chunkHandler = { chunk in
@@ -386,7 +397,7 @@ public struct ArchiveEngine: Sendable {
     }
 }
 
-private final class CompressionProgressTracker: @unchecked Sendable {
+final class SevenZipProgressTracker: @unchecked Sendable {
     private let lock = NSLock()
     private let onProgress: (@Sendable (CompressionProgress) -> Void)?
     private var lastPercentage = 0
@@ -448,15 +459,15 @@ private final class CompressionProgressTracker: @unchecked Sendable {
             }
         }
 
-        // Handles both "+ path/file" and "45% 2 + path/file"
-        if trimmed.hasPrefix("+ ") {
+        // Handles "+ path/file", "- path/file" (extract), and "45% 2 + path/file"
+        if trimmed.hasPrefix("+ ") || trimmed.hasPrefix("- ") {
             let entryPath = String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespaces)
             if !entryPath.isEmpty {
                 lastEntry = entryPath
                 updated = true
             }
-        } else if let plusRange = trimmed.range(of: " + ") {
-            let entryPath = String(trimmed[plusRange.upperBound...]).trimmingCharacters(in: .whitespaces)
+        } else if let markerRange = trimmed.range(of: " + ") ?? trimmed.range(of: " - ") {
+            let entryPath = String(trimmed[markerRange.upperBound...]).trimmingCharacters(in: .whitespaces)
             if !entryPath.isEmpty {
                 lastEntry = entryPath
                 updated = true

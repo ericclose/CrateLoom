@@ -7,6 +7,7 @@ public actor ArchiveSession {
     private let previewCacheRoot: URL
     private var previewCache: PreviewCache?
     private var verifiedPassword: String?
+    private var lastHasEncryptedEntries = false
 
     public var hasVerifiedPassword: Bool {
         verifiedPassword != nil
@@ -41,6 +42,7 @@ public actor ArchiveSession {
         if let password, !password.isEmpty {
             verifiedPassword = password
         }
+        lastHasEncryptedEntries = loaded.hasEncryptedEntries
 
         return loaded
     }
@@ -74,8 +76,45 @@ public actor ArchiveSession {
         return extractedURL
     }
 
+    public func extractAll(
+        to destinationDirectory: URL,
+        onProgress: (@Sendable (CompressionProgress) -> Void)? = nil,
+        onConflict: ConflictHandler? = nil
+    ) async throws -> [URL] {
+        if lastHasEncryptedEntries && verifiedPassword == nil {
+            throw ArchiveEngineError.passwordRequired(archiveURL)
+        }
+        return try await engine.extractAll(
+            from: archiveURL,
+            to: destinationDirectory,
+            password: verifiedPassword,
+            onProgress: onProgress,
+            onConflict: onConflict
+        )
+    }
+
+    public func extractEntries(
+        _ entries: [ArchiveEntry],
+        to destinationDirectory: URL,
+        onProgress: (@Sendable (CompressionProgress) -> Void)? = nil,
+        onConflict: ConflictHandler? = nil
+    ) async throws -> [URL] {
+        if entries.contains(where: \.containsEncryptedDescendant) && verifiedPassword == nil {
+            throw ArchiveEngineError.passwordRequired(archiveURL)
+        }
+        return try await engine.extractEntries(
+            entries.map(\.path),
+            from: archiveURL,
+            to: destinationDirectory,
+            password: verifiedPassword,
+            onProgress: onProgress,
+            onConflict: onConflict
+        )
+    }
+
     public func close() {
         verifiedPassword = nil
+        lastHasEncryptedEntries = false
         previewCache?.cleanup()
         previewCache = nil
     }
