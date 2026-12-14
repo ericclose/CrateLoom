@@ -169,7 +169,7 @@ extension ArchiveEngine {
             )
         } else {
             var args = ["x", "-y", "-bsp1", "-bb1", passwordArg, "-o\(payloadDir.path)", archiveURL.path]
-            if !entryPaths.isEmpty {
+            if !entryPaths.isEmpty && !format.isSingleFileStream {
                 args.append("--")
                 args.append(contentsOf: entryPaths)
             }

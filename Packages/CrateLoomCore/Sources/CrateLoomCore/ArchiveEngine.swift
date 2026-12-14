@@ -476,7 +476,7 @@ public struct ArchiveEngine: Sendable {
                 args.append("-p\(encryption.password)")
             }
             if request.excludeMacOSMetadata {
-                args.append(contentsOf: ["-xr!.DS_Store", "-xr!__MACOSX", "-xr!._*"])
+                args.append(contentsOf: Self.macOSMetadataExclusionFlags)
             }
             args.append(tempURL.path)
             args.append(contentsOf: request.sources.map(\.path))
@@ -487,11 +487,6 @@ public struct ArchiveEngine: Sendable {
             )
 
         case .tarGz, .tarBz2, .tarXz:
-            var tarArgs = ["a", "-ttar", "-so", "-an"]
-            if request.excludeMacOSMetadata {
-                tarArgs.append(contentsOf: ["-xr!.DS_Store", "-xr!__MACOSX", "-xr!._*"])
-            }
-            tarArgs.append(contentsOf: request.sources.map(\.path))
             let compressArgs = [
                 "a", "-t\(request.format.sevenZipTypeFlag)",
                 request.compressionLevel.sevenZipFlag,
@@ -499,22 +494,17 @@ public struct ArchiveEngine: Sendable {
             ]
             result = try await SevenZipRunner.runPiped(
                 executableURL: sevenZipURL,
-                firstArguments: tarArgs,
+                firstArguments: Self.tarStreamingArguments(for: request),
                 secondArguments: compressArgs,
                 onOutputChunk: chunkHandler
             )
 
         case .tarZst:
             let zstd = try resolvedZstdURL()
-            var tarArgs = ["a", "-ttar", "-so", "-an"]
-            if request.excludeMacOSMetadata {
-                tarArgs.append(contentsOf: ["-xr!.DS_Store", "-xr!__MACOSX", "-xr!._*"])
-            }
-            tarArgs.append(contentsOf: request.sources.map(\.path))
             let zstdArgs = [request.compressionLevel.zstdLevelFlag, "-T0", "-q", "-f", "-o", tempURL.path]
             result = try await SevenZipRunner.runPiped(
                 executableURL: sevenZipURL,
-                firstArguments: tarArgs,
+                firstArguments: Self.tarStreamingArguments(for: request),
                 secondExecutableURL: zstd,
                 secondArguments: zstdArgs,
                 onOutputChunk: nil
@@ -568,6 +558,17 @@ public struct ArchiveEngine: Sendable {
         try fm.moveItem(at: tempURL, to: finalURL)
         progressTracker.finish()
         return finalURL
+    }
+
+    private static let macOSMetadataExclusionFlags = ["-xr!.DS_Store", "-xr!__MACOSX", "-xr!._*"]
+
+    private static func tarStreamingArguments(for request: CompressionRequest) -> [String] {
+        var args = ["a", "-ttar", "-so", "-an"]
+        if request.excludeMacOSMetadata {
+            args.append(contentsOf: macOSMetadataExclusionFlags)
+        }
+        args.append(contentsOf: request.sources.map(\.path))
+        return args
     }
 }
 

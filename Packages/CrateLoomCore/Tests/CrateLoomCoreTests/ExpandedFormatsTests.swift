@@ -67,9 +67,9 @@ struct ExpandedFormatsTests {
         #expect(CompressionFormat.isSingleFileStreamEligible(for: []) == false)
     }
 
-    @Test("TAR family formats (.tar, .tar.gz, .tar.bz2, .tar.xz, .tar.zst) round-trip cleanly")
-    func tarFamilyRoundTrips() async throws {
-        let dir = try TestSupport.makeTempDir(prefix: "TarFamily")
+    @Test("All multi-file creatable formats (.zip, .7z, .tar, .tar.gz, .tar.bz2, .tar.xz, .tar.zst) round-trip cleanly")
+    func multiFileFormatsRoundTrips() async throws {
+        let dir = try TestSupport.makeTempDir(prefix: "MultiFileFormats")
         defer { try? FileManager.default.removeItem(at: dir) }
 
         let payload = dir.appendingPathComponent("project", isDirectory: true)
@@ -82,8 +82,8 @@ struct ExpandedFormatsTests {
             zstdURL: try TestSupport.locateZstd()
         )
 
-        let tarFormats: [CompressionFormat] = [.tar, .tarGz, .tarBz2, .tarXz, .tarZst]
-        for format in tarFormats {
+        let multiFormats: [CompressionFormat] = [.zip, .sevenZip, .tar, .tarGz, .tarBz2, .tarXz, .tarZst]
+        for format in multiFormats {
             let outDir = dir.appendingPathComponent("out-\(format.rawValue)", isDirectory: true)
             let extractDir = dir.appendingPathComponent("ext-\(format.rawValue)", isDirectory: true)
             let request = CompressionRequest(
@@ -99,7 +99,7 @@ struct ExpandedFormatsTests {
             #expect(FileManager.default.fileExists(atPath: createdURL.path))
 
             let contents = try await engine.openArchive(at: createdURL)
-            #expect(contents.isEditable == false)
+            #expect(contents.isEditable == (format == .zip || format == .sevenZip))
             #expect(contents.rootEntries.contains(where: { $0.name == "project" }))
 
             let extracted = try await engine.extractAll(from: createdURL, to: extractDir)
@@ -160,6 +160,12 @@ struct ExpandedFormatsTests {
             #expect(extracted.count == 1)
             let restored = try Data(contentsOf: extracted[0])
             #expect(restored == originalData)
+
+            // Verify selective extractEntries also succeeds on single-file streams
+            let selectiveDir = dir.appendingPathComponent("sel-\(format.rawValue)", isDirectory: true)
+            let selective = try await engine.extractEntries([contents.rootEntries[0].path], from: createdURL, to: selectiveDir)
+            #expect(selective.count == 1)
+            #expect(try Data(contentsOf: selective[0]) == originalData)
         }
     }
 }

@@ -80,10 +80,6 @@ public enum CompressionFormat: String, Sendable, Equatable, CaseIterable, Identi
         self == .sevenZip
     }
 
-    public var supportsSplitVolumes: Bool {
-        self == .zip || self == .sevenZip
-    }
-
     public var isSingleFileStream: Bool {
         switch self {
         case .gz, .zst, .xz, .bz2:
@@ -91,19 +87,6 @@ public enum CompressionFormat: String, Sendable, Equatable, CaseIterable, Identi
         case .zip, .sevenZip, .tar, .tarGz, .tarBz2, .tarXz, .tarZst:
             return false
         }
-    }
-
-    public var isCompressedTar: Bool {
-        switch self {
-        case .tarGz, .tarBz2, .tarXz, .tarZst:
-            return true
-        case .zip, .sevenZip, .tar, .gz, .zst, .xz, .bz2:
-            return false
-        }
-    }
-
-    public var requiresZstdHelper: Bool {
-        self == .tarZst || self == .zst
     }
 
     public var sevenZipTypeFlag: String {

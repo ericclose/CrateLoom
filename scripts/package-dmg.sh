@@ -46,6 +46,10 @@ cp -R "${BUILT_APP}" "${APP_DEST}"
 if [[ "${SIGN_ID}" != "-" ]]; then
   echo "==> Re-signing bundle components with Developer ID (${SIGN_ID})"
   codesign --force --options runtime --timestamp --sign "${SIGN_ID}" "${APP_DEST}/Contents/Helpers/7zz"
+  for zstd_lib in libzstd.1.dylib liblzma.5.dylib liblz4.1.dylib; do
+    codesign --force --options runtime --timestamp --sign "${SIGN_ID}" "${APP_DEST}/Contents/Helpers/${zstd_lib}"
+  done
+  codesign --force --options runtime --timestamp --sign "${SIGN_ID}" "${APP_DEST}/Contents/Helpers/zstd"
   codesign --force --options runtime --timestamp --sign "${SIGN_ID}" \
     --entitlements "${REPO_ROOT}/FinderExtension/Resources/FinderExtension.entitlements" \
     "${APP_DEST}/Contents/PlugIns/CrateLoomFinderExtension.appex"
