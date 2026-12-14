@@ -115,6 +115,17 @@ final class BrowserWindowController {
         let viewModel = openNewWindow()
         viewModel.presentOpenPanel()
     }
+
+    func focusSearchInFrontWindow() {
+        if let keyWindow = NSApplication.shared.keyWindow,
+           let entry = entries[ObjectIdentifier(keyWindow)] {
+            entry.viewModel.focusSearchField()
+            return
+        }
+        if let existing = entries.values.first(where: { $0.window.isVisible }) {
+            existing.viewModel.focusSearchField()
+        }
+    }
 }
 
 private enum LaunchRoute {
@@ -285,6 +296,12 @@ struct CrateLoomApp: App {
                     BrowserWindowController.shared.openArchivePanelInFrontWindow()
                 }
                 .keyboardShortcut("o", modifiers: .command)
+            }
+            CommandGroup(after: .textEditing) {
+                Button("Find…") {
+                    BrowserWindowController.shared.focusSearchInFrontWindow()
+                }
+                .keyboardShortcut("f", modifiers: .command)
             }
         }
     }

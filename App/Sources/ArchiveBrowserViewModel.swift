@@ -30,6 +30,11 @@ final class ArchiveBrowserViewModel {
     var conflictPrompt: ConflictPromptState?
     var integrityReport: IntegrityTestReport?
     var errorMessage: String?
+    private(set) var searchFocusTrigger: UInt64 = 0
+
+    func focusSearchField() {
+        searchFocusTrigger &+= 1
+    }
 
     private var session: ArchiveSession?
     private var activeOperationTask: Task<Void, Never>?

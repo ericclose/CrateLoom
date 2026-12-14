@@ -15,6 +15,8 @@ struct ArchiveBrowserView: View {
     @Bindable var viewModel: ArchiveBrowserViewModel
     @State private var archiveSelection: Set<ArchiveEntry.ID> = []
     @State private var localSelection: Set<LocalFileItem.ID> = []
+    @State private var searchText = ""
+    @State private var isSearchPresented = false
     @State private var compressionSheetViewModel: CompressionSheetViewModel?
     @State private var isDropTargeted = false
     @State private var isShowingNewFolderAlert = false
@@ -77,6 +79,22 @@ struct ArchiveBrowserView: View {
         !selectedLocalItems.isEmpty && selectedLocalArchives.count == selectedLocalItems.count
     }
 
+    private var trimmedSearchQuery: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var isSearchActive: Bool {
+        !trimmedSearchQuery.isEmpty
+    }
+
+    private var isSearchingArchive: Bool {
+        viewModel.isInArchiveMode && isSearchActive
+    }
+
+    private var displayedLocalItems: [LocalFileItem] {
+        LocalDirectoryListing.filterItems(viewModel.localItems, matching: searchText)
+    }
+
     private var selectedLocalRegularFiles: [LocalFileItem] {
         selectedLocalItems.filter(\.isRegularFile)
     }
@@ -89,6 +107,12 @@ struct ArchiveBrowserView: View {
             detailContentView
         }
         .navigationTitle(viewModel.navigationTitle)
+        .searchable(
+            text: $searchText,
+            isPresented: $isSearchPresented,
+            placement: .toolbar,
+            prompt: viewModel.isInArchiveMode ? "Search Archive" : "Filter Folder"
+        )
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 if let contents = viewModel.contents {
@@ -182,12 +206,30 @@ struct ArchiveBrowserView: View {
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
             handleDroppedProviders(providers)
         }
+        .onChange(of: viewModel.searchFocusTrigger) { _, _ in
+            isSearchPresented = true
+        }
         .onChange(of: viewModel.navigator.location) { _, _ in
             archiveSelection.removeAll()
             localSelection.removeAll()
+            if !searchText.isEmpty {
+                searchText = ""
+            }
         }
-        .onChange(of: viewModel.localItems) { _, newItems in
-            let validIDs = Set(newItems.map(\.id))
+        .onChange(of: searchText) { _, _ in
+            if let contents = viewModel.contents {
+                let visibleEntries = isSearchingArchive
+                    ? contents.searchEntries(matching: searchText)
+                    : contents.entries(inDirectory: viewModel.currentArchiveDirectoryPath)
+                let visibleIDs = Set(visibleEntries.map(\.id))
+                archiveSelection = archiveSelection.intersection(visibleIDs)
+            } else {
+                let validIDs = Set(displayedLocalItems.map(\.id))
+                localSelection = localSelection.intersection(validIDs)
+            }
+        }
+        .onChange(of: viewModel.localItems) { _, _ in
+            let validIDs = Set(displayedLocalItems.map(\.id))
             localSelection = localSelection.intersection(validIDs)
         }
         .onChange(of: viewModel.contents) { oldContents, newContents in
@@ -199,7 +241,10 @@ struct ArchiveBrowserView: View {
             if oldContents?.url.standardizedFileURL != newContents.url.standardizedFileURL {
                 archiveSelection.removeAll()
             } else {
-                let visibleIDs = Set(newContents.entries(inDirectory: viewModel.currentArchiveDirectoryPath).map(\.id))
+                let visibleEntries = isSearchingArchive
+                    ? newContents.searchEntries(matching: searchText)
+                    : newContents.entries(inDirectory: viewModel.currentArchiveDirectoryPath)
+                let visibleIDs = Set(visibleEntries.map(\.id))
                 archiveSelection = archiveSelection.intersection(visibleIDs)
             }
         }
@@ -471,7 +516,9 @@ struct ArchiveBrowserView: View {
                 )
             } else {
                 LocalStatusBar(
-                    items: viewModel.localItems,
+                    items: displayedLocalItems,
+                    totalItemCount: viewModel.localItems.count,
+                    isFiltered: isSearchActive,
                     selection: localSelection
                 )
             }
@@ -725,6 +772,17 @@ struct ArchiveBrowserView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if displayedLocalItems.isEmpty {
+            ContentUnavailableView {
+                Label("No Matching Items", systemImage: "magnifyingglass")
+            } description: {
+                Text("No items in this folder match \"\(trimmedSearchQuery)\".")
+            } actions: {
+                Button("Clear Filter") {
+                    searchText = ""
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             Table(of: LocalFileItem.self, selection: $localSelection) {
                 TableColumn("Name") { item in
@@ -770,7 +828,7 @@ struct ArchiveBrowserView: View {
                 }
                 .width(min: 140, ideal: 170)
             } rows: {
-                ForEach(viewModel.localItems) { item in
+                ForEach(displayedLocalItems) { item in
                     TableRow(item)
                         .contextMenu {
                             localContextMenu(for: item)
@@ -884,62 +942,112 @@ struct ArchiveBrowserView: View {
     @ViewBuilder
     private func archiveTable(_ contents: ArchiveContents) -> some View {
         let currentDir = viewModel.currentArchiveDirectoryPath
-        let visibleEntries = contents.entries(inDirectory: currentDir)
-        if visibleEntries.isEmpty {
-            let isRoot = currentDir.isEmpty
-            ContentUnavailableView {
-                Label(
-                    isRoot ? "Empty Archive" : "Empty Folder",
-                    systemImage: isRoot ? "archivebox" : "folder"
-                )
-            } description: {
-                Text(contents.isEditable
-                     ? (isRoot
-                        ? "Drop files here or use Add Files to add Entries to this Archive."
-                        : "Drop files here or use Add Files to add Entries to this folder.")
-                     : (isRoot
-                        ? "This Archive contains no Entries."
-                        : "This folder contains no Entries."))
-            } actions: {
-                Button("Go Up") {
-                    Task {
-                        await viewModel.stepUp()
+        let searching = isSearchingArchive
+        let visibleEntries = searching
+            ? contents.searchEntries(matching: searchText)
+            : contents.entries(inDirectory: currentDir)
+
+        VStack(spacing: 0) {
+            if searching {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text("\(visibleEntries.count) \(visibleEntries.count == 1 ? "match" : "matches") across Archive for \"\(trimmedSearchQuery)\"")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer()
+                    Button("Clear") {
+                        searchText = ""
                     }
+                    .controlSize(.small)
                 }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .background(.quaternary.opacity(0.4))
+                Divider()
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            Table(of: ArchiveEntry.self, selection: $archiveSelection) {
-                TableColumn("Name") { entry in
-                    HStack(spacing: 6) {
-                        Label(
-                            entry.name,
-                            systemImage: entry.isDirectory ? "folder.fill" : "doc"
-                        )
-                        if entry.isEncrypted {
-                            Image(systemName: "lock.fill")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .help("Encrypted Entry")
+
+            if visibleEntries.isEmpty {
+                if searching {
+                    ContentUnavailableView {
+                        Label("No Matching Entries", systemImage: "magnifyingglass")
+                    } description: {
+                        Text("No Entries in this Archive match \"\(trimmedSearchQuery)\".")
+                    } actions: {
+                        Button("Clear Search") {
+                            searchText = ""
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .onTapGesture(count: 2) {
-                        if entry.isDirectory {
-                            viewModel.navigateToArchiveDirectory(entry.path)
-                        } else if contents.isEditable {
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    let isRoot = currentDir.isEmpty
+                    ContentUnavailableView {
+                        Label(
+                            isRoot ? "Empty Archive" : "Empty Folder",
+                            systemImage: isRoot ? "archivebox" : "folder"
+                        )
+                    } description: {
+                        Text(contents.isEditable
+                             ? (isRoot
+                                ? "Drop files here or use Add Files to add Entries to this Archive."
+                                : "Drop files here or use Add Files to add Entries to this folder.")
+                             : (isRoot
+                                ? "This Archive contains no Entries."
+                                : "This folder contains no Entries."))
+                    } actions: {
+                        Button("Go Up") {
                             Task {
-                                await viewModel.openEntryForEditing(entry)
+                                await viewModel.stepUp()
                             }
                         }
                     }
-                    .onDrop(of: [.fileURL], isTargeted: nil) { providers in
-                        guard contents.isEditable, entry.isDirectory else { return false }
-                        return handleDroppedProviders(providers, targetDirectoryOverride: entry.path)
-                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .width(min: 240, ideal: 340)
+            } else {
+                Table(of: ArchiveEntry.self, selection: $archiveSelection) {
+                    TableColumn("Name") { entry in
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Label(
+                                    entry.name,
+                                    systemImage: entry.isDirectory ? "folder.fill" : "doc"
+                                )
+                                if entry.isEncrypted {
+                                    Image(systemName: "lock.fill")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .help("Encrypted Entry")
+                                }
+                            }
+                            if searching {
+                                Text(entry.path)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture(count: 2) {
+                            if entry.isDirectory {
+                                searchText = ""
+                                viewModel.navigateToArchiveDirectory(entry.path)
+                            } else if contents.isEditable {
+                                Task {
+                                    await viewModel.openEntryForEditing(entry)
+                                }
+                            }
+                        }
+                        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+                            guard contents.isEditable, entry.isDirectory else { return false }
+                            return handleDroppedProviders(providers, targetDirectoryOverride: entry.path)
+                        }
+                    }
+                    .width(min: 240, ideal: 340)
 
                 TableColumn("Size") { entry in
                     Text(entry.isDirectory ? "—" : Self.byteFormatter.string(fromByteCount: Int64(entry.uncompressedSize)))
@@ -978,6 +1086,7 @@ struct ArchiveBrowserView: View {
                         .contextMenu {
                             if entry.isDirectory {
                                 Button("Open Folder") {
+                                    searchText = ""
                                     viewModel.navigateToArchiveDirectory(entry.path)
                                 }
                             } else {
@@ -986,7 +1095,10 @@ struct ArchiveBrowserView: View {
                                 }
                             }
                             Button("Extract…") {
-                                viewModel.presentExtractSelectedPanel(entryIDs: [entry.id])
+                                let targetIDs: Set<ArchiveEntry.ID> = archiveSelection.contains(entry.id)
+                                    ? archiveSelection
+                                    : [entry.id]
+                                viewModel.presentExtractSelectedPanel(entryIDs: targetIDs)
                             }
                             if contents.isEditable {
                                 Divider()
@@ -1031,6 +1143,7 @@ struct ArchiveBrowserView: View {
                 }
                 return .handled
             }
+        }
         }
     }
 
@@ -1164,6 +1277,8 @@ struct ArchiveBrowserView: View {
 
 private struct LocalStatusBar: View {
     let items: [LocalFileItem]
+    let totalItemCount: Int
+    let isFiltered: Bool
     let selection: Set<LocalFileItem.ID>
 
     private static let byteFormatter: ByteCountFormatter = {
@@ -1182,6 +1297,11 @@ private struct LocalStatusBar: View {
         HStack(spacing: 12) {
             if !selectedItems.isEmpty {
                 Text("\(selectedItems.count) of \(items.count) selected")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            } else if isFiltered {
+                Text("Showing \(items.count) of \(totalItemCount) \(totalItemCount == 1 ? "item" : "items")")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
