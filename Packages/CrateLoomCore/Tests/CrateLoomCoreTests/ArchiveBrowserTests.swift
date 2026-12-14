@@ -4,25 +4,6 @@ import Testing
 
 @Suite("Archive Browser Integration Tests")
 struct ArchiveBrowserTests {
-    private static func locateSevenZip() throws -> URL {
-        let candidates = [
-            "/opt/homebrew/opt/sevenzip/libexec/7zz",
-            "/opt/homebrew/bin/7zz",
-            "/usr/local/bin/7zz",
-        ]
-        for path in candidates where FileManager.default.isExecutableFile(atPath: path) {
-            return URL(fileURLWithPath: path)
-        }
-        throw NSError(domain: "TestSetup", code: 1, userInfo: [NSLocalizedDescriptionKey: "7zz not found"])
-    }
-
-    private static func makeTempDir() throws -> URL {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("CrateLoomTests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
-    }
-
     private static func createArchive(
         sevenZipURL: URL,
         archiveURL: URL,
@@ -30,25 +11,17 @@ struct ArchiveBrowserTests {
         sourceItems: [URL],
         workingDirectory: URL
     ) throws {
-        let process = Process()
-        process.executableURL = sevenZipURL
-        process.currentDirectoryURL = workingDirectory
-        process.arguments = ["a", "-t\(typeFlag)", archiveURL.path] + sourceItems.map(\.lastPathComponent)
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
-        try process.run()
-        process.waitUntilExit()
-        if process.terminationStatus != 0 {
-            let output = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-            throw NSError(domain: "TestSetup", code: Int(process.terminationStatus), userInfo: [NSLocalizedDescriptionKey: output])
-        }
+        try TestSupport.runTool(
+            sevenZipURL.path,
+            args: ["a", "-t\(typeFlag)", archiveURL.path] + sourceItems.map(\.lastPathComponent),
+            cwd: workingDirectory
+        )
     }
 
     @Test("Opens a nested .zip Archive and builds hierarchical Entry tree with metadata")
     func opensNestedZipArchive() async throws {
-        let sevenZipURL = try Self.locateSevenZip()
-        let tempDir = try Self.makeTempDir()
+        let sevenZipURL = try TestSupport.locateSevenZip()
+        let tempDir = try TestSupport.makeTempDir()
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
         let docsDir = tempDir.appendingPathComponent("docs", isDirectory: true)
@@ -94,8 +67,8 @@ struct ArchiveBrowserTests {
 
     @Test("Opens a nested .7z Archive and preserves Entry hierarchy and metadata")
     func opensNestedSevenZipArchive() async throws {
-        let sevenZipURL = try Self.locateSevenZip()
-        let tempDir = try Self.makeTempDir()
+        let sevenZipURL = try TestSupport.locateSevenZip()
+        let tempDir = try TestSupport.makeTempDir()
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
         let srcDir = tempDir.appendingPathComponent("src", isDirectory: true)
@@ -141,8 +114,8 @@ struct ArchiveBrowserTests {
 
     @Test("Throws unsupportedFormat for non-archive files and sevenZipNotFound for missing helper")
     func reportsInvalidFormatAndMissingHelper() async throws {
-        let sevenZipURL = try Self.locateSevenZip()
-        let tempDir = try Self.makeTempDir()
+        let sevenZipURL = try TestSupport.locateSevenZip()
+        let tempDir = try TestSupport.makeTempDir()
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
         let textFile = tempDir.appendingPathComponent("notes.txt")
@@ -164,7 +137,7 @@ struct ArchiveBrowserTests {
 
     @Test("Resolves bundled 7zz helper URL inside app bundle Contents/Helpers/7zz")
     func locatesBundledSevenZip() throws {
-        let tempDir = try Self.makeTempDir()
+        let tempDir = try TestSupport.makeTempDir()
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
         let fakeAppURL = tempDir.appendingPathComponent("Fake.app", isDirectory: true)

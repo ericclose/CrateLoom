@@ -28,6 +28,10 @@ public enum ArchiveFormat: String, Sendable, Equatable, CaseIterable {
         }
     }
 
+    public static var supportedFileExtensions: [String] {
+        ["zip", "7z", "tar", "gz", "tgz", "bz2", "tbz2", "xz", "txz", "zst", "tzst", "rar"]
+    }
+
     public static func detect(from url: URL) -> ArchiveFormat? {
         let lowerName = url.lastPathComponent.lowercased()
         if lowerName.hasSuffix(".tar.gz") || lowerName.hasSuffix(".tgz") {
@@ -83,6 +87,18 @@ public struct ArchiveEntry: Sendable, Equatable, Identifiable {
         self.compressedSize = compressedSize
         self.modifiedDate = modifiedDate
         self.children = children
+    }
+
+    func replacingPath(_ newPath: String) -> ArchiveEntry {
+        ArchiveEntry(
+            path: newPath,
+            name: (newPath as NSString).lastPathComponent,
+            isDirectory: isDirectory,
+            uncompressedSize: uncompressedSize,
+            compressedSize: compressedSize,
+            modifiedDate: modifiedDate,
+            children: children
+        )
     }
 }
 

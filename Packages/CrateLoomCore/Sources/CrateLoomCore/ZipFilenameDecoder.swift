@@ -23,59 +23,43 @@ public enum FilenameEncoding: String, Sendable, Equatable, CaseIterable, Identif
 }
 
 enum ZipFilenameDecoder {
-    private struct RawHeaderName {
-        let bytes: Data
-        let isUTF8FlagSet: Bool
-    }
-
     static func apply(
         encoding: FilenameEncoding,
         to entries: [ArchiveEntry],
         zipURL: URL
     ) -> [ArchiveEntry] {
         guard !entries.isEmpty,
-              let rawNames = readCentralDirectoryNames(at: zipURL),
-              rawNames.count == entries.count
+              let rawNames = readCentralDirectoryNames(at: zipURL)
         else {
             return entries
         }
 
-        return zip(entries, rawNames).map { entry, raw in
-            guard let decodedRaw = decode(raw, using: encoding) else {
-                return entry
-            }
-            let normalized = SevenZipListingParser.normalizePath(decodedRaw)
-            guard !normalized.isEmpty else {
-                return entry
-            }
-            let name = (normalized as NSString).lastPathComponent
-            return ArchiveEntry(
-                path: normalized,
-                name: name,
-                isDirectory: entry.isDirectory,
-                uncompressedSize: entry.uncompressedSize,
-                compressedSize: entry.compressedSize,
-                modifiedDate: entry.modifiedDate
-            )
+        // Filter out empty-after-normalization names (e.g. "./") to stay aligned with SevenZipListingParser.
+        let decodedPaths = rawNames.compactMap { rawBytes -> String? in
+            guard let decoded = decode(rawBytes, using: encoding) else { return nil }
+            let normalized = SevenZipListingParser.normalizePath(decoded)
+            return normalized.isEmpty ? nil : normalized
+        }
+
+        guard decodedPaths.count == entries.count else {
+            return entries
+        }
+
+        return zip(entries, decodedPaths).map { entry, path in
+            entry.replacingPath(path)
         }
     }
 
-    private static func decode(_ raw: RawHeaderName, using encoding: FilenameEncoding) -> String? {
+    private static func decode(_ bytes: Data, using encoding: FilenameEncoding) -> String? {
         switch encoding {
         case .automatic:
-            if raw.isUTF8FlagSet, let utf8 = String(data: raw.bytes, encoding: .utf8) {
-                return utf8
-            }
-            if let utf8 = String(data: raw.bytes, encoding: .utf8) {
-                return utf8
-            }
-            return decodeCF(raw.bytes, encoding: .GB_18030_2000)
+            return String(data: bytes, encoding: .utf8) ?? decodeCF(bytes, encoding: .GB_18030_2000)
         case .utf8:
-            return String(data: raw.bytes, encoding: .utf8) ?? String(decoding: raw.bytes, as: UTF8.self)
+            return String(data: bytes, encoding: .utf8) ?? String(decoding: bytes, as: UTF8.self)
         case .gb18030:
-            return decodeCF(raw.bytes, encoding: .GB_18030_2000) ?? String(data: raw.bytes, encoding: .utf8)
+            return decodeCF(bytes, encoding: .GB_18030_2000) ?? String(data: bytes, encoding: .utf8)
         case .shiftJIS:
-            return decodeCF(raw.bytes, encoding: .shiftJIS) ?? String(data: raw.bytes, encoding: .utf8)
+            return decodeCF(bytes, encoding: .shiftJIS) ?? String(data: bytes, encoding: .utf8)
         }
     }
 
@@ -84,7 +68,7 @@ enum ZipFilenameDecoder {
         return String(data: data, encoding: String.Encoding(rawValue: nsEncoding))
     }
 
-    private static func readCentralDirectoryNames(at url: URL) -> [RawHeaderName]? {
+    private static func readCentralDirectoryNames(at url: URL) -> [Data]? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
 
@@ -100,13 +84,11 @@ enum ZipFilenameDecoder {
             return nil
         }
 
-        // Locate End of Central Directory record (0x06054b50) searching backwards
         guard let eocdIndex = findEOCD(in: tailData) else { return nil }
         let entryCount = Int(readLE16(tailData, at: eocdIndex + 10))
         let cdSize = UInt64(readLE32(tailData, at: eocdIndex + 12))
         let cdOffset = UInt64(readLE32(tailData, at: eocdIndex + 16))
 
-        // Bail out gracefully for ZIP64 sentinel values (fallback to 7zz listing)
         guard entryCount != 0xFFFF, cdSize != 0xFFFF_FFFF, cdOffset != 0xFFFF_FFFF else {
             return nil
         }
@@ -121,13 +103,12 @@ enum ZipFilenameDecoder {
             return nil
         }
 
-        var results: [RawHeaderName] = []
+        var results: [Data] = []
         results.reserveCapacity(entryCount)
         var cursor = 0
 
         while cursor + 46 <= cdData.count {
             guard readLE32(cdData, at: cursor) == 0x0201_4B50 else { break }
-            let flags = readLE16(cdData, at: cursor + 8)
             let nameLen = Int(readLE16(cdData, at: cursor + 28))
             let extraLen = Int(readLE16(cdData, at: cursor + 30))
             let commentLen = Int(readLE16(cdData, at: cursor + 32))
@@ -136,8 +117,7 @@ enum ZipFilenameDecoder {
             let nameEnd = nameStart + nameLen
             guard nameEnd <= cdData.count else { break }
 
-            let nameBytes = cdData.subdata(in: nameStart..<nameEnd)
-            results.append(RawHeaderName(bytes: nameBytes, isUTF8FlagSet: (flags & 0x0800) != 0))
+            results.append(cdData.subdata(in: nameStart..<nameEnd))
             cursor = nameEnd + extraLen + commentLen
         }
 
@@ -145,9 +125,8 @@ enum ZipFilenameDecoder {
     }
 
     private static func findEOCD(in data: Data) -> Int? {
-        let minIndex = 0
         var i = data.count - 22
-        while i >= minIndex {
+        while i >= 0 {
             if readLE32(data, at: i) == 0x0605_4B50 {
                 let commentLen = Int(readLE16(data, at: i + 20))
                 if i + 22 + commentLen == data.count {

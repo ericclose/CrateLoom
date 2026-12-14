@@ -1,105 +1,66 @@
 import Foundation
 import Testing
-import zlib
 @testable import CrateLoomCore
 
 @Suite("Legacy ZIP Filename Encoding Tests")
 struct ZipFilenameEncodingTests {
-    private static func locateSevenZip() throws -> URL {
-        let candidates = [
-            "/opt/homebrew/opt/sevenzip/libexec/7zz",
-            "/opt/homebrew/bin/7zz",
-            "/usr/local/bin/7zz",
-        ]
-        for path in candidates where FileManager.default.isExecutableFile(atPath: path) {
-            return URL(fileURLWithPath: path)
-        }
-        throw NSError(domain: "TestSetup", code: 1, userInfo: [NSLocalizedDescriptionKey: "7zz not found"])
-    }
-
-    private static func makeTempDir() throws -> URL {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("CrateLoomEncodingTests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
-    }
-
-    /// Creates a real stored `.zip` archive with exact raw filename bytes and explicit UTF-8 flag bit.
     private static func makeZip(entries: [(rawName: Data, utf8Flag: Bool, content: Data)]) -> Data {
-        func crc32(_ data: Data) -> UInt32 {
-            data.withUnsafeBytes { raw in
-                let ptr = raw.bindMemory(to: Bytef.self).baseAddress
-                return UInt32(zlib.crc32(0, ptr, uInt(data.count)))
-            }
-        }
-        func appendLE16(_ data: inout Data, _ v: UInt16) {
-            var le = v.littleEndian
-            data.append(Data(bytes: &le, count: 2))
-        }
-        func appendLE32(_ data: inout Data, _ v: UInt32) {
-            var le = v.littleEndian
-            data.append(Data(bytes: &le, count: 4))
-        }
-
         var localSection = Data()
         var centralSection = Data()
 
-        for item in entries {
+        for entry in entries {
             let offset = UInt32(localSection.count)
-            let flags: UInt16 = item.utf8Flag ? 0x0800 : 0x0000
-            let crc = crc32(item.content)
-            let size = UInt32(item.content.count)
-            let nameLen = UInt16(item.rawName.count)
+            let flags: UInt16 = entry.utf8Flag ? 0x0800 : 0x0000
+            let crc = TestSupport.crc32(entry.content)
+            let size = UInt32(entry.content.count)
+            let nameLen = UInt16(entry.rawName.count)
 
-            // Local file header
-            appendLE32(&localSection, 0x04034B50)
-            appendLE16(&localSection, 20)
-            appendLE16(&localSection, flags)
-            appendLE16(&localSection, 0) // store
-            appendLE16(&localSection, 0)
-            appendLE16(&localSection, 0x5821)
-            appendLE32(&localSection, crc)
-            appendLE32(&localSection, size)
-            appendLE32(&localSection, size)
-            appendLE16(&localSection, nameLen)
-            appendLE16(&localSection, 0)
-            localSection.append(item.rawName)
-            localSection.append(item.content)
+            TestSupport.appendLE32(&localSection, 0x04034B50)
+            TestSupport.appendLE16(&localSection, 20)
+            TestSupport.appendLE16(&localSection, flags)
+            TestSupport.appendLE16(&localSection, 0)
+            TestSupport.appendLE16(&localSection, 0)
+            TestSupport.appendLE16(&localSection, 0x5821)
+            TestSupport.appendLE32(&localSection, crc)
+            TestSupport.appendLE32(&localSection, size)
+            TestSupport.appendLE32(&localSection, size)
+            TestSupport.appendLE16(&localSection, nameLen)
+            TestSupport.appendLE16(&localSection, 0)
+            localSection.append(entry.rawName)
+            localSection.append(entry.content)
 
-            // Central directory file header
-            appendLE32(&centralSection, 0x02014B50)
-            appendLE16(&centralSection, 20)
-            appendLE16(&centralSection, 20)
-            appendLE16(&centralSection, flags)
-            appendLE16(&centralSection, 0)
-            appendLE16(&centralSection, 0)
-            appendLE16(&centralSection, 0x5821)
-            appendLE32(&centralSection, crc)
-            appendLE32(&centralSection, size)
-            appendLE32(&centralSection, size)
-            appendLE16(&centralSection, nameLen)
-            appendLE16(&centralSection, 0)
-            appendLE16(&centralSection, 0)
-            appendLE16(&centralSection, 0)
-            appendLE16(&centralSection, 0)
-            appendLE32(&centralSection, 0)
-            appendLE32(&centralSection, offset)
-            centralSection.append(item.rawName)
+            TestSupport.appendLE32(&centralSection, 0x02014B50)
+            TestSupport.appendLE16(&centralSection, 20)
+            TestSupport.appendLE16(&centralSection, 20)
+            TestSupport.appendLE16(&centralSection, flags)
+            TestSupport.appendLE16(&centralSection, 0)
+            TestSupport.appendLE16(&centralSection, 0)
+            TestSupport.appendLE16(&centralSection, 0x5821)
+            TestSupport.appendLE32(&centralSection, crc)
+            TestSupport.appendLE32(&centralSection, size)
+            TestSupport.appendLE32(&centralSection, size)
+            TestSupport.appendLE16(&centralSection, nameLen)
+            TestSupport.appendLE16(&centralSection, 0)
+            TestSupport.appendLE16(&centralSection, 0)
+            TestSupport.appendLE16(&centralSection, 0)
+            TestSupport.appendLE16(&centralSection, 0)
+            TestSupport.appendLE32(&centralSection, 0)
+            TestSupport.appendLE32(&centralSection, offset)
+            centralSection.append(entry.rawName)
         }
 
         var zip = localSection
         let centralOffset = UInt32(zip.count)
         zip.append(centralSection)
 
-        // End of central directory record
-        appendLE32(&zip, 0x06054B50)
-        appendLE16(&zip, 0)
-        appendLE16(&zip, 0)
-        appendLE16(&zip, UInt16(entries.count))
-        appendLE16(&zip, UInt16(entries.count))
-        appendLE32(&zip, UInt32(centralSection.count))
-        appendLE32(&zip, centralOffset)
-        appendLE16(&zip, 0)
+        TestSupport.appendLE32(&zip, 0x06054B50)
+        TestSupport.appendLE16(&zip, 0)
+        TestSupport.appendLE16(&zip, 0)
+        TestSupport.appendLE16(&zip, UInt16(entries.count))
+        TestSupport.appendLE16(&zip, UInt16(entries.count))
+        TestSupport.appendLE32(&zip, UInt32(centralSection.count))
+        TestSupport.appendLE32(&zip, centralOffset)
+        TestSupport.appendLE16(&zip, 0)
         return zip
     }
 
@@ -113,8 +74,8 @@ struct ZipFilenameEncodingTests {
 
     @Test("Automatically decodes legacy GB18030 ZIP filenames without breaking UTF-8 ZIPs")
     func autoDecodesGB18030AndPreservesUTF8() async throws {
-        let sevenZipURL = try Self.locateSevenZip()
-        let tempDir = try Self.makeTempDir()
+        let sevenZipURL = try TestSupport.locateSevenZip()
+        let tempDir = try TestSupport.makeTempDir(prefix: "CrateLoomEncodingTests")
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
         let gbkPath = try Self.encode("中文目录/测试文件.txt", cfEncoding: .GB_18030_2000)
@@ -131,21 +92,29 @@ struct ZipFilenameEncodingTests {
         #expect(file.path == "中文目录/测试文件.txt")
         #expect(file.uncompressedSize == 11)
 
-        // Valid UTF-8 ZIP remains intact under .automatic
+        // Manual GB18030 override produces the same legible Chinese path
+        let explicitGBK = try await engine.openArchive(at: gbkZipURL, filenameEncoding: .gb18030)
+        #expect(explicitGBK.filenameEncoding == .gb18030)
+        #expect(explicitGBK.rootEntries.first?.name == "中文目录")
+
+        // Valid UTF-8 ZIP remains intact under both .automatic and manual .utf8
         let utf8ZipURL = tempDir.appendingPathComponent("modern-utf8.zip")
         let utf8Path = Data("文档/说明.txt".utf8)
         try Self.makeZip(entries: [(utf8Path, true, Data("utf8".utf8))]).write(to: utf8ZipURL)
 
-        let utf8Contents = try await engine.openArchive(at: utf8ZipURL)
-        let utf8Folder = try #require(utf8Contents.rootEntries.first { $0.name == "文档" })
-        let utf8File = try #require(utf8Folder.children?.first { $0.name == "说明.txt" })
-        #expect(utf8File.path == "文档/说明.txt")
+        for mode in [FilenameEncoding.automatic, FilenameEncoding.utf8] {
+            let utf8Contents = try await engine.openArchive(at: utf8ZipURL, filenameEncoding: mode)
+            #expect(utf8Contents.filenameEncoding == mode)
+            let utf8Folder = try #require(utf8Contents.rootEntries.first { $0.name == "文档" })
+            let utf8File = try #require(utf8Folder.children?.first { $0.name == "说明.txt" })
+            #expect(utf8File.path == "文档/说明.txt")
+        }
     }
 
     @Test("Allows manual Shift-JIS encoding override when reloading a legacy ZIP")
     func supportsManualShiftJISOverride() async throws {
-        let sevenZipURL = try Self.locateSevenZip()
-        let tempDir = try Self.makeTempDir()
+        let sevenZipURL = try TestSupport.locateSevenZip()
+        let tempDir = try TestSupport.makeTempDir(prefix: "CrateLoomEncodingTests")
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
         let sjisPath = try Self.encode("日本語/テスト.txt", cfEncoding: .shiftJIS)

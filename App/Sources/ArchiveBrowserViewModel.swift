@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 final class ArchiveBrowserViewModel {
     private(set) var contents: ArchiveContents?
     private(set) var isLoading = false
-    var selectedEncoding: FilenameEncoding = .automatic
+    private(set) var selectedEncoding: FilenameEncoding = .automatic
     var errorMessage: String?
 
     private let engineProvider: () throws -> ArchiveEngine
@@ -23,12 +23,13 @@ final class ArchiveBrowserViewModel {
     func openArchive(at url: URL, filenameEncoding: FilenameEncoding = .automatic) async {
         isLoading = true
         errorMessage = nil
-        selectedEncoding = filenameEncoding
         defer { isLoading = false }
 
         do {
             let engine = try engineProvider()
-            contents = try await engine.openArchive(at: url, filenameEncoding: filenameEncoding)
+            let loaded = try await engine.openArchive(at: url, filenameEncoding: filenameEncoding)
+            contents = loaded
+            selectedEncoding = loaded.filenameEncoding
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -55,9 +56,8 @@ final class ArchiveBrowserViewModel {
     }
 
     private static let supportedContentTypes: [UTType] = {
-        let extensions = ["zip", "7z", "tar", "gz", "tgz", "bz2", "tbz2", "xz", "txz", "zst", "tzst", "rar"]
         var types: [UTType] = [.zip, .gzip, .archive]
-        for ext in extensions {
+        for ext in ArchiveFormat.supportedFileExtensions {
             if let type = UTType(filenameExtension: ext), !types.contains(type) {
                 types.append(type)
             }
