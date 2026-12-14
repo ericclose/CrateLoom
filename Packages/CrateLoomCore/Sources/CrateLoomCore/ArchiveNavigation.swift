@@ -13,16 +13,28 @@ public struct BreadcrumbSegment: Sendable, Equatable, Identifiable {
 
 public extension ArchiveContents {
     static func normalizeDirectoryPath(_ rawPath: String) -> String {
-        let trimmed = rawPath
+        let normalizedSlashes = rawPath
             .replacingOccurrences(of: "\\", with: "/")
-            .trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
-        if trimmed.isEmpty || trimmed == "." {
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if normalizedSlashes.isEmpty || normalizedSlashes == "." {
             return ""
         }
-        return trimmed
-            .split(separator: "/")
-            .filter { !$0.isEmpty && $0 != "." }
-            .joined(separator: "/")
+
+        var stack: [String] = []
+        for component in normalizedSlashes.split(separator: "/") {
+            let segment = String(component)
+            if segment.isEmpty || segment == "." {
+                continue
+            }
+            if segment == ".." {
+                if !stack.isEmpty {
+                    stack.removeLast()
+                }
+            } else {
+                stack.append(segment)
+            }
+        }
+        return stack.joined(separator: "/")
     }
 
     static func parentDirectory(of directoryPath: String) -> String? {

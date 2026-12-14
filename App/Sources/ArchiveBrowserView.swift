@@ -74,7 +74,12 @@ struct ArchiveBrowserView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let contents = viewModel.contents {
                     VStack(spacing: 0) {
-                        pathBreadcrumbBar(contents)
+                        PathBreadcrumbBar(
+                            segments: contents.breadcrumbSegments(for: currentDirectoryPath),
+                            currentDirectoryPath: currentDirectoryPath,
+                            onNavigate: { navigate(to: $0) },
+                            onNavigateUp: { navigateToParent() }
+                        )
                         Divider()
                         archiveTable(contents)
                     }
@@ -291,18 +296,20 @@ struct ArchiveBrowserView: View {
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
             handleDroppedProviders(providers)
         }
-        .onChange(of: viewModel.contents?.url) { _, _ in
-            currentDirectoryPath = ""
-            selection.removeAll()
-        }
-        .onChange(of: viewModel.contents) { _, newContents in
+        .onChange(of: viewModel.contents) { oldContents, newContents in
             guard let newContents else {
                 currentDirectoryPath = ""
                 selection.removeAll()
                 return
             }
-            currentDirectoryPath = newContents.validatedDirectoryPath(currentDirectoryPath)
-            selection = selection.filter { newContents.entry(for: $0) != nil }
+            if oldContents?.url.standardizedFileURL != newContents.url.standardizedFileURL {
+                currentDirectoryPath = ""
+                selection.removeAll()
+            } else {
+                currentDirectoryPath = newContents.validatedDirectoryPath(currentDirectoryPath)
+                let visibleIDs = Set(newContents.entries(inDirectory: currentDirectoryPath).map(\.id))
+                selection = selection.intersection(visibleIDs)
+            }
         }
         .onChange(of: incomingPayloadID, initial: true) { _, newID in
             guard newID != nil, let payload = consumeIncomingPayload() else { return }
@@ -374,68 +381,13 @@ struct ArchiveBrowserView: View {
     }
 
     private func navigate(to directoryPath: String) {
-        currentDirectoryPath = directoryPath
+        currentDirectoryPath = ArchiveContents.normalizeDirectoryPath(directoryPath)
         selection.removeAll()
     }
 
     private func navigateToParent() {
         guard let parent = ArchiveContents.parentDirectory(of: currentDirectoryPath) else { return }
         navigate(to: parent)
-    }
-
-    private func pathBreadcrumbBar(_ contents: ArchiveContents) -> some View {
-        let segments = contents.breadcrumbSegments(for: currentDirectoryPath)
-        return HStack(spacing: 6) {
-            Button {
-                navigateToParent()
-            } label: {
-                Image(systemName: "chevron.up")
-                    .font(.caption.weight(.semibold))
-            }
-            .buttonStyle(.borderless)
-            .disabled(currentDirectoryPath.isEmpty)
-            .keyboardShortcut(.upArrow, modifiers: .command)
-            .help("Go to Parent Folder (⌘↑)")
-
-            Divider()
-                .frame(height: 14)
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach(Array(segments.enumerated()), id: \.element.id) { index, segment in
-                        if index > 0 {
-                            Image(systemName: "chevron.right")
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
-                        }
-
-                        let isCurrent = segment.path == currentDirectoryPath
-                        Button {
-                            if !isCurrent {
-                                navigate(to: segment.path)
-                            }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: index == 0 ? "archivebox" : "folder")
-                                    .font(.caption)
-                                    .foregroundStyle(isCurrent ? .primary : .secondary)
-                                Text(segment.title)
-                                    .font(.caption.weight(isCurrent ? .semibold : .regular))
-                                    .foregroundStyle(isCurrent ? .primary : .secondary)
-                                    .lineLimit(1)
-                            }
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(isCurrent ? Color.primary.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 5))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(.bar)
     }
 
     private func routeIncomingURLs(_ urls: [URL]) {
@@ -465,6 +417,8 @@ struct ArchiveBrowserView: View {
         let fileProviders = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
         guard !fileProviders.isEmpty else { return false }
 
+        let targetDirectory = targetDirectoryOverride ?? currentDirectoryPath
+
         Task {
             var urls: [URL] = []
             for provider in fileProviders {
@@ -473,12 +427,10 @@ struct ArchiveBrowserView: View {
                 }
             }
             if !urls.isEmpty {
-                await MainActor.run {
-                    if viewModel.contents?.isEditable == true {
-                        viewModel.addSources(urls, into: targetDirectoryOverride ?? currentDirectoryPath)
-                    } else {
-                        routeIncomingURLs(urls)
-                    }
+                if viewModel.contents?.isEditable == true {
+                    viewModel.addSources(urls, into: targetDirectory)
+                } else {
+                    routeIncomingURLs(urls)
                 }
             }
         }
@@ -522,14 +474,22 @@ struct ArchiveBrowserView: View {
     private func archiveTable(_ contents: ArchiveContents) -> some View {
         let visibleEntries = contents.entries(inDirectory: currentDirectoryPath)
         if visibleEntries.isEmpty {
+            let isRoot = currentDirectoryPath.isEmpty
             ContentUnavailableView {
-                Label("Empty Folder", systemImage: "folder")
+                Label(
+                    isRoot ? "Empty Archive" : "Empty Folder",
+                    systemImage: isRoot ? "archivebox" : "folder"
+                )
             } description: {
                 Text(contents.isEditable
-                     ? "Drop files here or use Add Files to add Entries to this folder."
-                     : "This folder contains no Entries.")
+                     ? (isRoot
+                        ? "Drop files here or use Add Files to add Entries to this Archive."
+                        : "Drop files here or use Add Files to add Entries to this folder.")
+                     : (isRoot
+                        ? "This Archive contains no Entries."
+                        : "This folder contains no Entries."))
             } actions: {
-                if !currentDirectoryPath.isEmpty {
+                if !isRoot {
                     Button("Go Up") {
                         navigateToParent()
                     }
@@ -660,5 +620,75 @@ struct ArchiveBrowserView: View {
                 return .handled
             }
         }
+    }
+}
+
+private struct PathBreadcrumbBar: View {
+    let segments: [BreadcrumbSegment]
+    let currentDirectoryPath: String
+    let onNavigate: (String) -> Void
+    let onNavigateUp: () -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button(action: onNavigateUp) {
+                Image(systemName: "chevron.up")
+                    .font(.caption.weight(.semibold))
+            }
+            .buttonStyle(.borderless)
+            .disabled(currentDirectoryPath.isEmpty)
+            .keyboardShortcut(.upArrow, modifiers: .command)
+            .help("Go to Parent Folder (⌘↑)")
+
+            Divider()
+                .frame(height: 14)
+
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(Array(segments.enumerated()), id: \.element.id) { index, segment in
+                            if index > 0 {
+                                Image(systemName: "chevron.right")
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                            }
+
+                            let isCurrent = segment.path == currentDirectoryPath
+                            Button {
+                                if !isCurrent {
+                                    onNavigate(segment.path)
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: index == 0 ? "archivebox" : "folder")
+                                        .font(.caption)
+                                        .foregroundStyle(isCurrent ? .primary : .secondary)
+                                    Text(segment.title)
+                                        .font(.caption.weight(isCurrent ? .semibold : .regular))
+                                        .foregroundStyle(isCurrent ? .primary : .secondary)
+                                        .lineLimit(1)
+                                }
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 3)
+                                .background(
+                                    isCurrent ? Color.primary.opacity(0.08) : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: 5)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .id(segment.id)
+                        }
+                    }
+                }
+                .onChange(of: currentDirectoryPath) { _, newPath in
+                    withAnimation(.easeOut(duration: 0.15)) {
+                        proxy.scrollTo(newPath, anchor: .trailing)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.bar)
     }
 }

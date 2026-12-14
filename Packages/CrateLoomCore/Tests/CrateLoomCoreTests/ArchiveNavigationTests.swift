@@ -104,4 +104,37 @@ struct ArchiveNavigationTests {
         #expect(contents.validatedDirectoryPath("src/core/deleted-subfolder") == "src/core")
         #expect(contents.validatedDirectoryPath("removed/branch") == "")
     }
+
+    @Test("Normalizes dot-dot segments and preserves spaces in folder names")
+    func normalizesDotDotAndPreservesSpaces() {
+        #expect(ArchiveContents.normalizeDirectoryPath("src/core/..") == "src")
+        #expect(ArchiveContents.normalizeDirectoryPath("src/..") == "")
+        #expect(ArchiveContents.normalizeDirectoryPath("../src/./core/") == "src/core")
+        #expect(ArchiveContents.normalizeDirectoryPath("/drafts /") == "drafts ")
+
+        let spacedFile = ArchiveEntry(
+            path: "drafts /note.txt",
+            name: "note.txt",
+            isDirectory: false,
+            uncompressedSize: 10,
+            compressedSize: 10,
+            modifiedDate: nil
+        )
+        let spacedDir = ArchiveEntry(
+            path: "drafts ",
+            name: "drafts ",
+            isDirectory: true,
+            uncompressedSize: 0,
+            compressedSize: nil,
+            modifiedDate: nil,
+            children: [spacedFile]
+        )
+        let contents = ArchiveContents(
+            url: URL(fileURLWithPath: "/tmp/Spaced.zip"),
+            format: .zip,
+            rootEntries: [spacedDir]
+        )
+        #expect(contents.entries(inDirectory: "drafts ").map(\.name) == ["note.txt"])
+        #expect(contents.validatedDirectoryPath("drafts ") == "drafts ")
+    }
 }
