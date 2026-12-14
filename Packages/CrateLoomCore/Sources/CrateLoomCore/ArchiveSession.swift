@@ -5,7 +5,9 @@ public actor ArchiveSession {
     public nonisolated let engine: ArchiveEngine
 
     private let previewCacheRoot: URL
+    private let editWorkspaceRoot: URL
     private var previewCache: PreviewCache?
+    private var editWorkspace: EditWorkspace?
     private var verifiedPassword: String?
     private var lastHasEncryptedEntries = false
 
@@ -16,11 +18,13 @@ public actor ArchiveSession {
     public init(
         archiveURL: URL,
         engine: ArchiveEngine,
-        previewCacheRoot: URL = PreviewCache.defaultRootDirectory
+        previewCacheRoot: URL = PreviewCache.defaultRootDirectory,
+        editWorkspaceRoot: URL = EditWorkspace.defaultRootDirectory
     ) {
         self.archiveURL = archiveURL
         self.engine = engine
         self.previewCacheRoot = previewCacheRoot
+        self.editWorkspaceRoot = editWorkspaceRoot
     }
 
     public func currentPassword() -> String? {
@@ -176,6 +180,61 @@ public actor ArchiveSession {
         return try await open(filenameEncoding: filenameEncoding)
     }
 
+    public func openForEditing(
+        entry: ArchiveEntry,
+        onModified: (@Sendable (TrackedEdit) -> Void)? = nil
+    ) async throws -> TrackedEdit {
+        guard let format = ArchiveFormat.detect(from: archiveURL), format.isEditable else {
+            throw ArchiveEngineError.readOnlyArchive(archiveURL)
+        }
+        guard !entry.isDirectory else {
+            throw ArchiveEngineError.cannotEditDirectory(entry.path)
+        }
+        try requireUnlockedIfEncrypted()
+
+        let workspace = activeEditWorkspace()
+        let workspaceDir = try workspace.ensureDirectory()
+        let extractedURL = try await engine.extractSingleEntry(
+            entry.path,
+            from: archiveURL,
+            to: workspaceDir,
+            password: verifiedPassword
+        )
+        workspace.track(entryPath: entry.path, localURL: extractedURL, onModified: onModified)
+        return TrackedEdit(entryPath: entry.path, localURL: extractedURL)
+    }
+
+    public func writeBackEdit(
+        for entryPath: String,
+        filenameEncoding: FilenameEncoding = .automatic,
+        onProgress: (@Sendable (OperationProgress) -> Void)? = nil
+    ) async throws -> ArchiveContents {
+        try requireUnlockedIfEncrypted()
+        guard let workspace = editWorkspace,
+              let tracked = workspace.trackedEdit(for: entryPath)
+        else {
+            throw ArchiveEngineError.entryNotFound(entryPath)
+        }
+
+        try await engine.updateEntry(
+            at: tracked.entryPath,
+            from: tracked.localURL,
+            in: archiveURL,
+            password: verifiedPassword,
+            onProgress: onProgress
+        )
+        workspace.markSynced(entryPath: entryPath)
+        return try await open(filenameEncoding: filenameEncoding)
+    }
+
+    public func ignoreEdit(for entryPath: String) {
+        editWorkspace?.markSynced(entryPath: entryPath)
+    }
+
+    public func hasUnappliedEdits() -> Bool {
+        editWorkspace?.hasUnappliedChanges() ?? false
+    }
+
     private func requireUnlockedIfEncrypted() throws {
         if lastHasEncryptedEntries && verifiedPassword == nil {
             throw ArchiveEngineError.passwordRequired(archiveURL)
@@ -187,6 +246,8 @@ public actor ArchiveSession {
         lastHasEncryptedEntries = false
         previewCache?.cleanup()
         previewCache = nil
+        editWorkspace?.cleanup()
+        editWorkspace = nil
     }
 
     private func activePreviewCache() -> PreviewCache {
@@ -195,6 +256,15 @@ public actor ArchiveSession {
         }
         let created = PreviewCache(rootDirectory: previewCacheRoot)
         previewCache = created
+        return created
+    }
+
+    private func activeEditWorkspace() -> EditWorkspace {
+        if let existing = editWorkspace {
+            return existing
+        }
+        let created = EditWorkspace(rootDirectory: editWorkspaceRoot)
+        editWorkspace = created
         return created
     }
 }

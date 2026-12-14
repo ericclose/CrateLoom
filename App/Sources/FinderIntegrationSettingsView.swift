@@ -73,6 +73,7 @@ struct FinderOnboardingBanner: View {
 
 struct FinderIntegrationSettingsView: View {
     @State private var status = FinderExtensionStatus.shared
+    @AppStorage("autoWritebackEnabled") private var autoWritebackEnabled = false
 
     var body: some View {
         Form {
@@ -100,9 +101,16 @@ struct FinderIntegrationSettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+
+            Section("In-Archive Editing") {
+                Toggle("Automatically write back external edits on save", isOn: $autoWritebackEnabled)
+                Text("When disabled, CrateLoom displays an in-window banner to confirm updating the Archive after an external app saves changes in an Edit Workspace.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
-        .frame(width: 460, height: 220)
+        .frame(width: 480, height: 320)
         .onAppear {
             status.refresh()
         }

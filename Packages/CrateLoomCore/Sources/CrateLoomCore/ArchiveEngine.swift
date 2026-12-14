@@ -165,6 +165,7 @@ public enum ArchiveEngineError: Error, Equatable, LocalizedError {
     case unsupportedFormat(URL)
     case emptySources
     case cannotPreviewDirectory(String)
+    case cannotEditDirectory(String)
     case entryNotFound(String)
     case readOnlyArchive(URL)
     case invalidEntryName(String)
@@ -182,6 +183,8 @@ public enum ArchiveEngineError: Error, Equatable, LocalizedError {
             return "No source files or folders selected for compression."
         case .cannotPreviewDirectory(let path):
             return "Cannot preview directory: \(path)"
+        case .cannotEditDirectory(let path):
+            return "Cannot open directory for content editing: \(path)"
         case .entryNotFound(let path):
             return "Entry not found in archive: \(path)"
         case .readOnlyArchive(let url):

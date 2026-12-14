@@ -37,6 +37,35 @@ struct ArchiveBrowserView: View {
                 Divider()
             }
 
+            ForEach(viewModel.pendingModifiedEdits) { modified in
+                HStack(spacing: 12) {
+                    Image(systemName: "pencil.circle.fill")
+                        .font(.title3)
+                        .foregroundStyle(.blue)
+                    Text("\"\(modified.localURL.lastPathComponent)\" was modified in an external app.")
+                        .font(.subheadline)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer()
+                    Button("Ignore") {
+                        viewModel.ignoreEdit(for: modified.entryPath)
+                    }
+                    .controlSize(.small)
+                    .disabled(viewModel.isBusy)
+
+                    Button("Update Archive") {
+                        viewModel.writeBackEdit(for: modified.entryPath)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .disabled(viewModel.isBusy)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(.blue.opacity(0.1))
+                Divider()
+            }
+
             Group {
                 if viewModel.isLoading {
                     ProgressView("Opening Archive…")
@@ -292,6 +321,13 @@ struct ArchiveBrowserView: View {
             ConflictResolutionSheet(state: conflictState)
         }
         .quickLookPreview($viewModel.previewURL)
+        .background(
+            WindowCloseGuard(
+                hasUnappliedEdits: { !viewModel.pendingModifiedEdits.isEmpty },
+                onUpdateAndClose: { await viewModel.writeBackAllPendingEditsSync() },
+                onDiscard: { viewModel.closeSession() }
+            )
+        )
         .frame(minWidth: 720, minHeight: 460)
     }
 
@@ -414,6 +450,13 @@ struct ArchiveBrowserView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2) {
+                    guard contents.isEditable, !entry.isDirectory else { return }
+                    Task {
+                        await viewModel.openEntryForEditing(entry)
+                    }
+                }
                 .onDrop(of: [.fileURL], isTargeted: nil) { providers in
                     guard contents.isEditable, entry.isDirectory else { return false }
                     return handleDroppedProviders(providers, targetDirectoryOverride: entry.path)
@@ -466,6 +509,11 @@ struct ArchiveBrowserView: View {
                         }
                         if contents.isEditable {
                             Divider()
+                            if !entry.isDirectory {
+                                Button("Edit in Default App") {
+                                    Task { await viewModel.openEntryForEditing(entry) }
+                                }
+                            }
                             Button("Rename…") {
                                 renameText = entry.name
                                 renamingEntry = entry

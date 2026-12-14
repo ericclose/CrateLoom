@@ -221,6 +221,26 @@ extension ArchiveEngine {
         }
     }
 
+    public func updateEntry(
+        at entryPath: String,
+        from localFileURL: URL,
+        in archiveURL: URL,
+        password: String? = nil,
+        onProgress: (@Sendable (OperationProgress) -> Void)? = nil
+    ) async throws {
+        let normalized = SevenZipListingParser.normalizePath(entryPath)
+        let parent = (normalized as NSString).deletingLastPathComponent
+        let targetDir = parent == "." ? "" : parent
+        try await addSources(
+            [localFileURL],
+            into: targetDir,
+            in: archiveURL,
+            password: password,
+            onProgress: onProgress,
+            onConflict: { _ in ConflictDecision(action: .replace, applyToAll: true) }
+        )
+    }
+
     private func requireEditableFormat(for url: URL) throws -> ArchiveFormat {
         guard let format = ArchiveFormat.detect(from: url) else {
             throw ArchiveEngineError.unsupportedFormat(url)

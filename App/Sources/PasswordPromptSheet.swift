@@ -11,6 +11,7 @@ enum PasswordPromptMode {
     case unlockAndDeleteEntries(paths: [String])
     case unlockAndRenameEntry(oldPath: String, newName: String)
     case unlockAndCreateFolder(name: String, targetDirectory: String)
+    case unlockAndEditEntry(entry: ArchiveEntry)
 }
 
 struct PasswordPromptState: Identifiable {

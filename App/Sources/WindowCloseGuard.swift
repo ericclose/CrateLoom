@@ -1,0 +1,94 @@
+import AppKit
+import SwiftUI
+
+struct WindowCloseGuard: NSViewRepresentable {
+    let hasUnappliedEdits: () -> Bool
+    let onUpdateAndClose: () async -> Void
+    let onDiscard: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(
+            hasUnappliedEdits: hasUnappliedEdits,
+            onUpdateAndClose: onUpdateAndClose,
+            onDiscard: onDiscard
+        )
+    }
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async {
+            if let window = view.window {
+                context.coordinator.attach(to: window)
+            }
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        context.coordinator.hasUnappliedEdits = hasUnappliedEdits
+        context.coordinator.onUpdateAndClose = onUpdateAndClose
+        context.coordinator.onDiscard = onDiscard
+        if let window = nsView.window {
+            context.coordinator.attach(to: window)
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, NSWindowDelegate {
+        var hasUnappliedEdits: () -> Bool
+        var onUpdateAndClose: () async -> Void
+        var onDiscard: () -> Void
+        private weak var attachedWindow: NSWindow?
+        private var bypassWarningOnce = false
+
+        init(
+            hasUnappliedEdits: @escaping () -> Bool,
+            onUpdateAndClose: @escaping () async -> Void,
+            onDiscard: @escaping () -> Void
+        ) {
+            self.hasUnappliedEdits = hasUnappliedEdits
+            self.onUpdateAndClose = onUpdateAndClose
+            self.onDiscard = onDiscard
+        }
+
+        func attach(to window: NSWindow) {
+            guard attachedWindow !== window else { return }
+            attachedWindow = window
+            window.delegate = self
+        }
+
+        func windowShouldClose(_ sender: NSWindow) -> Bool {
+            if bypassWarningOnce {
+                bypassWarningOnce = false
+                return true
+            }
+            guard hasUnappliedEdits() else {
+                return true
+            }
+
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Unapplied Edits in Edit Workspace"
+            alert.informativeText = "One or more files opened in external apps have changes that have not been written back to the Archive."
+            alert.addButton(withTitle: "Update Archive & Close")
+            alert.addButton(withTitle: "Discard & Close")
+            alert.addButton(withTitle: "Cancel")
+
+            let response = alert.runModal()
+            switch response {
+            case .alertFirstButtonReturn:
+                Task { @MainActor in
+                    await self.onUpdateAndClose()
+                    self.bypassWarningOnce = true
+                    sender.close()
+                }
+                return false
+            case .alertSecondButtonReturn:
+                onDiscard()
+                return true
+            default:
+                return false
+            }
+        }
+    }
+}

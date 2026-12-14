@@ -14,6 +14,7 @@ final class ArchiveBrowserViewModel {
     private(set) var operationProgress = OperationProgress(percentage: 0)
     private(set) var selectedEncoding: FilenameEncoding = .automatic
     private(set) var isSessionUnlocked = false
+    private(set) var pendingModifiedEdits: [TrackedEdit] = []
     var previewURL: URL?
     var passwordPrompt: PasswordPromptState?
     var conflictPrompt: ConflictPromptState?
@@ -44,6 +45,7 @@ final class ArchiveBrowserViewModel {
                 let loaded = try await candidateSession.open(filenameEncoding: filenameEncoding)
                 if !reusingExisting {
                     previewURL = nil
+                    pendingModifiedEdits = []
                     await session?.close()
                     session = candidateSession
                 }
@@ -85,6 +87,7 @@ final class ArchiveBrowserViewModel {
                 )
                 if session?.archiveURL.standardizedFileURL != candidateSession.archiveURL.standardizedFileURL {
                     previewURL = nil
+                    pendingModifiedEdits = []
                     await session?.close()
                     session = candidateSession
                 }
@@ -98,7 +101,8 @@ final class ArchiveBrowserViewModel {
                  .unlockAndAddSources,
                  .unlockAndDeleteEntries,
                  .unlockAndRenameEntry,
-                 .unlockAndCreateFolder:
+                 .unlockAndCreateFolder,
+                 .unlockAndEditEntry:
                 try await unlockActiveSession(with: password)
             }
             passwordPrompt = nil
@@ -132,6 +136,8 @@ final class ArchiveBrowserViewModel {
             renameEntry(at: oldPath, to: newName)
         case .unlockAndCreateFolder(let name, let targetDirectory):
             createFolder(named: name, in: targetDirectory)
+        case .unlockAndEditEntry(let entry):
+            await openEntryForEditing(entry)
         }
     }
 
@@ -337,6 +343,78 @@ final class ArchiveBrowserViewModel {
         }
     }
 
+    // MARK: - External-App Content Editing (Edit Workspace)
+
+    func openEntryForEditing(_ entry: ArchiveEntry) async {
+        guard contents?.isEditable == true, !entry.isDirectory, let activeSession = session else { return }
+        errorMessage = nil
+
+        do {
+            let tracked = try await activeSession.openForEditing(entry: entry) { [weak self] modified in
+                Task { @MainActor [weak self] in
+                    self?.handleExternalEditDetected(modified)
+                }
+            }
+            NSWorkspace.shared.open(tracked.localURL)
+        } catch ArchiveEngineError.passwordRequired(let lockedURL) {
+            passwordPrompt = PasswordPromptState(
+                archiveURL: lockedURL,
+                mode: .unlockAndEditEntry(entry: entry),
+                errorMessage: nil
+            )
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func writeBackEdit(for entryPath: String) {
+        let encoding = selectedEncoding
+        runEditableOperation(
+            label: "Updating Archive…",
+            unlockMode: .unlockCurrent
+        ) { activeSession in
+            let updated = try await activeSession.writeBackEdit(
+                for: entryPath,
+                filenameEncoding: encoding,
+                onProgress: { update in
+                    Task { @MainActor [weak self] in
+                        self?.operationProgress = update
+                    }
+                }
+            )
+            self.pendingModifiedEdits.removeAll { $0.entryPath == entryPath }
+            return updated
+        }
+    }
+
+    func ignoreEdit(for entryPath: String) {
+        pendingModifiedEdits.removeAll { $0.entryPath == entryPath }
+        guard let activeSession = session else { return }
+        Task {
+            await activeSession.ignoreEdit(for: entryPath)
+        }
+    }
+
+    func writeBackAllPendingEditsSync() async {
+        guard let activeSession = session else { return }
+        let encoding = selectedEncoding
+        let paths = pendingModifiedEdits.map(\.entryPath)
+        for path in paths {
+            if let updated = try? await activeSession.writeBackEdit(for: path, filenameEncoding: encoding) {
+                contents = updated
+                pendingModifiedEdits.removeAll { $0.entryPath == path }
+            }
+        }
+    }
+
+    private func handleExternalEditDetected(_ modified: TrackedEdit) {
+        if UserDefaults.standard.bool(forKey: "autoWritebackEnabled") {
+            writeBackEdit(for: modified.entryPath)
+        } else if !pendingModifiedEdits.contains(where: { $0.entryPath == modified.entryPath }) {
+            pendingModifiedEdits.append(modified)
+        }
+    }
+
     private func runEditableOperation(
         label: String,
         unlockMode: PasswordPromptMode,
@@ -402,6 +480,7 @@ final class ArchiveBrowserViewModel {
         activeOperationTask?.cancel()
         activeOperationTask = nil
         previewURL = nil
+        pendingModifiedEdits = []
         let current = session
         session = nil
         isSessionUnlocked = false

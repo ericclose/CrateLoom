@@ -41,6 +41,7 @@ final class IncomingFileDelivery {
 final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         PreviewCache.purgeStaleCaches()
+        EditWorkspace.purgeStaleWorkspaces()
         NSApplication.shared.servicesProvider = self
         NSUpdateDynamicServices()
     }
