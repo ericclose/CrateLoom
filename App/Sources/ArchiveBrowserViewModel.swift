@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 
 enum AppPreferences {
     static let autoWritebackEnabled = "autoWritebackEnabled"
+    static let quitWhenIdleEnabled = "quitWhenIdleEnabled"
 }
 
 @MainActor

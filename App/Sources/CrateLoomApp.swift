@@ -2,6 +2,74 @@ import AppKit
 import CrateLoomCore
 import SwiftUI
 
+/// Coordinates the 3-second idle-quit grace timer across all browser and standalone utility windows.
+@MainActor
+final class AppIdleQuitCoordinator {
+    static let shared = AppIdleQuitCoordinator()
+
+    private lazy var controller = IdleQuitController(
+        graceInterval: .seconds(3),
+        isEnabled: {
+            UserDefaults.standard.object(forKey: AppPreferences.quitWhenIdleEnabled) as? Bool ?? true
+        },
+        snapshotProvider: {
+            let visibleAppWindows = NSApplication.shared.windows.filter { window in
+                window.isVisible
+                    && window.styleMask.contains(.titled)
+                    && (window.level == .normal || window is NSPanel)
+            }.count
+            let activeBrowserOps = BrowserWindowController.shared.activeOperationCount
+            return IdleActivitySnapshot(
+                visibleWindowCount: visibleAppWindows,
+                activeOperationCount: activeBrowserOps
+            )
+        },
+        onTerminate: {
+            NSApplication.shared.terminate(nil)
+        }
+    )
+
+    private var observers: [NSObjectProtocol] = []
+
+    private init() {}
+
+    func startObserving() {
+        guard observers.isEmpty else { return }
+
+        let closeObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                // Yield one tick so AppKit finishes ordering out the closing window.
+                try? await Task.sleep(for: .milliseconds(50))
+                self?.evaluate()
+            }
+        }
+
+        let focusObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didBecomeKeyNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.cancelPendingTermination()
+            }
+        }
+
+        observers = [closeObserver, focusObserver]
+    }
+
+    func cancelPendingTermination() {
+        controller.cancelPendingTermination()
+    }
+
+    func evaluate() {
+        controller.evaluateIdleState()
+    }
+}
+
 /// Manages main Archive browser windows on demand so cold launches triggered by Finder
 /// actions (Checksum, Compression, Extraction, Integrity Test) never flash an empty window.
 @MainActor
@@ -20,6 +88,10 @@ final class BrowserWindowController {
         entries.values.filter { $0.window.isVisible }.count
     }
 
+    var activeOperationCount: Int {
+        entries.values.filter { $0.viewModel.isBusy || $0.viewModel.isLoading }.count
+    }
+
     func openOrFocusMainWindow() {
         if let existing = entries.values.first(where: { $0.window.isVisible }) {
             NSApplication.shared.activate(ignoringOtherApps: true)
@@ -31,6 +103,7 @@ final class BrowserWindowController {
 
     @discardableResult
     func openNewWindow(initialArchiveURL: URL? = nil) -> ArchiveBrowserViewModel {
+        AppIdleQuitCoordinator.shared.cancelPendingTermination()
         let viewModel = ArchiveBrowserViewModel(loadInitialHome: initialArchiveURL == nil)
         let rootView = ArchiveBrowserView(viewModel: viewModel)
         let hostingController = NSHostingController(rootView: rootView)
@@ -145,10 +218,16 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
     private var handledExternalLaunchAction = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        UserDefaults.standard.register(defaults: [
+            AppPreferences.quitWhenIdleEnabled: true,
+        ])
         PreviewCache.purgeStaleCaches()
         EditWorkspace.purgeStaleWorkspaces()
         NSApplication.shared.servicesProvider = self
         NSUpdateDynamicServices()
+        Task { @MainActor in
+            AppIdleQuitCoordinator.shared.startObserving()
+        }
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
             Task { @MainActor in
@@ -166,8 +245,9 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag {
-            Task { @MainActor in
+        Task { @MainActor in
+            AppIdleQuitCoordinator.shared.cancelPendingTermination()
+            if !flag {
                 BrowserWindowController.shared.openOrFocusMainWindow()
             }
         }
@@ -176,6 +256,9 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
 
     func application(_ application: NSApplication, open urls: [URL]) {
         handledExternalLaunchAction = true
+        Task { @MainActor in
+            AppIdleQuitCoordinator.shared.cancelPendingTermination()
+        }
 
         var route: LaunchRoute?
         var directURLs: [URL] = []
@@ -262,6 +345,9 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
         error: AutoreleasingUnsafeMutablePointer<NSString?>
     ) {
         handledExternalLaunchAction = true
+        Task { @MainActor in
+            AppIdleQuitCoordinator.shared.cancelPendingTermination()
+        }
 
         let urls = pboard.readObjects(
             forClasses: [NSURL.self],

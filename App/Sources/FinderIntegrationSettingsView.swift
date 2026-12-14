@@ -74,6 +74,7 @@ struct FinderOnboardingBanner: View {
 struct FinderIntegrationSettingsView: View {
     @State private var status = FinderExtensionStatus.shared
     @AppStorage(AppPreferences.autoWritebackEnabled) private var autoWritebackEnabled = false
+    @AppStorage(AppPreferences.quitWhenIdleEnabled) private var quitWhenIdleEnabled = true
 
     var body: some View {
         Form {
@@ -108,11 +109,21 @@ struct FinderIntegrationSettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+
+            Section("Lifecycle") {
+                Toggle("Quit Automatically When Idle", isOn: $quitWhenIdleEnabled)
+                Text("Automatically quit CrateLoom after a 3-second grace period once all windows are closed and no background tasks are running.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
-        .frame(width: 480, height: 320)
+        .frame(width: 480, height: 400)
         .onAppear {
             status.refresh()
+        }
+        .onChange(of: quitWhenIdleEnabled) { _, _ in
+            AppIdleQuitCoordinator.shared.evaluate()
         }
     }
 }

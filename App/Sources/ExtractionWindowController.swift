@@ -30,6 +30,7 @@ final class ExtractionWindowController: NSObject, NSWindowDelegate {
                 prompt: "Extract",
                 initialDirectory: firstArchive.deletingLastPathComponent()
             ) else {
+                AppIdleQuitCoordinator.shared.evaluate()
                 return
             }
             chosenDestination = picked

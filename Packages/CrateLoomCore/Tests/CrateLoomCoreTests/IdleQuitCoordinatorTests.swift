@@ -1,0 +1,123 @@
+import Foundation
+import Testing
+@testable import CrateLoomCore
+
+@Suite("Idle Quit Coordinator Tests")
+@MainActor
+struct IdleQuitCoordinatorTests {
+    @MainActor
+    private final class State {
+        var enabled = true
+        var visibleWindows = 0
+        var activeOperations = 0
+        var terminatedCount = 0
+    }
+
+    @Test("Terminates after grace interval when enabled, zero windows visible, and no active operations")
+    func terminatesAfterGracePeriodWhenIdle() async throws {
+        let state = State()
+        let controller = IdleQuitController(
+            graceInterval: .milliseconds(50),
+            isEnabled: { state.enabled },
+            snapshotProvider: {
+                IdleActivitySnapshot(
+                    visibleWindowCount: state.visibleWindows,
+                    activeOperationCount: state.activeOperations
+                )
+            },
+            onTerminate: { state.terminatedCount += 1 }
+        )
+
+        controller.evaluateIdleState()
+        #expect(controller.isGraceTimerActive == true)
+        #expect(state.terminatedCount == 0)
+
+        try await Task.sleep(for: .milliseconds(120))
+        #expect(state.terminatedCount == 1)
+        #expect(controller.isGraceTimerActive == false)
+    }
+
+    @Test("Cancels pending termination if a new window opens or handoff arrives during grace period")
+    func cancelsTerminationDuringGracePeriod() async throws {
+        let state = State()
+        let controller = IdleQuitController(
+            graceInterval: .milliseconds(80),
+            isEnabled: { state.enabled },
+            snapshotProvider: {
+                IdleActivitySnapshot(
+                    visibleWindowCount: state.visibleWindows,
+                    activeOperationCount: state.activeOperations
+                )
+            },
+            onTerminate: { state.terminatedCount += 1 }
+        )
+
+        controller.evaluateIdleState()
+        #expect(controller.isGraceTimerActive == true)
+
+        try await Task.sleep(for: .milliseconds(25))
+        state.visibleWindows = 1
+        controller.cancelPendingTermination()
+        #expect(controller.isGraceTimerActive == false)
+
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(state.terminatedCount == 0)
+    }
+
+    @Test("Does not terminate while background operations remain active")
+    func respectsActiveBackgroundOperations() async throws {
+        let state = State()
+        state.activeOperations = 1
+        let controller = IdleQuitController(
+            graceInterval: .milliseconds(40),
+            isEnabled: { state.enabled },
+            snapshotProvider: {
+                IdleActivitySnapshot(
+                    visibleWindowCount: state.visibleWindows,
+                    activeOperationCount: state.activeOperations
+                )
+            },
+            onTerminate: { state.terminatedCount += 1 }
+        )
+
+        controller.evaluateIdleState()
+        #expect(controller.isGraceTimerActive == false)
+
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(state.terminatedCount == 0)
+
+        // Once the operation completes, evaluating again starts the grace timer and terminates
+        state.activeOperations = 0
+        controller.evaluateIdleState()
+        #expect(controller.isGraceTimerActive == true)
+
+        try await Task.sleep(for: .milliseconds(90))
+        #expect(state.terminatedCount == 1)
+    }
+
+    @Test("Does not terminate and cancels pending timer when preference is disabled")
+    func respectsDisabledPreference() async throws {
+        let state = State()
+        let controller = IdleQuitController(
+            graceInterval: .milliseconds(80),
+            isEnabled: { state.enabled },
+            snapshotProvider: {
+                IdleActivitySnapshot(
+                    visibleWindowCount: state.visibleWindows,
+                    activeOperationCount: state.activeOperations
+                )
+            },
+            onTerminate: { state.terminatedCount += 1 }
+        )
+
+        controller.evaluateIdleState()
+        #expect(controller.isGraceTimerActive == true)
+
+        state.enabled = false
+        controller.evaluateIdleState()
+        #expect(controller.isGraceTimerActive == false)
+
+        try await Task.sleep(for: .milliseconds(120))
+        #expect(state.terminatedCount == 0)
+    }
+}
