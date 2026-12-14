@@ -347,3 +347,263 @@ struct IntegrityTestReportSheet: View {
         .frame(width: 480)
     }
 }
+
+/// Presents Finder-triggered Archive Integrity Test in a standalone compact window
+/// without opening the main Archive browser window.
+@MainActor
+final class IntegrityTestWindowController: NSObject, NSWindowDelegate {
+    static let shared = IntegrityTestWindowController()
+
+    private(set) var window: NSWindow?
+    private var activeRunID = UUID()
+
+    func present(archiveURLs: [URL]) {
+        var seenPaths = Set<String>()
+        let supportedArchives = archiveURLs.filter { url in
+            guard !url.hasDirectoryPath, ArchiveFormat.detect(from: url) != nil else { return false }
+            return seenPaths.insert(url.standardizedFileURL.path).inserted
+        }
+        guard let firstArchive = supportedArchives.first else { return }
+
+        let runID = UUID()
+        activeRunID = runID
+
+        let rootView = StandaloneIntegrityTestView(
+            archiveURLs: supportedArchives,
+            onClose: { [weak self] in
+                self?.close()
+            }
+        )
+        .id(runID)
+
+        let hostingController = NSHostingController(rootView: rootView)
+        hostingController.sizingOptions = .preferredContentSize
+
+        let targetWindow: NSWindow
+        if let existing = window {
+            existing.contentViewController = hostingController
+            targetWindow = existing
+        } else {
+            let newWindow = NSWindow(contentViewController: hostingController)
+            newWindow.styleMask = [.titled, .closable, .miniaturizable]
+            newWindow.isReleasedWhenClosed = false
+            newWindow.delegate = self
+            window = newWindow
+            targetWindow = newWindow
+        }
+
+        targetWindow.title = supportedArchives.count == 1
+            ? "Test Archive — \(firstArchive.lastPathComponent)"
+            : "Test \(supportedArchives.count) Archives"
+        targetWindow.setContentSize(hostingController.view.fittingSize)
+        targetWindow.center()
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        targetWindow.makeKeyAndOrderFront(nil)
+    }
+
+    func close() {
+        window?.close()
+    }
+
+    nonisolated func windowWillClose(_ notification: Notification) {
+        Task { @MainActor in
+            self.window?.contentViewController = nil
+        }
+    }
+}
+
+private struct StandaloneIntegrityTestView: View {
+    let archiveURLs: [URL]
+    let onClose: () -> Void
+
+    @State private var report: IntegrityTestReport?
+    @State private var progress = OperationProgress(percentage: 0)
+    @State private var startDate = Date()
+    @State private var currentArchiveName: String?
+    @State private var passwordPrompt: PasswordPromptState?
+    @State private var errorMessage: String?
+
+    private var headerTitle: String {
+        if archiveURLs.count == 1, let first = archiveURLs.first {
+            return "Testing \(first.lastPathComponent)…"
+        }
+        return "Testing \(archiveURLs.count) Archives…"
+    }
+
+    private var subtitle: String {
+        if let currentEntry = progress.currentEntry, !currentEntry.isEmpty {
+            return currentEntry
+        }
+        return currentArchiveName ?? (archiveURLs.first?.lastPathComponent ?? "")
+    }
+
+    var body: some View {
+        Group {
+            if let report {
+                IntegrityTestReportSheet(report: report, onDismiss: onClose)
+            } else if let errorMessage {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.title2)
+                            .foregroundStyle(.red)
+                        Text("Archive Integrity Test Failed")
+                            .font(.headline)
+                    }
+                    Text(errorMessage)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    HStack {
+                        Spacer()
+                        Button("Close", action: onClose)
+                            .buttonStyle(.borderedProminent)
+                            .keyboardShortcut(.defaultAction)
+                    }
+                }
+                .padding(20)
+                .frame(width: 420)
+            } else {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "checkmark.shield.fill")
+                            .font(.title2)
+                            .foregroundStyle(.tint)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(headerTitle)
+                                .font(.headline)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Text(subtitle)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        Spacer()
+                    }
+
+                    ProgressView(value: Double(progress.percentage), total: 100)
+
+                    HStack {
+                        TimelineView(.periodic(from: startDate, by: 1)) { context in
+                            Text(ElapsedTimeFormatter.format(from: startDate, to: context.date))
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text("\(progress.percentage)%")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        Button("Cancel", role: .cancel, action: onClose)
+                            .controlSize(.small)
+                    }
+                }
+                .padding(20)
+                .frame(width: 440)
+            }
+        }
+        .sheet(item: $passwordPrompt) { promptState in
+            PasswordPromptSheet(
+                state: promptState,
+                isSubmitting: false,
+                onCancel: {
+                    resolvePendingPassword(nil)
+                },
+                onSubmit: { password in
+                    resolvePendingPassword(password)
+                }
+            )
+        }
+        .task {
+            await runIntegrityTests()
+        }
+    }
+
+    @MainActor
+    private func runIntegrityTests() async {
+        startDate = Date()
+        var results: [ArchiveIntegrityTestResult] = []
+        do {
+            let sevenZipURL = try ArchiveEngine.resolveSevenZipURL()
+            let engine = ArchiveEngine(sevenZipURL: sevenZipURL)
+            for archiveURL in archiveURLs {
+                try Task.checkCancellation()
+                currentArchiveName = archiveURL.lastPathComponent
+                if let result = try await testSingleArchiveWithPrompt(at: archiveURL, engine: engine) {
+                    results.append(result)
+                }
+            }
+            if results.isEmpty {
+                onClose()
+            } else {
+                report = IntegrityTestReport(results: results)
+            }
+        } catch is CancellationError {
+            // Closed by user
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func testSingleArchiveWithPrompt(
+        at archiveURL: URL,
+        engine: ArchiveEngine
+    ) async throws -> ArchiveIntegrityTestResult? {
+        var passwordError: String?
+        var enteredPassword: String?
+
+        while true {
+            try Task.checkCancellation()
+            do {
+                return try await engine.testArchive(
+                    at: archiveURL,
+                    password: enteredPassword,
+                    onProgress: { update in
+                        Task { @MainActor in
+                            progress = update
+                        }
+                    }
+                )
+            } catch ArchiveEngineError.passwordRequired {
+                guard let supplied = await promptForPassword(for: archiveURL, errorMessage: passwordError) else {
+                    return nil
+                }
+                enteredPassword = supplied
+                passwordError = nil
+            } catch ArchiveEngineError.wrongPassword {
+                passwordError = "Incorrect password. Please try again."
+                guard let supplied = await promptForPassword(for: archiveURL, errorMessage: passwordError) else {
+                    return nil
+                }
+                enteredPassword = supplied
+            }
+        }
+    }
+
+    @MainActor
+    private func resolvePendingPassword(_ password: String?) {
+        guard case .batchPassword(let onResult) = passwordPrompt?.mode else { return }
+        passwordPrompt = nil
+        onResult(password)
+    }
+
+    @MainActor
+    private func promptForPassword(for archiveURL: URL, errorMessage: String?) async -> String? {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                passwordPrompt = PasswordPromptState(
+                    archiveURL: archiveURL,
+                    mode: .batchPassword { password in
+                        continuation.resume(returning: password)
+                    },
+                    errorMessage: errorMessage
+                )
+            }
+        } onCancel: {
+            Task { @MainActor in
+                resolvePendingPassword(nil)
+            }
+        }
+    }
+}

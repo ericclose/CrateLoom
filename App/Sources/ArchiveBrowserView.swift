@@ -17,8 +17,6 @@ struct ArchiveBrowserView: View {
     @State private var renameText = ""
     @AppStorage("hasDismissedFinderOnboarding") private var hasDismissedFinderOnboarding = false
     @State private var finderStatus = FinderExtensionStatus.shared
-    let incomingPayloadID: UUID?
-    let consumeIncomingPayload: () -> IncomingPayload?
 
     private static let byteFormatter: ByteCountFormatter = {
         let formatter = ByteCountFormatter()
@@ -344,31 +342,6 @@ struct ArchiveBrowserView: View {
                 currentDirectoryPath = newContents.validatedDirectoryPath(currentDirectoryPath)
                 let visibleIDs = Set(newContents.entries(inDirectory: currentDirectoryPath).map(\.id))
                 selection = selection.intersection(visibleIDs)
-            }
-        }
-        .onChange(of: incomingPayloadID, initial: true) { _, newID in
-            guard newID != nil, let payload = consumeIncomingPayload() else { return }
-            switch payload.intent {
-            case .openArchive(let url):
-                Task {
-                    await viewModel.openArchive(at: url)
-                }
-            case .openOrCompress(let urls):
-                routeIncomingURLs(urls)
-            case .extractHere(let archiveURLs):
-                Task {
-                    await viewModel.extractArchivesFromFinder(archiveURLs, promptForDestination: false, strategy: .smart)
-                }
-            case .extractToFolder(let archiveURLs):
-                Task {
-                    await viewModel.extractArchivesFromFinder(archiveURLs, promptForDestination: false, strategy: .forcedFolder)
-                }
-            case .extractTo(let archiveURLs):
-                Task {
-                    await viewModel.extractArchivesFromFinder(archiveURLs, promptForDestination: true, strategy: .smart)
-                }
-            case .testArchives(let archiveURLs):
-                viewModel.testArchivesFromFinder(archiveURLs)
             }
         }
         .sheet(item: $compressionSheetViewModel) { sheetViewModel in

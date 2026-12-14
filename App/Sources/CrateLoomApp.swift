@@ -2,160 +2,243 @@ import AppKit
 import CrateLoomCore
 import SwiftUI
 
-enum IncomingIntent: Equatable {
-    case openOrCompress([URL])
+/// Manages main Archive browser windows on demand so cold launches triggered by Finder
+/// actions (Checksum, Compression, Extraction, Integrity Test) never flash an empty window.
+@MainActor
+final class BrowserWindowController {
+    static let shared = BrowserWindowController()
+
+    private struct WindowEntry {
+        let window: NSWindow
+        let viewModel: ArchiveBrowserViewModel
+        let closeObserver: NSObjectProtocol
+    }
+
+    private var entries: [ObjectIdentifier: WindowEntry] = [:]
+
+    var visibleWindowCount: Int {
+        entries.values.filter { $0.window.isVisible }.count
+    }
+
+    func openOrFocusMainWindow() {
+        if let existing = entries.values.first(where: { $0.window.isVisible }) {
+            NSApplication.shared.activate(ignoringOtherApps: true)
+            existing.window.makeKeyAndOrderFront(nil)
+            return
+        }
+        openNewWindow()
+    }
+
+    @discardableResult
+    func openNewWindow(initialArchiveURL: URL? = nil) -> ArchiveBrowserViewModel {
+        let viewModel = ArchiveBrowserViewModel()
+        let rootView = ArchiveBrowserView(viewModel: viewModel)
+        let hostingController = NSHostingController(rootView: rootView)
+
+        let window = NSWindow(contentViewController: hostingController)
+        window.title = initialArchiveURL?.lastPathComponent ?? "CrateLoom"
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        window.toolbarStyle = .unified
+        window.setContentSize(NSSize(width: 880, height: 560))
+        window.minSize = NSSize(width: 720, height: 460)
+        window.isReleasedWhenClosed = false
+        window.center()
+
+        let key = ObjectIdentifier(window)
+        let observer = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: window,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let entry = self?.entries.removeValue(forKey: key) else { return }
+                NotificationCenter.default.removeObserver(entry.closeObserver)
+                entry.viewModel.closeSession()
+                entry.window.contentViewController = nil
+            }
+        }
+
+        entries[key] = WindowEntry(window: window, viewModel: viewModel, closeObserver: observer)
+
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+
+        if let initialArchiveURL {
+            Task {
+                await viewModel.openArchive(at: initialArchiveURL)
+            }
+        }
+
+        return viewModel
+    }
+
+    func openArchive(at url: URL) {
+        let standardized = url.standardizedFileURL
+
+        if let existing = entries.values.first(where: {
+            $0.viewModel.contents?.url.standardizedFileURL == standardized
+        }) {
+            NSApplication.shared.activate(ignoringOtherApps: true)
+            existing.window.makeKeyAndOrderFront(nil)
+            return
+        }
+
+        if let reusable = entries.values.first(where: {
+            $0.window.isVisible
+                && $0.viewModel.contents == nil
+                && !$0.viewModel.isLoading
+                && !$0.viewModel.isBusy
+        }) {
+            NSApplication.shared.activate(ignoringOtherApps: true)
+            reusable.window.makeKeyAndOrderFront(nil)
+            Task {
+                await reusable.viewModel.openArchive(at: url)
+            }
+            return
+        }
+
+        openNewWindow(initialArchiveURL: url)
+    }
+
+    func openArchivePanelInFrontWindow() {
+        if let keyWindow = NSApplication.shared.keyWindow,
+           let entry = entries[ObjectIdentifier(keyWindow)] {
+            entry.viewModel.presentOpenPanel()
+            return
+        }
+        if let existing = entries.values.first(where: { $0.window.isVisible }) {
+            NSApplication.shared.activate(ignoringOtherApps: true)
+            existing.window.makeKeyAndOrderFront(nil)
+            existing.viewModel.presentOpenPanel()
+            return
+        }
+        let viewModel = openNewWindow()
+        viewModel.presentOpenPanel()
+    }
+}
+
+private enum LaunchRoute {
     case openArchive(URL)
+    case compressOptions(CompressionRequest)
+    case quickCompress(CompressionRequest)
     case extractHere([URL])
     case extractToFolder([URL])
     case extractTo([URL])
     case testArchives([URL])
-}
-
-private enum StandaloneWindowAction {
     case checksum([URL], ChecksumAlgorithm)
-    case compressOptions(CompressionRequest)
-    case quickCompress(CompressionRequest)
-}
-
-struct IncomingPayload: Equatable {
-    let id = UUID()
-    let intent: IncomingIntent
-}
-
-@MainActor
-@Observable
-final class IncomingFileDelivery {
-    static let shared = IncomingFileDelivery()
-    private(set) var pendingPayload: IncomingPayload?
-    var suppressNextEmptyMainWindow = false
-
-    func deliver(_ intent: IncomingIntent) {
-        pendingPayload = IncomingPayload(intent: intent)
-        ensureVisibleWindow()
-    }
-
-    func consume() -> IncomingPayload? {
-        guard let payload = pendingPayload else { return nil }
-        pendingPayload = nil
-        return payload
-    }
-
-    private func ensureVisibleWindow() {
-        let app = NSApplication.shared
-        app.activate(ignoringOtherApps: true)
-        if !app.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) {
-            app.sendAction(Selector(("newWindow:")), to: nil, from: nil)
-        }
-    }
 }
 
 final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
+    private var handledExternalLaunchAction = false
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         PreviewCache.purgeStaleCaches()
         EditWorkspace.purgeStaleWorkspaces()
         NSApplication.shared.servicesProvider = self
         NSUpdateDynamicServices()
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+            Task { @MainActor in
+                guard let self, !self.handledExternalLaunchAction else { return }
+                let hasAnyVisibleWindow = BrowserWindowController.shared.visibleWindowCount > 0
+                    || ChecksumWindowController.shared.window?.isVisible == true
+                    || CompressionWindowController.shared.window?.isVisible == true
+                    || ExtractionWindowController.shared.window?.isVisible == true
+                    || IntegrityTestWindowController.shared.window?.isVisible == true
+                if !hasAnyVisibleWindow {
+                    BrowserWindowController.shared.openNewWindow()
+                }
+            }
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        Task { @MainActor in
-            IncomingFileDelivery.shared.suppressNextEmptyMainWindow = false
+        if !flag {
+            Task { @MainActor in
+                BrowserWindowController.shared.openOrFocusMainWindow()
+            }
         }
         return true
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        var handoffIntent: IncomingIntent?
-        var standaloneAction: StandaloneWindowAction?
+        handledExternalLaunchAction = true
+
+        var route: LaunchRoute?
         var directURLs: [URL] = []
 
         for url in urls {
             if let action = FinderHandoff.parseAction(from: url) {
+                guard route == nil else { continue }
                 switch action {
                 case .open(let archiveURL):
-                    if handoffIntent == nil {
-                        handoffIntent = .openArchive(archiveURL)
-                    }
+                    route = .openArchive(archiveURL)
                 case .compress(let sources):
-                    if standaloneAction == nil, let request = try? CompressionRequest.makeDefault(for: sources) {
-                        standaloneAction = .compressOptions(request)
+                    if let request = try? CompressionRequest.makeDefault(for: sources) {
+                        route = .compressOptions(request)
                     }
                 case .quickCompress:
-                    if standaloneAction == nil,
-                       let request = try? FinderHandoff.makeQuickCompressionRequest(from: url)
-                    {
-                        standaloneAction = .quickCompress(request)
+                    if let request = try? FinderHandoff.makeQuickCompressionRequest(from: url) {
+                        route = .quickCompress(request)
                     }
                 case .extractHere(let archives):
-                    if handoffIntent == nil {
-                        handoffIntent = .extractHere(archives)
-                    }
+                    route = .extractHere(archives)
                 case .extractToFolder(let archives):
-                    if handoffIntent == nil {
-                        handoffIntent = .extractToFolder(archives)
-                    }
+                    route = .extractToFolder(archives)
                 case .extractTo(let archives):
-                    if handoffIntent == nil {
-                        handoffIntent = .extractTo(archives)
-                    }
+                    route = .extractTo(archives)
                 case .testArchives(let archives):
-                    if handoffIntent == nil {
-                        handoffIntent = .testArchives(archives)
-                    }
+                    route = .testArchives(archives)
                 case .checksum(let targetURLs, let algorithm):
-                    if standaloneAction == nil {
-                        standaloneAction = .checksum(targetURLs, algorithm)
-                    }
+                    route = .checksum(targetURLs, algorithm)
                 }
             } else {
                 directURLs.append(url)
             }
         }
 
-        let resolvedIntent = handoffIntent
-        let resolvedStandalone = standaloneAction
+        if route == nil, !directURLs.isEmpty {
+            if directURLs.count == 1,
+               let onlyURL = directURLs.first,
+               !onlyURL.hasDirectoryPath,
+               ArchiveFormat.detect(from: onlyURL) != nil {
+                route = .openArchive(onlyURL)
+            } else if let request = try? CompressionRequest.makeDefault(for: directURLs) {
+                route = .compressOptions(request)
+            }
+        }
+
+        guard let resolvedRoute = route else { return }
         Task { @MainActor in
-            if let resolvedStandalone {
-                Self.suppressEmptyMainWindowForStandaloneAction()
-                switch resolvedStandalone {
-                case .checksum(let targetURLs, let algorithm):
-                    ChecksumWindowController.shared.present(urls: targetURLs, algorithm: algorithm)
-                case .compressOptions(let request):
-                    CompressionWindowController.shared.presentOptions(request: request)
-                case .quickCompress(let request):
-                    CompressionWindowController.shared.presentQuickCompression(request: request)
-                }
-                Self.hideEmptyMainWindowsIfNeeded()
-            } else if let resolvedIntent {
-                IncomingFileDelivery.shared.suppressNextEmptyMainWindow = false
-                IncomingFileDelivery.shared.deliver(resolvedIntent)
-            } else if !directURLs.isEmpty {
-                IncomingFileDelivery.shared.suppressNextEmptyMainWindow = false
-                IncomingFileDelivery.shared.deliver(.openOrCompress(directURLs))
-            }
-        }
-    }
-
-    @MainActor
-    static func suppressEmptyMainWindowForStandaloneAction() {
-        IncomingFileDelivery.shared.suppressNextEmptyMainWindow = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-            IncomingFileDelivery.shared.suppressNextEmptyMainWindow = false
-        }
-    }
-
-    @MainActor
-    static func hideEmptyMainWindowsIfNeeded() {
-        let standaloneWindows: [NSWindow?] = [
-            ChecksumWindowController.shared.window,
-            CompressionWindowController.shared.window
-        ]
-        for window in NSApplication.shared.windows where window.isVisible {
-            if standaloneWindows.contains(where: { $0 === window }) {
-                continue
-            }
-            if window.title == "CrateLoom" {
-                window.close()
+            switch resolvedRoute {
+            case .openArchive(let archiveURL):
+                BrowserWindowController.shared.openArchive(at: archiveURL)
+            case .compressOptions(let request):
+                CompressionWindowController.shared.presentOptions(request: request)
+            case .quickCompress(let request):
+                CompressionWindowController.shared.presentQuickCompression(request: request)
+            case .extractHere(let archives):
+                ExtractionWindowController.shared.present(
+                    archiveURLs: archives,
+                    promptForDestination: false,
+                    strategy: .smart
+                )
+            case .extractToFolder(let archives):
+                ExtractionWindowController.shared.present(
+                    archiveURLs: archives,
+                    promptForDestination: false,
+                    strategy: .forcedFolder
+                )
+            case .extractTo(let archives):
+                ExtractionWindowController.shared.present(
+                    archiveURLs: archives,
+                    promptForDestination: true,
+                    strategy: .smart
+                )
+            case .testArchives(let archives):
+                IntegrityTestWindowController.shared.present(archiveURLs: archives)
+            case .checksum(let targetURLs, let algorithm):
+                ChecksumWindowController.shared.present(urls: targetURLs, algorithm: algorithm)
             }
         }
     }
@@ -165,6 +248,8 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
         userData: String?,
         error: AutoreleasingUnsafeMutablePointer<NSString?>
     ) {
+        handledExternalLaunchAction = true
+
         let urls = pboard.readObjects(
             forClasses: [NSURL.self],
             options: [.urlReadingFileURLsOnly: true]
@@ -176,49 +261,7 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
         }
 
         Task { @MainActor in
-            Self.suppressEmptyMainWindowForStandaloneAction()
             CompressionWindowController.shared.presentOptions(request: request)
-            Self.hideEmptyMainWindowsIfNeeded()
-        }
-    }
-}
-
-private struct OpenArchiveActionKey: FocusedValueKey {
-    typealias Value = () -> Void
-}
-
-private extension FocusedValues {
-    var openArchiveAction: (() -> Void)? {
-        get { self[OpenArchiveActionKey.self] }
-        set { self[OpenArchiveActionKey.self] = newValue }
-    }
-}
-
-private struct ArchiveBrowserWindow: View {
-    @State private var viewModel = ArchiveBrowserViewModel()
-    @State private var incomingDelivery = IncomingFileDelivery.shared
-
-    var body: some View {
-        ArchiveBrowserView(
-            viewModel: viewModel,
-            incomingPayloadID: incomingDelivery.pendingPayload?.id,
-            consumeIncomingPayload: { incomingDelivery.consume() }
-        )
-        .focusedSceneValue(\.openArchiveAction) {
-            viewModel.presentOpenPanel()
-        }
-        .onAppear {
-            if incomingDelivery.suppressNextEmptyMainWindow,
-               viewModel.contents == nil,
-               incomingDelivery.pendingPayload == nil {
-                incomingDelivery.suppressNextEmptyMainWindow = false
-                DispatchQueue.main.async {
-                    CrateLoomAppDelegate.hideEmptyMainWindowsIfNeeded()
-                }
-            }
-        }
-        .onDisappear {
-            viewModel.closeSession()
         }
     }
 }
@@ -226,24 +269,23 @@ private struct ArchiveBrowserWindow: View {
 @main
 struct CrateLoomApp: App {
     @NSApplicationDelegateAdaptor(CrateLoomAppDelegate.self) private var appDelegate
-    @FocusedValue(\.openArchiveAction) private var openArchiveAction
 
     var body: some Scene {
-        WindowGroup {
-            ArchiveBrowserWindow()
-        }
-        .commands {
-            CommandGroup(after: .newItem) {
-                Button("Open Archive…") {
-                    openArchiveAction?()
-                }
-                .keyboardShortcut("o", modifiers: .command)
-                .disabled(openArchiveAction == nil)
-            }
-        }
-
         Settings {
             FinderIntegrationSettingsView()
+        }
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("New Window") {
+                    BrowserWindowController.shared.openNewWindow()
+                }
+                .keyboardShortcut("n", modifiers: .command)
+
+                Button("Open Archive…") {
+                    BrowserWindowController.shared.openArchivePanelInFrontWindow()
+                }
+                .keyboardShortcut("o", modifiers: .command)
+            }
         }
     }
 }
