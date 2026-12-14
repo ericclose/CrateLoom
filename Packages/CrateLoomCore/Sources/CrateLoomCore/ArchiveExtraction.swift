@@ -45,7 +45,9 @@ extension ArchiveEngine {
                 return placed
             } else {
                 let folderName = ArchiveFormat.stripArchiveExtension(from: archiveURL.lastPathComponent)
-                let wrappedStage = stagingRoot.appendingPathComponent(folderName, isDirectory: true)
+                let wrappedStage = stagingRoot
+                    .appendingPathComponent("wrapped", isDirectory: true)
+                    .appendingPathComponent(folderName, isDirectory: true)
                 try fm.createDirectory(at: wrappedStage, withIntermediateDirectories: true)
                 for entryURL in stagedTopLevel {
                     try Task.checkCancellation()

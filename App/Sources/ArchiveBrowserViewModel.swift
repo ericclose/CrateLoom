@@ -36,6 +36,10 @@ final class ArchiveBrowserViewModel {
     }
 
     func openArchive(at url: URL, filenameEncoding: FilenameEncoding = .automatic) async {
+        guard !isBusy else {
+            errorMessage = "Another operation is currently in progress. Please wait for it to finish."
+            return
+        }
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
@@ -102,6 +106,11 @@ final class ArchiveBrowserViewModel {
                  .unlockAndCreateFolder,
                  .unlockAndEditEntry:
                 try await unlockActiveSession(with: password)
+            case .batchPassword(let onResult):
+                passwordPrompt = nil
+                isUnlocking = false
+                onResult(password)
+                return
             }
             passwordPrompt = nil
             isUnlocking = false
@@ -138,10 +147,17 @@ final class ArchiveBrowserViewModel {
             createFolder(named: name, in: targetDirectory)
         case .unlockAndEditEntry(let entry):
             await openEntryForEditing(entry)
+        case .batchPassword:
+            break
         }
     }
 
     func cancelPasswordPrompt() {
+        if case .batchPassword(let onResult) = passwordPrompt?.mode {
+            passwordPrompt = nil
+            onResult(nil)
+            return
+        }
         passwordPrompt = nil
     }
 
@@ -243,18 +259,11 @@ final class ArchiveBrowserViewModel {
                     let destination = chosenDestination ?? archiveURL.deletingLastPathComponent()
                     let batchSession = ArchiveSession(archiveURL: archiveURL, engine: engine)
                     do {
-                        _ = try await batchSession.open(filenameEncoding: .automatic)
-                        let extracted = try await batchSession.extractAll(
+                        let extracted = try await self.extractBatchArchive(
+                            session: batchSession,
+                            archiveURL: archiveURL,
                             to: destination,
-                            strategy: strategy,
-                            onProgress: { update in
-                                Task { @MainActor [weak self] in
-                                    self?.operationProgress = update
-                                }
-                            },
-                            onConflict: { conflict in
-                                await self.promptForConflict(conflict)
-                            }
+                            strategy: strategy
                         )
                         extractedRoots.append(contentsOf: extracted)
                         await batchSession.close()
@@ -271,6 +280,58 @@ final class ArchiveBrowserViewModel {
             if !extractedRoots.isEmpty {
                 NSWorkspace.shared.activateFileViewerSelecting(extractedRoots)
             }
+        }
+    }
+
+    private func extractBatchArchive(
+        session batchSession: ArchiveSession,
+        archiveURL: URL,
+        to destination: URL,
+        strategy: ExtractionStrategy
+    ) async throws -> [URL] {
+        var passwordError: String?
+        var enteredPassword: String?
+
+        while true {
+            do {
+                _ = try await batchSession.open(password: enteredPassword, filenameEncoding: .automatic)
+                return try await batchSession.extractAll(
+                    to: destination,
+                    strategy: strategy,
+                    onProgress: { update in
+                        Task { @MainActor [weak self] in
+                            self?.operationProgress = update
+                        }
+                    },
+                    onConflict: { conflict in
+                        await self.promptForConflict(conflict)
+                    }
+                )
+            } catch ArchiveEngineError.passwordRequired {
+                guard let supplied = await promptForBatchPassword(for: archiveURL, errorMessage: passwordError) else {
+                    return []
+                }
+                enteredPassword = supplied
+                passwordError = nil
+            } catch ArchiveEngineError.wrongPassword {
+                passwordError = "Incorrect password. Please try again."
+                guard let supplied = await promptForBatchPassword(for: archiveURL, errorMessage: passwordError) else {
+                    return []
+                }
+                enteredPassword = supplied
+            }
+        }
+    }
+
+    private func promptForBatchPassword(for archiveURL: URL, errorMessage: String?) async -> String? {
+        await withCheckedContinuation { continuation in
+            passwordPrompt = PasswordPromptState(
+                archiveURL: archiveURL,
+                mode: .batchPassword { password in
+                    continuation.resume(returning: password)
+                },
+                errorMessage: errorMessage
+            )
         }
     }
 

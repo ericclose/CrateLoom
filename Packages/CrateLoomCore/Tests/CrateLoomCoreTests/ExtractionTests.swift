@@ -65,6 +65,18 @@ struct ExtractionTests {
         )
         #expect(forcedSecond.map(\.lastPathComponent) == ["single-root (2)"])
         #expect(FileManager.default.fileExists(atPath: destForced.appendingPathComponent("single-root (2)/MyApp/app.txt").path))
+
+        // Regression: an Archive named "payload.zip" must not collide with internal staging "payload" directory
+        let payloadNamedZip = tempDir.appendingPathComponent("payload.zip")
+        try FileManager.default.copyItem(at: singleZip, to: payloadNamedZip)
+        let destPayload = tempDir.appendingPathComponent("dest-payload", isDirectory: true)
+        let payloadExtracted = try await engine.extractAll(
+            from: payloadNamedZip,
+            to: destPayload,
+            strategy: .forcedFolder
+        )
+        #expect(payloadExtracted.map(\.lastPathComponent) == ["payload"])
+        #expect(FileManager.default.fileExists(atPath: destPayload.appendingPathComponent("payload/MyApp/app.txt").path))
     }
 
     @Test("Selectively extracts chosen Entries directly into destination without unpacking full Archive")
