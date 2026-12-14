@@ -26,11 +26,38 @@ struct ArchiveBrowserView: View {
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 if let contents = viewModel.contents {
+                    if !contents.isEditable {
+                        Label("Read-Only", systemImage: "lock.fill")
+                            .font(.caption)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(.orange.opacity(0.18), in: Capsule())
+                            .foregroundStyle(.orange)
+                            .help("Read-Only Archive: browsing and extraction only")
+                    }
+
                     Text(contents.format.rawValue.uppercased())
                         .font(.caption.monospaced())
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(.quaternary, in: Capsule())
+
+                    if contents.format == .zip {
+                        Picker("Encoding", selection: Binding(
+                            get: { viewModel.selectedEncoding },
+                            set: { newEncoding in
+                                Task {
+                                    await viewModel.reload(with: newEncoding)
+                                }
+                            }
+                        )) {
+                            ForEach(FilenameEncoding.allCases) { encoding in
+                                Text(encoding.displayName).tag(encoding)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .help("Filename encoding for legacy ZIP archives")
+                    }
                 }
                 Button {
                     viewModel.presentOpenPanel()
@@ -56,7 +83,7 @@ struct ArchiveBrowserView: View {
         ContentUnavailableView {
             Label("No Archive Open", systemImage: "archivebox")
         } description: {
-            Text("Open a .zip or .7z Archive to browse its Entries.")
+            Text("Open a .zip, .7z, .tar.*, or .rar Archive to browse its Entries.")
         } actions: {
             Button("Open Archive…") {
                 viewModel.presentOpenPanel()

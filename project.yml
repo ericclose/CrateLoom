@@ -36,6 +36,20 @@ targets:
             LSHandlerRank: Alternate
             LSItemContentTypes:
               - org.7-zip.7-zip-archive
+          - CFBundleTypeName: TAR Archive
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.tar-archive
+              - org.gnu.gnu-zip-archive
+              - public.bzip2-archive
+              - org.tukaani.xz-archive
+              - com.facebook.zstd-archive
+          - CFBundleTypeName: RAR Archive
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - com.rarlab.rar-archive
         UTImportedTypeDeclarations:
           - UTTypeIdentifier: org.7-zip.7-zip-archive
             UTTypeDescription: 7-Zip Archive
@@ -45,6 +59,23 @@ targets:
             UTTypeTagSpecification:
               public.filename-extension:
                 - 7z
+          - UTTypeIdentifier: com.rarlab.rar-archive
+            UTTypeDescription: RAR Archive
+            UTTypeConformsTo:
+              - public.data
+              - public.archive
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - rar
+          - UTTypeIdentifier: com.facebook.zstd-archive
+            UTTypeDescription: Zstandard Archive
+            UTTypeConformsTo:
+              - public.data
+              - public.archive
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - zst
+                - tzst
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.crateloom.app

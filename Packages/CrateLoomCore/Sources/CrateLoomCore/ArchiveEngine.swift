@@ -3,13 +3,54 @@ import Foundation
 public enum ArchiveFormat: String, Sendable, Equatable, CaseIterable {
     case zip
     case sevenZip = "7z"
+    case tar
+    case tarGz = "tar.gz"
+    case tarBz2 = "tar.bz2"
+    case tarXz = "tar.xz"
+    case tarZst = "tar.zst"
+    case rar
+
+    public var isEditable: Bool {
+        switch self {
+        case .zip, .sevenZip:
+            return true
+        case .tar, .tarGz, .tarBz2, .tarXz, .tarZst, .rar:
+            return false
+        }
+    }
+
+    var isCompressedTar: Bool {
+        switch self {
+        case .tarGz, .tarBz2, .tarXz, .tarZst:
+            return true
+        case .zip, .sevenZip, .tar, .rar:
+            return false
+        }
+    }
 
     public static func detect(from url: URL) -> ArchiveFormat? {
+        let lowerName = url.lastPathComponent.lowercased()
+        if lowerName.hasSuffix(".tar.gz") || lowerName.hasSuffix(".tgz") {
+            return .tarGz
+        }
+        if lowerName.hasSuffix(".tar.bz2") || lowerName.hasSuffix(".tbz2") {
+            return .tarBz2
+        }
+        if lowerName.hasSuffix(".tar.xz") || lowerName.hasSuffix(".txz") {
+            return .tarXz
+        }
+        if lowerName.hasSuffix(".tar.zst") || lowerName.hasSuffix(".tzst") {
+            return .tarZst
+        }
         switch url.pathExtension.lowercased() {
         case "zip":
             return .zip
         case "7z":
             return .sevenZip
+        case "tar":
+            return .tar
+        case "rar":
+            return .rar
         default:
             return nil
         }
@@ -48,15 +89,20 @@ public struct ArchiveEntry: Sendable, Equatable, Identifiable {
 public struct ArchiveContents: Sendable, Equatable {
     public let url: URL
     public let format: ArchiveFormat
+    public let filenameEncoding: FilenameEncoding
     public let rootEntries: [ArchiveEntry]
+
+    public var isEditable: Bool { format.isEditable }
 
     public init(
         url: URL,
         format: ArchiveFormat,
+        filenameEncoding: FilenameEncoding = .automatic,
         rootEntries: [ArchiveEntry]
     ) {
         self.url = url
         self.format = format
+        self.filenameEncoding = filenameEncoding
         self.rootEntries = rootEntries
     }
 }
@@ -96,15 +142,27 @@ public struct ArchiveEngine: Sendable {
         throw ArchiveEngineError.sevenZipNotFound(bundled)
     }
 
-    public func openArchive(at url: URL) async throws -> ArchiveContents {
+    public func openArchive(
+        at url: URL,
+        filenameEncoding: FilenameEncoding = .automatic
+    ) async throws -> ArchiveContents {
         guard let format = ArchiveFormat.detect(from: url) else {
             throw ArchiveEngineError.unsupportedFormat(url)
         }
 
-        let result = try await SevenZipRunner.run(
-            executableURL: sevenZipURL,
-            arguments: ["l", "-slt", url.path]
-        )
+        let result: SevenZipProcessResult
+        if format.isCompressedTar {
+            result = try await SevenZipRunner.runPiped(
+                executableURL: sevenZipURL,
+                firstArguments: ["x", "-so", url.path],
+                secondArguments: ["l", "-slt", "-si", "-ttar"]
+            )
+        } else {
+            result = try await SevenZipRunner.run(
+                executableURL: sevenZipURL,
+                arguments: ["l", "-slt", url.path]
+            )
+        }
 
         guard result.exitCode == 0 else {
             let stderr = String(data: result.stderr, encoding: .utf8)
@@ -114,12 +172,16 @@ public struct ArchiveEngine: Sendable {
         }
 
         let output = String(decoding: result.stdout, as: UTF8.self)
-        let flatEntries = SevenZipListingParser.parse(output)
+        var flatEntries = SevenZipListingParser.parse(output)
+        if format == .zip {
+            flatEntries = ZipFilenameDecoder.apply(encoding: filenameEncoding, to: flatEntries, zipURL: url)
+        }
         let rootEntries = EntryTreeBuilder.build(from: flatEntries)
 
         return ArchiveContents(
             url: url,
             format: format,
+            filenameEncoding: filenameEncoding,
             rootEntries: rootEntries
         )
     }

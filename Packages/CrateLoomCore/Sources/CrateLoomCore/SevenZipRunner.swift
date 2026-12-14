@@ -52,6 +52,80 @@ enum SevenZipRunner {
         }
     }
 
+    static func runPiped(
+        executableURL: URL,
+        firstArguments: [String],
+        secondArguments: [String]
+    ) async throws -> SevenZipProcessResult {
+        guard FileManager.default.isExecutableFile(atPath: executableURL.path) else {
+            throw ArchiveEngineError.sevenZipNotFound(executableURL)
+        }
+
+        return try await withCheckedThrowingContinuation { continuation in
+            let first = Process()
+            first.executableURL = executableURL
+            first.arguments = firstArguments
+
+            let second = Process()
+            second.executableURL = executableURL
+            second.arguments = secondArguments
+
+            let bridgePipe = Pipe()
+            let firstStderrPipe = Pipe()
+            let secondStdoutPipe = Pipe()
+            let secondStderrPipe = Pipe()
+
+            first.standardOutput = bridgePipe
+            first.standardError = firstStderrPipe
+            second.standardInput = bridgePipe
+            second.standardOutput = secondStdoutPipe
+            second.standardError = secondStderrPipe
+
+            let firstStderrBox = LockedDataBox()
+            let secondStdoutBox = LockedDataBox()
+            let secondStderrBox = LockedDataBox()
+
+            let readGroup = DispatchGroup()
+            drain(pipe: firstStderrPipe, into: firstStderrBox, group: readGroup)
+            drain(pipe: secondStdoutPipe, into: secondStdoutBox, group: readGroup)
+            drain(pipe: secondStderrPipe, into: secondStderrBox, group: readGroup)
+
+            let processGroup = DispatchGroup()
+            processGroup.enter()
+            first.terminationHandler = { _ in processGroup.leave() }
+            processGroup.enter()
+            second.terminationHandler = { _ in processGroup.leave() }
+
+            do {
+                try first.run()
+                try second.run()
+                // Close parent's copies of bridge pipe handles so EOF propagates cleanly
+                try? bridgePipe.fileHandleForWriting.close()
+                try? bridgePipe.fileHandleForReading.close()
+            } catch {
+                if first.isRunning { first.terminate() }
+                if second.isRunning { second.terminate() }
+                try? bridgePipe.fileHandleForWriting.close()
+                try? bridgePipe.fileHandleForReading.close()
+                continuation.resume(throwing: error)
+                return
+            }
+
+            processGroup.notify(queue: .global(qos: .userInitiated)) {
+                readGroup.notify(queue: .global(qos: .userInitiated)) {
+                    let exitCode = first.terminationStatus != 0 ? first.terminationStatus : second.terminationStatus
+                    var combinedStderr = firstStderrBox.get()
+                    combinedStderr.append(secondStderrBox.get())
+                    continuation.resume(returning: SevenZipProcessResult(
+                        exitCode: exitCode,
+                        stdout: secondStdoutBox.get(),
+                        stderr: combinedStderr
+                    ))
+                }
+            }
+        }
+    }
+
     private static func drain(pipe: Pipe, into box: LockedDataBox, group: DispatchGroup) {
         group.enter()
         DispatchQueue.global(qos: .userInitiated).async {

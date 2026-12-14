@@ -65,7 +65,7 @@ enum SevenZipListingParser {
         return entries
     }
 
-    private static func normalizePath(_ rawPath: String) -> String {
+    static func normalizePath(_ rawPath: String) -> String {
         var path = rawPath.replacingOccurrences(of: "\\", with: "/")
         while path.hasPrefix("./") {
             path.removeFirst(2)
