@@ -166,6 +166,8 @@ public enum ArchiveEngineError: Error, Equatable, LocalizedError {
     case emptySources
     case cannotPreviewDirectory(String)
     case entryNotFound(String)
+    case readOnlyArchive(URL)
+    case invalidEntryName(String)
     case passwordRequired(URL)
     case wrongPassword(URL)
     case processFailed(exitCode: Int32, stderr: String)
@@ -182,6 +184,10 @@ public enum ArchiveEngineError: Error, Equatable, LocalizedError {
             return "Cannot preview directory: \(path)"
         case .entryNotFound(let path):
             return "Entry not found in archive: \(path)"
+        case .readOnlyArchive(let url):
+            return "\(url.lastPathComponent) is a Read-Only Archive and cannot be modified."
+        case .invalidEntryName(let name):
+            return "Invalid entry name: \(name)"
         case .passwordRequired(let url):
             return "Password required to open \(url.lastPathComponent)."
         case .wrongPassword(let url):

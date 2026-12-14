@@ -134,6 +134,7 @@ enum SevenZipRunner {
     static func runStreaming(
         executableURL: URL,
         arguments: [String],
+        currentDirectoryURL: URL? = nil,
         onOutputChunk: (@Sendable (String) -> Void)?
     ) async throws -> SevenZipProcessResult {
         guard FileManager.default.isExecutableFile(atPath: executableURL.path) else {
@@ -149,6 +150,7 @@ enum SevenZipRunner {
                 let process = Process()
                 process.executableURL = executableURL
                 process.arguments = arguments
+                process.currentDirectoryURL = currentDirectoryURL
 
                 let stdoutPipe = Pipe()
                 let stderrPipe = Pipe()

@@ -112,6 +112,76 @@ public actor ArchiveSession {
         )
     }
 
+    public func addSources(
+        _ sources: [URL],
+        into targetDirectoryPath: String = "",
+        filenameEncoding: FilenameEncoding = .automatic,
+        onProgress: (@Sendable (OperationProgress) -> Void)? = nil,
+        onConflict: ConflictHandler? = nil
+    ) async throws -> ArchiveContents {
+        try requireUnlockedIfEncrypted()
+        try await engine.addSources(
+            sources,
+            into: targetDirectoryPath,
+            in: archiveURL,
+            password: verifiedPassword,
+            onProgress: onProgress,
+            onConflict: onConflict
+        )
+        return try await open(filenameEncoding: filenameEncoding)
+    }
+
+    public func deleteEntries(
+        _ entryPaths: [String],
+        filenameEncoding: FilenameEncoding = .automatic,
+        onProgress: (@Sendable (OperationProgress) -> Void)? = nil
+    ) async throws -> ArchiveContents {
+        try requireUnlockedIfEncrypted()
+        try await engine.deleteEntries(
+            entryPaths,
+            from: archiveURL,
+            password: verifiedPassword,
+            onProgress: onProgress
+        )
+        return try await open(filenameEncoding: filenameEncoding)
+    }
+
+    public func renameEntry(
+        at oldPath: String,
+        to newName: String,
+        filenameEncoding: FilenameEncoding = .automatic
+    ) async throws -> ArchiveContents {
+        try requireUnlockedIfEncrypted()
+        try await engine.renameEntry(
+            at: oldPath,
+            to: newName,
+            in: archiveURL,
+            password: verifiedPassword
+        )
+        return try await open(filenameEncoding: filenameEncoding)
+    }
+
+    public func createFolder(
+        named folderName: String,
+        in targetDirectoryPath: String = "",
+        filenameEncoding: FilenameEncoding = .automatic
+    ) async throws -> ArchiveContents {
+        try requireUnlockedIfEncrypted()
+        try await engine.createFolder(
+            named: folderName,
+            in: targetDirectoryPath,
+            of: archiveURL,
+            password: verifiedPassword
+        )
+        return try await open(filenameEncoding: filenameEncoding)
+    }
+
+    private func requireUnlockedIfEncrypted() throws {
+        if lastHasEncryptedEntries && verifiedPassword == nil {
+            throw ArchiveEngineError.passwordRequired(archiveURL)
+        }
+    }
+
     public func close() {
         verifiedPassword = nil
         lastHasEncryptedEntries = false

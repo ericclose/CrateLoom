@@ -8,6 +8,10 @@ struct ArchiveBrowserView: View {
     @State private var selection: Set<ArchiveEntry.ID> = []
     @State private var compressionSheetViewModel: CompressionSheetViewModel?
     @State private var isDropTargeted = false
+    @State private var isShowingNewFolderAlert = false
+    @State private var newFolderName = ""
+    @State private var renamingEntry: ArchiveEntry?
+    @State private var renameText = ""
     @AppStorage("hasDismissedFinderOnboarding") private var hasDismissedFinderOnboarding = false
     @State private var finderStatus = FinderExtensionStatus.shared
     let incomingPayloadID: UUID?
@@ -44,22 +48,22 @@ struct ArchiveBrowserView: View {
                 }
             }
 
-            if viewModel.isExtracting {
+            if viewModel.isBusy {
                 Divider()
                 HStack(spacing: 12) {
-                    ProgressView(value: Double(viewModel.extractionProgress.percentage), total: 100)
+                    ProgressView(value: Double(viewModel.operationProgress.percentage), total: 100)
                         .frame(width: 180)
-                    Text(viewModel.extractionProgress.currentEntry ?? "Extracting…")
+                    Text(viewModel.operationProgress.currentEntry ?? viewModel.busyLabel)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Spacer()
-                    Text("\(viewModel.extractionProgress.percentage)%")
+                    Text("\(viewModel.operationProgress.percentage)%")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                     Button("Cancel") {
-                        viewModel.cancelExtraction()
+                        viewModel.cancelActiveOperation()
                     }
                     .controlSize(.small)
                 }
@@ -120,7 +124,7 @@ struct ArchiveBrowserView: View {
                     } label: {
                         Label("Extract All", systemImage: "arrow.down.doc")
                     }
-                    .disabled(viewModel.isExtracting)
+                    .disabled(viewModel.isBusy)
                     .help("Smart Extraction of the entire Archive")
 
                     if !selection.isEmpty {
@@ -129,8 +133,39 @@ struct ArchiveBrowserView: View {
                         } label: {
                             Label("Extract Selected", systemImage: "square.and.arrow.up")
                         }
-                        .disabled(viewModel.isExtracting)
+                        .disabled(viewModel.isBusy)
                         .help("Extract only the selected Entries")
+                    }
+
+                    if contents.isEditable {
+                        Button {
+                            viewModel.presentAddFilesPanel(targetDirectory: selectedTargetDirectory)
+                        } label: {
+                            Label("Add Files", systemImage: "plus.circle")
+                        }
+                        .disabled(viewModel.isBusy)
+                        .help("Add files or folders into this Archive")
+
+                        Button {
+                            newFolderName = ""
+                            isShowingNewFolderAlert = true
+                        } label: {
+                            Label("New Folder", systemImage: "folder.badge.plus")
+                        }
+                        .disabled(viewModel.isBusy)
+                        .help("Create a new folder inside this Archive")
+
+                        if !selection.isEmpty {
+                            Button(role: .destructive) {
+                                let paths = Array(selection)
+                                selection.removeAll()
+                                viewModel.deleteEntries(paths)
+                            } label: {
+                                Label("Delete", systemImage: "trash")
+                            }
+                            .disabled(viewModel.isBusy)
+                            .help("Delete selected Entries from this Archive")
+                        }
                     }
 
                     Text(contents.format.rawValue.uppercased())
@@ -175,18 +210,47 @@ struct ArchiveBrowserView: View {
         }
         .overlay {
             if isDropTargeted {
+                let isEditableOpen = viewModel.contents?.isEditable == true
                 RoundedRectangle(cornerRadius: 12)
                     .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [8, 4]))
                     .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
                     .overlay {
-                        Label("Drop to Open Archive or Compress", systemImage: "arrow.down.doc")
-                            .font(.headline)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
-                            .background(.regularMaterial, in: Capsule())
+                        Label(
+                            isEditableOpen ? "Drop to Add to Archive" : "Drop to Open Archive or Compress",
+                            systemImage: isEditableOpen ? "plus.rectangle.on.folder" : "arrow.down.doc"
+                        )
+                        .font(.headline)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(.regularMaterial, in: Capsule())
                     }
                     .padding(12)
             }
+        }
+        .alert("New Folder", isPresented: $isShowingNewFolderAlert) {
+            TextField("Folder Name", text: $newFolderName)
+            Button("Cancel", role: .cancel) {}
+            Button("Create") {
+                viewModel.createFolder(named: newFolderName, in: selectedTargetDirectory)
+            }
+            .disabled(newFolderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .alert(
+            "Rename Entry",
+            isPresented: Binding(
+                get: { renamingEntry != nil },
+                set: { if !$0 { renamingEntry = nil } }
+            )
+        ) {
+            TextField("New Name", text: $renameText)
+            Button("Cancel", role: .cancel) { renamingEntry = nil }
+            Button("Rename") {
+                if let target = renamingEntry {
+                    viewModel.renameEntry(at: target.path, to: renameText)
+                }
+                renamingEntry = nil
+            }
+            .disabled(renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
             handleDroppedProviders(providers)
@@ -243,6 +307,17 @@ struct ArchiveBrowserView: View {
         }
     }
 
+    private var selectedTargetDirectory: String {
+        guard selection.count == 1, let onlyID = selection.first, let entry = viewModel.entry(for: onlyID) else {
+            return ""
+        }
+        if entry.isDirectory {
+            return entry.path
+        }
+        let parent = (entry.path as NSString).deletingLastPathComponent
+        return parent == "." ? "" : parent
+    }
+
     private func routeIncomingURLs(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
         if urls.count == 1, let single = urls.first, ArchiveFormat.detect(from: single) != nil {
@@ -276,7 +351,11 @@ struct ArchiveBrowserView: View {
             }
             if !urls.isEmpty {
                 await MainActor.run {
-                    routeIncomingURLs(urls)
+                    if viewModel.contents?.isEditable == true {
+                        viewModel.addSources(urls, into: selectedTargetDirectory)
+                    } else {
+                        routeIncomingURLs(urls)
+                    }
                 }
             }
         }
@@ -367,6 +446,34 @@ struct ArchiveBrowserView: View {
                 TableRow(entry)
                     .itemProvider {
                         viewModel.makeDragItemProvider(for: entry)
+                    }
+                    .contextMenu {
+                        if !entry.isDirectory {
+                            Button("Quick Look") {
+                                Task { await viewModel.previewEntry(entry) }
+                            }
+                        }
+                        Button("Extract…") {
+                            viewModel.presentExtractSelectedPanel(entryIDs: [entry.id])
+                        }
+                        if contents.isEditable {
+                            Divider()
+                            Button("Rename…") {
+                                renameText = entry.name
+                                renamingEntry = entry
+                            }
+                            if entry.isDirectory {
+                                Button("New Folder Inside…") {
+                                    selection = [entry.id]
+                                    newFolderName = ""
+                                    isShowingNewFolderAlert = true
+                                }
+                            }
+                            Button("Delete", role: .destructive) {
+                                selection.remove(entry.id)
+                                viewModel.deleteEntries([entry.path])
+                            }
+                        }
                     }
             }
         }

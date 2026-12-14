@@ -1,0 +1,318 @@
+import Foundation
+
+extension ArchiveEngine {
+    public func addSources(
+        _ sources: [URL],
+        into targetDirectoryPath: String = "",
+        in archiveURL: URL,
+        password: String? = nil,
+        onProgress: (@Sendable (OperationProgress) -> Void)? = nil,
+        onConflict: ConflictHandler? = nil
+    ) async throws {
+        guard !sources.isEmpty else {
+            throw ArchiveEngineError.emptySources
+        }
+        let format = try requireEditableFormat(for: archiveURL)
+
+        try await performAtomicEdit(on: archiveURL) { tempArchiveURL in
+            let currentContents = try await openArchive(at: tempArchiveURL, password: password)
+            let existingPaths = Self.collectAllPaths(in: currentContents.rootEntries)
+            let normalizedTarget = SevenZipListingParser.normalizePath(targetDirectoryPath)
+
+            let fm = FileManager.default
+            let stageDir = archiveURL.deletingLastPathComponent()
+                .appendingPathComponent(".CrateLoom-StageAdd-\(UUID().uuidString)", isDirectory: true)
+            try fm.createDirectory(at: stageDir, withIntermediateDirectories: true)
+            defer { try? fm.removeItem(at: stageDir) }
+
+            let destFolderInStage = normalizedTarget.isEmpty
+                ? stageDir
+                : stageDir.appendingPathComponent(normalizedTarget, isDirectory: true)
+            try fm.createDirectory(at: destFolderInStage, withIntermediateDirectories: true)
+
+            let resolver = ConflictResolver(handler: onConflict)
+            var stagedRelativePaths: [String] = []
+            var pathsToDeleteBeforeAdd: [String] = []
+
+            for source in sources {
+                try Task.checkCancellation()
+                let baseName = source.lastPathComponent
+                let candidateArchivePath = normalizedTarget.isEmpty ? baseName : "\(normalizedTarget)/\(baseName)"
+
+                let finalName: String
+                if existingPaths.contains(candidateArchivePath) {
+                    var isDir: ObjCBool = false
+                    fm.fileExists(atPath: source.path, isDirectory: &isDir)
+                    let conflict = FileConflict(
+                        name: baseName,
+                        destinationPath: candidateArchivePath,
+                        isDirectory: isDir.boolValue
+                    )
+                    switch await resolver.resolve(conflict) {
+                    case .replace:
+                        finalName = baseName
+                        pathsToDeleteBeforeAdd.append(candidateArchivePath)
+                    case .keepBoth:
+                        finalName = Self.uniqueEntryName(
+                            baseName: baseName,
+                            in: normalizedTarget,
+                            existingPaths: existingPaths,
+                            isDirectory: isDir.boolValue
+                        )
+                    case .skip:
+                        continue
+                    }
+                } else {
+                    finalName = baseName
+                }
+
+                let stagedItemURL = destFolderInStage.appendingPathComponent(finalName)
+                try fm.copyItem(at: source, to: stagedItemURL)
+                let relPath = normalizedTarget.isEmpty ? finalName : "\(normalizedTarget)/\(finalName)"
+                stagedRelativePaths.append(relPath)
+            }
+
+            guard !stagedRelativePaths.isEmpty else { return }
+
+            if !pathsToDeleteBeforeAdd.isEmpty {
+                var delArgs = ["d"]
+                if let password, !password.isEmpty {
+                    delArgs.append("-p\(password)")
+                }
+                delArgs.append(contentsOf: [tempArchiveURL.path, "--"])
+                delArgs.append(contentsOf: pathsToDeleteBeforeAdd)
+                let delResult = try await SevenZipRunner.runStreaming(
+                    executableURL: sevenZipURL,
+                    arguments: delArgs,
+                    onOutputChunk: nil
+                )
+                guard delResult.exitCode == 0 else {
+                    throw classifyFailure(result: delResult, archiveURL: archiveURL, passwordProvided: password != nil)
+                }
+            }
+
+            var addArgs = ["a", "-t\(format.rawValue)", "-bsp1", "-bb1"]
+            if let password, !password.isEmpty {
+                switch format {
+                case .zip:
+                    addArgs.append("-mem=AES256")
+                case .sevenZip:
+                    addArgs.append("-mhe=on")
+                default:
+                    break
+                }
+                addArgs.append("-p\(password)")
+            }
+            addArgs.append(tempArchiveURL.path)
+            addArgs.append(contentsOf: stagedRelativePaths)
+
+            let progressTracker = SevenZipProgressTracker(onProgress: onProgress)
+            let chunkHandler: (@Sendable (String) -> Void)?
+            if onProgress != nil {
+                chunkHandler = { chunk in progressTracker.consume(chunk) }
+            } else {
+                chunkHandler = nil
+            }
+
+            let addResult = try await SevenZipRunner.runStreaming(
+                executableURL: sevenZipURL,
+                arguments: addArgs,
+                currentDirectoryURL: stageDir,
+                onOutputChunk: chunkHandler
+            )
+            try Task.checkCancellation()
+            guard addResult.exitCode == 0 else {
+                throw classifyFailure(result: addResult, archiveURL: archiveURL, passwordProvided: password != nil)
+            }
+            progressTracker.finish()
+        }
+    }
+
+    public func deleteEntries(
+        _ entryPaths: [String],
+        from archiveURL: URL,
+        password: String? = nil,
+        onProgress: (@Sendable (OperationProgress) -> Void)? = nil
+    ) async throws {
+        guard !entryPaths.isEmpty else {
+            throw ArchiveEngineError.emptySources
+        }
+        _ = try requireEditableFormat(for: archiveURL)
+
+        try await performAtomicEdit(on: archiveURL) { tempArchiveURL in
+            var args = ["d", "-bsp1", "-bb1"]
+            if let password, !password.isEmpty {
+                args.append("-p\(password)")
+            }
+            args.append(contentsOf: [tempArchiveURL.path, "--"])
+            args.append(contentsOf: entryPaths)
+
+            let progressTracker = SevenZipProgressTracker(onProgress: onProgress)
+            let chunkHandler: (@Sendable (String) -> Void)?
+            if onProgress != nil {
+                chunkHandler = { chunk in progressTracker.consume(chunk) }
+            } else {
+                chunkHandler = nil
+            }
+
+            let result = try await SevenZipRunner.runStreaming(
+                executableURL: sevenZipURL,
+                arguments: args,
+                onOutputChunk: chunkHandler
+            )
+            try Task.checkCancellation()
+            guard result.exitCode == 0 else {
+                throw classifyFailure(result: result, archiveURL: archiveURL, passwordProvided: password != nil)
+            }
+            progressTracker.finish()
+        }
+    }
+
+    public func renameEntry(
+        at oldPath: String,
+        to newName: String,
+        in archiveURL: URL,
+        password: String? = nil
+    ) async throws {
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains("/"), !trimmed.contains("\\"), trimmed != ".", trimmed != ".." else {
+            throw ArchiveEngineError.invalidEntryName(newName)
+        }
+        _ = try requireEditableFormat(for: archiveURL)
+
+        let normalizedOld = SevenZipListingParser.normalizePath(oldPath)
+        let parent = (normalizedOld as NSString).deletingLastPathComponent
+        let newPath = parent.isEmpty ? trimmed : "\(parent)/\(trimmed)"
+        guard newPath != normalizedOld else { return }
+
+        try await performAtomicEdit(on: archiveURL) { tempArchiveURL in
+            var args = ["rn"]
+            if let password, !password.isEmpty {
+                args.append("-p\(password)")
+            }
+            args.append(contentsOf: [tempArchiveURL.path, normalizedOld, newPath])
+            let result = try await SevenZipRunner.runStreaming(
+                executableURL: sevenZipURL,
+                arguments: args,
+                onOutputChunk: nil
+            )
+            try Task.checkCancellation()
+            guard result.exitCode == 0 else {
+                throw classifyFailure(result: result, archiveURL: archiveURL, passwordProvided: password != nil)
+            }
+        }
+    }
+
+    public func createFolder(
+        named folderName: String,
+        in targetDirectoryPath: String = "",
+        of archiveURL: URL,
+        password: String? = nil
+    ) async throws {
+        let trimmed = folderName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains("/"), !trimmed.contains("\\"), trimmed != ".", trimmed != ".." else {
+            throw ArchiveEngineError.invalidEntryName(folderName)
+        }
+        let format = try requireEditableFormat(for: archiveURL)
+        let normalizedTarget = SevenZipListingParser.normalizePath(targetDirectoryPath)
+        let relativeFolderPath = normalizedTarget.isEmpty ? trimmed : "\(normalizedTarget)/\(trimmed)"
+
+        try await performAtomicEdit(on: archiveURL) { tempArchiveURL in
+            let fm = FileManager.default
+            let stageDir = archiveURL.deletingLastPathComponent()
+                .appendingPathComponent(".CrateLoom-StageDir-\(UUID().uuidString)", isDirectory: true)
+            let folderInStage = stageDir.appendingPathComponent(relativeFolderPath, isDirectory: true)
+            try fm.createDirectory(at: folderInStage, withIntermediateDirectories: true)
+            defer { try? fm.removeItem(at: stageDir) }
+
+            var args = ["a", "-t\(format.rawValue)"]
+            if let password, !password.isEmpty {
+                if format == .zip {
+                    args.append("-mem=AES256")
+                } else if format == .sevenZip {
+                    args.append("-mhe=on")
+                }
+                args.append("-p\(password)")
+            }
+            args.append(tempArchiveURL.path)
+            args.append(relativeFolderPath)
+
+            let result = try await SevenZipRunner.runStreaming(
+                executableURL: sevenZipURL,
+                arguments: args,
+                currentDirectoryURL: stageDir,
+                onOutputChunk: nil
+            )
+            try Task.checkCancellation()
+            guard result.exitCode == 0 else {
+                throw classifyFailure(result: result, archiveURL: archiveURL, passwordProvided: password != nil)
+            }
+        }
+    }
+
+    private func requireEditableFormat(for url: URL) throws -> ArchiveFormat {
+        guard let format = ArchiveFormat.detect(from: url) else {
+            throw ArchiveEngineError.unsupportedFormat(url)
+        }
+        guard format.isEditable else {
+            throw ArchiveEngineError.readOnlyArchive(url)
+        }
+        return format
+    }
+
+    private func performAtomicEdit(
+        on archiveURL: URL,
+        edit: @Sendable (URL) async throws -> Void
+    ) async throws {
+        try await ArchiveWriteCoordinator.shared.withWriteLock(for: archiveURL) {
+            try Task.checkCancellation()
+            let fm = FileManager.default
+            let ext = archiveURL.pathExtension
+            let tempCopyURL = archiveURL.deletingLastPathComponent()
+                .appendingPathComponent(".CrateLoom-Edit-\(UUID().uuidString).\(ext)")
+            try fm.copyItem(at: archiveURL, to: tempCopyURL)
+            defer {
+                if fm.fileExists(atPath: tempCopyURL.path) {
+                    try? fm.removeItem(at: tempCopyURL)
+                }
+            }
+
+            try await edit(tempCopyURL)
+            try Task.checkCancellation()
+            _ = try fm.replaceItemAt(archiveURL, withItemAt: tempCopyURL)
+        }
+    }
+
+    private static func collectAllPaths(in entries: [ArchiveEntry]) -> Set<String> {
+        var result: Set<String> = []
+        for entry in entries {
+            result.insert(entry.path)
+            if let children = entry.children {
+                result.formUnion(collectAllPaths(in: children))
+            }
+        }
+        return result
+    }
+
+    private static func uniqueEntryName(
+        baseName: String,
+        in targetDirectory: String,
+        existingPaths: Set<String>,
+        isDirectory: Bool
+    ) -> String {
+        let ext = isDirectory ? "" : (baseName as NSString).pathExtension
+        let stem = isDirectory || ext.isEmpty
+            ? baseName
+            : (baseName as NSString).deletingPathExtension
+
+        var counter = 2
+        while true {
+            let candidate = ext.isEmpty ? "\(stem) (\(counter))" : "\(stem) (\(counter)).\(ext)"
+            let fullPath = targetDirectory.isEmpty ? candidate : "\(targetDirectory)/\(candidate)"
+            if !existingPaths.contains(fullPath) {
+                return candidate
+            }
+            counter += 1
+        }
+    }
+}
