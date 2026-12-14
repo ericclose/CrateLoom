@@ -50,6 +50,11 @@ targets:
             LSHandlerRank: Alternate
             LSItemContentTypes:
               - com.rarlab.rar-archive
+          - CFBundleTypeName: Files and Folders
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.item
         UTImportedTypeDeclarations:
           - UTTypeIdentifier: org.7-zip.7-zip-archive
             UTTypeDescription: 7-Zip Archive

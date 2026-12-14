@@ -1,0 +1,128 @@
+import Foundation
+
+public enum EditableArchiveFormat: String, Sendable, Equatable, CaseIterable, Identifiable {
+    case zip
+    case sevenZip = "7z"
+
+    public var id: String { rawValue }
+    public var fileExtension: String { rawValue }
+    public var sevenZipTypeFlag: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .zip:
+            return "ZIP (.zip)"
+        case .sevenZip:
+            return "7-Zip (.7z)"
+        }
+    }
+}
+
+public struct CompressionProgress: Sendable, Equatable {
+    public let percentage: Int
+    public let currentEntry: String?
+
+    public init(percentage: Int, currentEntry: String? = nil) {
+        self.percentage = max(0, min(100, percentage))
+        self.currentEntry = currentEntry
+    }
+}
+
+public struct CompressionRequest: Sendable, Equatable {
+    public let sources: [URL]
+    public var destinationDirectory: URL
+    public var archiveName: String
+    public var format: EditableArchiveFormat
+    public var excludeMacOSMetadata: Bool
+
+    public var outputURL: URL {
+        destinationDirectory.appendingPathComponent("\(archiveName).\(format.fileExtension)")
+    }
+
+    public init(
+        sources: [URL],
+        destinationDirectory: URL,
+        archiveName: String,
+        format: EditableArchiveFormat = .zip,
+        excludeMacOSMetadata: Bool = true
+    ) {
+        self.sources = sources
+        self.destinationDirectory = destinationDirectory
+        self.archiveName = archiveName
+        self.format = format
+        self.excludeMacOSMetadata = excludeMacOSMetadata
+    }
+
+    public static func makeDefault(
+        for sources: [URL],
+        format: EditableArchiveFormat = .zip,
+        excludeMacOSMetadata: Bool = true
+    ) throws -> CompressionRequest {
+        guard let first = sources.first else {
+            throw ArchiveEngineError.emptySources
+        }
+
+        let destination = defaultDestinationDirectory(for: sources, fallback: first.deletingLastPathComponent())
+        let baseName = defaultBaseName(for: sources, destinationDirectory: destination)
+        let uniqueName = uniqueArchiveName(base: baseName, format: format, in: destination)
+
+        return CompressionRequest(
+            sources: sources,
+            destinationDirectory: destination,
+            archiveName: uniqueName,
+            format: format,
+            excludeMacOSMetadata: excludeMacOSMetadata
+        )
+    }
+
+    public static func uniqueArchiveName(
+        base: String,
+        format: EditableArchiveFormat,
+        in directory: URL
+    ) -> String {
+        let trimmed = base.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sanitized = trimmed.isEmpty ? "Archive" : trimmed
+        let fm = FileManager.default
+
+        let initialURL = directory.appendingPathComponent("\(sanitized).\(format.fileExtension)")
+        if !fm.fileExists(atPath: initialURL.path) {
+            return sanitized
+        }
+
+        var counter = 2
+        while true {
+            let candidate = "\(sanitized) (\(counter))"
+            let candidateURL = directory.appendingPathComponent("\(candidate).\(format.fileExtension)")
+            if !fm.fileExists(atPath: candidateURL.path) {
+                return candidate
+            }
+            counter += 1
+        }
+    }
+
+    private static func defaultDestinationDirectory(for sources: [URL], fallback: URL) -> URL {
+        let parents = Set(sources.map { $0.standardizedFileURL.deletingLastPathComponent() })
+        if parents.count == 1, let shared = parents.first {
+            return shared
+        }
+        return fallback.standardizedFileURL
+    }
+
+    private static func defaultBaseName(for sources: [URL], destinationDirectory: URL) -> String {
+        if sources.count == 1, let only = sources.first {
+            var isDir: ObjCBool = false
+            let exists = FileManager.default.fileExists(atPath: only.path, isDirectory: &isDir)
+            if (exists && isDir.boolValue) || only.hasDirectoryPath {
+                return only.lastPathComponent
+            }
+            let stem = only.deletingPathExtension().lastPathComponent
+            return stem.isEmpty ? only.lastPathComponent : stem
+        }
+
+        let parentName = destinationDirectory.lastPathComponent
+        if parentName.isEmpty || parentName == "/" {
+            return "Archive"
+        }
+        return parentName
+    }
+}

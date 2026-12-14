@@ -1,9 +1,14 @@
 import CrateLoomCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ArchiveBrowserView: View {
     @Bindable var viewModel: ArchiveBrowserViewModel
     @State private var selection: ArchiveEntry.ID?
+    @State private var compressionSheetViewModel: CompressionSheetViewModel?
+    @State private var isDropTargeted = false
+    let incomingURLs: [URL]
+    let onConsumeIncomingURLs: () -> Void
 
     private static let byteFormatter: ByteCountFormatter = {
         let formatter = ByteCountFormatter()
@@ -76,7 +81,117 @@ struct ArchiveBrowserView: View {
         } message: {
             Text(viewModel.errorMessage ?? "")
         }
+        .overlay {
+            if isDropTargeted {
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [8, 4]))
+                    .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                    .overlay {
+                        Label("Drop to Open Archive or Compress", systemImage: "arrow.down.doc")
+                            .font(.headline)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                            .background(.regularMaterial, in: Capsule())
+                    }
+                    .padding(12)
+            }
+        }
+        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+            handleDroppedProviders(providers)
+        }
+        .onChange(of: incomingURLs) { _, newURLs in
+            guard !newURLs.isEmpty else { return }
+            routeIncomingURLs(newURLs)
+            onConsumeIncomingURLs()
+        }
+        .onAppear {
+            if !incomingURLs.isEmpty {
+                routeIncomingURLs(incomingURLs)
+                onConsumeIncomingURLs()
+            }
+        }
+        .sheet(item: Binding(
+            get: { compressionSheetViewModel.map(IdentifiableCompressionSheet.init) },
+            set: { if $0 == nil { compressionSheetViewModel = nil } }
+        )) { wrapper in
+            CompressionRequestSheet(
+                viewModel: wrapper.viewModel,
+                onDismiss: { compressionSheetViewModel = nil },
+                onCreated: { createdURL in
+                    compressionSheetViewModel = nil
+                    Task {
+                        await viewModel.openArchive(at: createdURL)
+                    }
+                }
+            )
+        }
         .frame(minWidth: 720, minHeight: 460)
+    }
+
+    func presentCompressPanel() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Compress"
+
+        if panel.runModal() == .OK, !panel.urls.isEmpty {
+            presentCompressionSheet(for: panel.urls)
+        }
+    }
+
+    private func routeIncomingURLs(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        if urls.count == 1, let single = urls.first, ArchiveFormat.detect(from: single) != nil {
+            Task {
+                await viewModel.openArchive(at: single)
+            }
+        } else {
+            presentCompressionSheet(for: urls)
+        }
+    }
+
+    private func presentCompressionSheet(for sources: [URL]) {
+        do {
+            let request = try CompressionRequest.makeDefault(for: sources)
+            compressionSheetViewModel = CompressionSheetViewModel(request: request)
+        } catch {
+            viewModel.errorMessage = error.localizedDescription
+        }
+    }
+
+    private func handleDroppedProviders(_ providers: [NSItemProvider]) -> Bool {
+        let fileProviders = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
+        guard !fileProviders.isEmpty else { return false }
+
+        Task {
+            var urls: [URL] = []
+            for provider in fileProviders {
+                if let url = await loadFileURL(from: provider) {
+                    urls.append(url)
+                }
+            }
+            if !urls.isEmpty {
+                await MainActor.run {
+                    routeIncomingURLs(urls)
+                }
+            }
+        }
+        return true
+    }
+
+    private func loadFileURL(from provider: NSItemProvider) async -> URL? {
+        await withCheckedContinuation { continuation in
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                if let data = item as? Data, let url = URL(dataRepresentation: data, relativeTo: nil) {
+                    continuation.resume(returning: url)
+                } else if let url = item as? URL {
+                    continuation.resume(returning: url)
+                } else {
+                    continuation.resume(returning: nil)
+                }
+            }
+        }
     }
 
     private var emptyState: some View {
@@ -85,10 +200,16 @@ struct ArchiveBrowserView: View {
         } description: {
             Text("Open a .zip, .7z, .tar.*, or .rar Archive to browse its Entries.")
         } actions: {
-            Button("Open Archive…") {
-                viewModel.presentOpenPanel()
+            HStack(spacing: 12) {
+                Button("Open Archive…") {
+                    viewModel.presentOpenPanel()
+                }
+                .buttonStyle(.borderedProminent)
+
+                Button("Compress Files…") {
+                    presentCompressPanel()
+                }
             }
-            .buttonStyle(.borderedProminent)
         }
     }
 
@@ -136,4 +257,9 @@ struct ArchiveBrowserView: View {
             }
         }
     }
+}
+
+private struct IdentifiableCompressionSheet: Identifiable {
+    let id = UUID()
+    let viewModel: CompressionSheetViewModel
 }

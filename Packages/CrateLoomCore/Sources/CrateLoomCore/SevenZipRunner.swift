@@ -126,6 +126,85 @@ enum SevenZipRunner {
         }
     }
 
+    static func runStreaming(
+        executableURL: URL,
+        arguments: [String],
+        onOutputChunk: (@Sendable (String) -> Void)?
+    ) async throws -> SevenZipProcessResult {
+        guard FileManager.default.isExecutableFile(atPath: executableURL.path) else {
+            throw ArchiveEngineError.sevenZipNotFound(executableURL)
+        }
+
+        try Task.checkCancellation()
+
+        let processBox = LockedProcessBox()
+
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let process = Process()
+                process.executableURL = executableURL
+                process.arguments = arguments
+
+                let stdoutPipe = Pipe()
+                let stderrPipe = Pipe()
+                process.standardOutput = stdoutPipe
+                process.standardError = stderrPipe
+
+                let stdoutBox = LockedDataBox()
+                let stderrBox = LockedDataBox()
+                let readGroup = DispatchGroup()
+
+                readGroup.enter()
+                stdoutPipe.fileHandleForReading.readabilityHandler = { handle in
+                    let chunk = handle.availableData
+                    if chunk.isEmpty {
+                        handle.readabilityHandler = nil
+                        readGroup.leave()
+                        return
+                    }
+                    stdoutBox.append(chunk)
+                    if let onOutputChunk {
+                        onOutputChunk(String(decoding: chunk, as: UTF8.self))
+                    }
+                }
+
+                drain(pipe: stderrPipe, into: stderrBox, group: readGroup)
+
+                process.terminationHandler = { proc in
+                    readGroup.notify(queue: .global(qos: .userInitiated)) {
+                        if processBox.isCancelled {
+                            continuation.resume(throwing: CancellationError())
+                        } else {
+                            continuation.resume(returning: SevenZipProcessResult(
+                                exitCode: proc.terminationStatus,
+                                stdout: stdoutBox.get(),
+                                stderr: stderrBox.get()
+                            ))
+                        }
+                    }
+                }
+
+                do {
+                    if processBox.setAndCheckCancelled(process) {
+                        stdoutPipe.fileHandleForReading.readabilityHandler = nil
+                        try? stdoutPipe.fileHandleForReading.close()
+                        try? stderrPipe.fileHandleForReading.close()
+                        continuation.resume(throwing: CancellationError())
+                        return
+                    }
+                    try process.run()
+                } catch {
+                    stdoutPipe.fileHandleForReading.readabilityHandler = nil
+                    try? stdoutPipe.fileHandleForReading.close()
+                    try? stderrPipe.fileHandleForReading.close()
+                    continuation.resume(throwing: error)
+                }
+            }
+        } onCancel: {
+            processBox.cancelAndTerminate()
+        }
+    }
+
     private static func drain(pipe: Pipe, into box: LockedDataBox, group: DispatchGroup) {
         group.enter()
         DispatchQueue.global(qos: .userInitiated).async {
@@ -145,9 +224,45 @@ private final class LockedDataBox: @unchecked Sendable {
         lock.unlock()
     }
 
+    func append(_ chunk: Data) {
+        lock.lock()
+        data.append(chunk)
+        lock.unlock()
+    }
+
     func get() -> Data {
         lock.lock()
         defer { lock.unlock() }
         return data
+    }
+}
+
+private final class LockedProcessBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var process: Process?
+    private var cancelled = false
+
+    var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelled
+    }
+
+    func setAndCheckCancelled(_ process: Process) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if cancelled { return true }
+        self.process = process
+        return false
+    }
+
+    func cancelAndTerminate() {
+        lock.lock()
+        cancelled = true
+        let running = process
+        lock.unlock()
+        if let running, running.isRunning {
+            running.terminate()
+        }
     }
 }

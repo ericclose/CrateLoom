@@ -126,6 +126,7 @@ public struct ArchiveContents: Sendable, Equatable {
 public enum ArchiveEngineError: Error, Equatable, LocalizedError {
     case sevenZipNotFound(URL)
     case unsupportedFormat(URL)
+    case emptySources
     case processFailed(exitCode: Int32, stderr: String)
 
     public var errorDescription: String? {
@@ -134,6 +135,8 @@ public enum ArchiveEngineError: Error, Equatable, LocalizedError {
             return "7zz helper not found at \(url.path)"
         case .unsupportedFormat(let url):
             return "Unsupported archive format: \(url.lastPathComponent)"
+        case .emptySources:
+            return "No source files or folders selected for compression."
         case .processFailed(let exitCode, let stderr):
             return "7zz exited with code \(exitCode): \(stderr)"
         }
@@ -200,5 +203,117 @@ public struct ArchiveEngine: Sendable {
             filenameEncoding: filenameEncoding,
             rootEntries: rootEntries
         )
+    }
+
+    public func compress(
+        _ request: CompressionRequest,
+        onProgress: (@Sendable (CompressionProgress) -> Void)? = nil
+    ) async throws -> URL {
+        guard !request.sources.isEmpty else {
+            throw ArchiveEngineError.emptySources
+        }
+
+        let fm = FileManager.default
+        try fm.createDirectory(at: request.destinationDirectory, withIntermediateDirectories: true)
+
+        let tempURL = request.destinationDirectory
+            .appendingPathComponent(".CrateLoom-\(UUID().uuidString).tmp.\(request.format.fileExtension)")
+        defer {
+            if fm.fileExists(atPath: tempURL.path) {
+                try? fm.removeItem(at: tempURL)
+            }
+        }
+
+        var args = ["a", "-t\(request.format.sevenZipTypeFlag)", "-bsp1", "-bb1"]
+        if request.excludeMacOSMetadata {
+            args.append(contentsOf: ["-xr!.DS_Store", "-xr!__MACOSX", "-xr!._*"])
+        }
+        args.append(tempURL.path)
+        args.append(contentsOf: request.sources.map(\.path))
+
+        let progressTracker = CompressionProgressTracker(onProgress: onProgress)
+        let chunkHandler: (@Sendable (String) -> Void)?
+        if onProgress != nil {
+            chunkHandler = { chunk in
+                progressTracker.consume(chunk)
+            }
+        } else {
+            chunkHandler = nil
+        }
+
+        let result = try await SevenZipRunner.runStreaming(
+            executableURL: sevenZipURL,
+            arguments: args,
+            onOutputChunk: chunkHandler
+        )
+
+        try Task.checkCancellation()
+
+        guard result.exitCode == 0 else {
+            let stderr = String(data: result.stderr, encoding: .utf8)
+                ?? String(data: result.stdout, encoding: .utf8)
+                ?? ""
+            throw ArchiveEngineError.processFailed(exitCode: result.exitCode, stderr: stderr)
+        }
+
+        let finalName = CompressionRequest.uniqueArchiveName(
+            base: request.archiveName,
+            format: request.format,
+            in: request.destinationDirectory
+        )
+        let finalURL = request.destinationDirectory
+            .appendingPathComponent("\(finalName).\(request.format.fileExtension)")
+        try fm.moveItem(at: tempURL, to: finalURL)
+        progressTracker.finish()
+        return finalURL
+    }
+}
+
+private final class CompressionProgressTracker: @unchecked Sendable {
+    private let lock = NSLock()
+    private let onProgress: (@Sendable (CompressionProgress) -> Void)?
+    private var lastPercentage = 0
+    private var lastEntry: String?
+
+    init(onProgress: (@Sendable (CompressionProgress) -> Void)?) {
+        self.onProgress = onProgress
+    }
+
+    func consume(_ chunk: String) {
+        guard let onProgress else { return }
+        // Split on newlines, carriage returns, and backspace runs emitted by 7zz -bsp1
+        let tokens = chunk.components(separatedBy: CharacterSet(charactersIn: "\r\n\u{08}"))
+        for raw in tokens {
+            let trimmed = raw.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else { continue }
+
+            var updated = false
+            lock.lock()
+            if trimmed.hasPrefix("+ ") {
+                let entryPath = String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+                if !entryPath.isEmpty {
+                    lastEntry = entryPath
+                    updated = true
+                }
+            } else if trimmed.hasSuffix("%"), let pct = Int(trimmed.dropLast().trimmingCharacters(in: .whitespaces)) {
+                lastPercentage = max(0, min(100, pct))
+                updated = true
+            }
+            let snapshot = CompressionProgress(percentage: lastPercentage, currentEntry: lastEntry)
+            lock.unlock()
+
+            if updated {
+                onProgress(snapshot)
+            }
+        }
+    }
+
+    func finish() {
+        guard let onProgress else { return }
+        lock.lock()
+        let entry = lastEntry
+        lastPercentage = 100
+        lock.unlock()
+        onProgress(CompressionProgress(percentage: 100, currentEntry: entry))
     }
 }

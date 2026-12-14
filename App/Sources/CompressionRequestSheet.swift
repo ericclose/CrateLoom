@@ -1,0 +1,112 @@
+import CrateLoomCore
+import SwiftUI
+
+struct CompressionRequestSheet: View {
+    @Bindable var viewModel: CompressionSheetViewModel
+    let onDismiss: () -> Void
+    let onCreated: (URL) -> Void
+
+    private var sourceSummary: String {
+        if viewModel.sources.count == 1, let first = viewModel.sources.first {
+            return first.lastPathComponent
+        }
+        return "\(viewModel.sources.count) items selected"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Image(systemName: "archivebox.fill")
+                    .font(.title2)
+                    .foregroundStyle(.tint)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Create Archive")
+                        .font(.headline)
+                    Text(sourceSummary)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+
+            Form {
+                TextField("Archive Name", text: $viewModel.archiveName)
+                    .disabled(viewModel.isCompressing)
+
+                Picker("Format", selection: $viewModel.format) {
+                    ForEach(EditableArchiveFormat.allCases) { format in
+                        Text(format.displayName).tag(format)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .disabled(viewModel.isCompressing)
+
+                LabeledContent("Destination") {
+                    HStack(spacing: 8) {
+                        Text(viewModel.destinationDirectory.path)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .foregroundStyle(.secondary)
+                        Button("Choose…") {
+                            viewModel.chooseDestinationDirectory()
+                        }
+                        .disabled(viewModel.isCompressing)
+                    }
+                }
+
+                Toggle("Exclude macOS metadata (.DS_Store, __MACOSX, ._*)", isOn: $viewModel.excludeMacOSMetadata)
+                    .disabled(viewModel.isCompressing)
+            }
+            .formStyle(.grouped)
+
+            if viewModel.isCompressing {
+                VStack(alignment: .leading, spacing: 6) {
+                    ProgressView(value: Double(viewModel.progress.percentage), total: 100)
+                    HStack {
+                        Text(viewModel.progress.currentEntry ?? "Preparing…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer()
+                        Text("\(viewModel.progress.percentage)%")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            if let errorMessage = viewModel.errorMessage {
+                Text(errorMessage)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .lineLimit(3)
+            }
+
+            HStack {
+                Spacer()
+                if viewModel.isCompressing {
+                    Button("Cancel", role: .cancel) {
+                        viewModel.cancelCompression()
+                    }
+                } else {
+                    Button("Cancel", role: .cancel) {
+                        onDismiss()
+                    }
+                    .keyboardShortcut(.cancelAction)
+
+                    Button("Compress") {
+                        viewModel.startCompression { createdURL in
+                            onCreated(createdURL)
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!viewModel.canStart)
+                }
+            }
+        }
+        .padding(20)
+        .frame(width: 480)
+    }
+}
