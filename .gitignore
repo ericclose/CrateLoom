@@ -1,0 +1,8 @@
+.DS_Store
+.build/
+.swiftpm/
+DerivedData/
+dist/
+CrateLoom.xcodeproj/
+*.xcworkspace/xcuserdata/
+*.xcuserstate

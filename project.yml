@@ -1,0 +1,65 @@
+name: CrateLoom
+options:
+  bundleIdPrefix: com.crateloom
+  deploymentTarget:
+    macOS: "14.0"
+  xcodeVersion: "16.0"
+
+packages:
+  CrateLoomCore:
+    path: Packages/CrateLoomCore
+
+targets:
+  CrateLoom:
+    type: application
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: App/Sources
+    info:
+      path: App/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: CrateLoom
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        LSApplicationCategoryType: public.app-category.utilities
+        LSMinimumSystemVersion: "14.0"
+        NSHighResolutionCapable: true
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: ZIP Archive
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.zip-archive
+          - CFBundleTypeName: 7-Zip Archive
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - org.7-zip.7-zip-archive
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: org.7-zip.7-zip-archive
+            UTTypeDescription: 7-Zip Archive
+            UTTypeConformsTo:
+              - public.data
+              - public.archive
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - 7z
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.crateloom.app
+        SWIFT_VERSION: "6.0"
+        ARCHS: arm64
+        ONLY_ACTIVE_ARCH: YES
+        ENABLE_APP_SANDBOX: NO
+        ENABLE_HARDENED_RUNTIME: NO
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
+    dependencies:
+      - package: CrateLoomCore
+    postBuildScripts:
+      - name: Bundle & Verify 7zz Helper
+        script: |
+          "${SRCROOT}/scripts/bundle-7zz.sh"
+        basedOnDependencyAnalysis: false
