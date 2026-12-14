@@ -245,7 +245,6 @@ targets:
               - com.crateloom.deb-archive
               - com.crateloom.rpm-archive
               - com.crateloom.wim-archive
-              - com.crateloom.split-archive
             QLSupportsSearchableItems: false
     settings:
       base:

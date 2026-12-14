@@ -11,8 +11,14 @@ final class PreviewViewController: NSViewController, QLPreviewingController {
     }
 
     func preparePreviewOfFile(at url: URL) async throws {
-        let sevenZipURL = try ArchiveEngine.resolveSevenZipURL()
-        let engine = ArchiveEngine(sevenZipURL: sevenZipURL)
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessed {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        let engine = (try? ArchiveEngine.resolveSevenZipURL()).map { ArchiveEngine(sevenZipURL: $0) }
         let state = try await ArchiveQuickLookSummaryBuilder.inspect(archiveURL: url, engine: engine)
 
         let cardView = QuickLookArchiveCardView(state: state)
@@ -34,7 +40,7 @@ final class PreviewViewController: NSViewController, QLPreviewingController {
         switch state {
         case .loaded:
             preferredContentSize = NSSize(width: 560, height: 480)
-        case .lockedHeaderEncrypted:
+        case .lockedHeaderEncrypted, .openInAppFallback:
             preferredContentSize = NSSize(width: 440, height: 240)
         }
     }
@@ -54,19 +60,38 @@ private struct QuickLookArchiveCardView: View {
         case .loaded(let summary):
             loadedView(summary)
         case .lockedHeaderEncrypted(let archiveName, let format, let archiveFileSize):
-            lockedView(archiveName: archiveName, format: format, archiveFileSize: archiveFileSize)
+            placeholderView(
+                icon: "lock.shield.fill",
+                iconColor: .orange,
+                archiveName: archiveName,
+                format: format,
+                archiveFileSize: archiveFileSize,
+                message: "Encrypted Archive — Open in CrateLoom to unlock"
+            )
+        case .openInAppFallback(let archiveName, let format, let archiveFileSize, let reason):
+            placeholderView(
+                icon: "archivebox.fill",
+                iconColor: .accentColor,
+                archiveName: archiveName,
+                format: format,
+                archiveFileSize: archiveFileSize,
+                message: reason
+            )
         }
     }
 
-    private func lockedView(
+    private func placeholderView(
+        icon: String,
+        iconColor: Color,
         archiveName: String,
         format: ArchiveFormat,
-        archiveFileSize: UInt64?
+        archiveFileSize: UInt64?,
+        message: String
     ) -> some View {
         VStack(spacing: 14) {
-            Image(systemName: "lock.shield.fill")
+            Image(systemName: icon)
                 .font(.system(size: 44))
-                .foregroundStyle(.orange)
+                .foregroundStyle(iconColor)
 
             VStack(spacing: 6) {
                 Text(archiveName)
@@ -84,7 +109,7 @@ private struct QuickLookArchiveCardView: View {
                 }
             }
 
-            Text("Encrypted Archive — Open in CrateLoom to unlock")
+            Text(message)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

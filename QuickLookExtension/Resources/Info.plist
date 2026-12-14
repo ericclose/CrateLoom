@@ -44,7 +44,6 @@
 				<string>com.crateloom.deb-archive</string>
 				<string>com.crateloom.rpm-archive</string>
 				<string>com.crateloom.wim-archive</string>
-				<string>com.crateloom.split-archive</string>
 			</array>
 			<key>QLSupportsSearchableItems</key>
 			<false/>

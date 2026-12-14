@@ -135,4 +135,52 @@ struct ArchiveQuickLookSummaryTests {
         let resolved = try ArchiveEngine.resolveSevenZipURL(bundleURL: appexURL)
         #expect(resolved.standardizedFileURL == fakeSevenZip.standardizedFileURL)
     }
+
+    @Test("Inspects ZIP Archives completely in-process without spawning 7zz and handles empty/zero-cap edge cases")
+    func inspectsZipInProcessAndHandlesEdgeCases() async throws {
+        let engine = ArchiveEngine(sevenZipURL: try TestSupport.locateSevenZip())
+        let fixture = try TestSupport.makeTempDir(prefix: "CrateLoom-QL-InProcessZip")
+        defer { try? FileManager.default.removeItem(at: fixture) }
+
+        let fileURL = fixture.appendingPathComponent("hello.txt")
+        try Data("in-process zip test".utf8).write(to: fileURL)
+
+        let request = CompressionRequest(
+            sources: [fileURL],
+            destinationDirectory: fixture,
+            archiveName: "inprocess",
+            format: .zip
+        )
+        let archiveURL = try await engine.compress(request)
+
+        // Passing engine: nil proves ZIP inspection runs 100% in-process (sandbox-safe).
+        let state = try await ArchiveQuickLookSummaryBuilder.inspect(archiveURL: archiveURL, engine: nil)
+        guard case .loaded(let summary) = state else {
+            Issue.record("Expected in-process .loaded state for ZIP, got \(state)")
+            return
+        }
+        #expect(summary.totalEntryCount == 1)
+        #expect(summary.entries.first?.path == "hello.txt")
+        #expect(summary.uncompressedSize == 19)
+
+        // Edge cases: empty Archive and maxEntries == 0
+        let emptyContents = ArchiveContents(url: URL(fileURLWithPath: "/tmp/empty.zip"), format: .zip, rootEntries: [])
+        let emptySummary = ArchiveQuickLookSummaryBuilder.build(from: emptyContents)
+        #expect(emptySummary.totalEntryCount == 0)
+        #expect(emptySummary.entries.isEmpty)
+        #expect(emptySummary.truncatedCount == 0)
+
+        let zeroCapSummary = ArchiveQuickLookSummaryBuilder.build(
+            from: ArchiveContents(
+                url: URL(fileURLWithPath: "/tmp/one.zip"),
+                format: .zip,
+                rootEntries: [
+                    ArchiveEntry(path: "a.txt", name: "a.txt", isDirectory: false, uncompressedSize: 10, compressedSize: 10, modifiedDate: nil),
+                ]
+            ),
+            maxEntries: 0
+        )
+        #expect(zeroCapSummary.entries.isEmpty)
+        #expect(zeroCapSummary.truncatedCount == 1)
+    }
 }

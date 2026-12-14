@@ -259,10 +259,26 @@ public struct ArchiveEngine: Sendable {
     }
 
     public static func resolveSevenZipURL(bundleURL: URL = Bundle.main.bundleURL) throws -> URL {
+        let resolved = resolveHelperURL(named: "7zz", bundleURL: bundleURL)
+        if FileManager.default.isExecutableFile(atPath: resolved.path) {
+            return resolved
+        }
+        throw ArchiveEngineError.sevenZipNotFound(resolved)
+    }
+
+    public static func resolveZstdURL(bundleURL: URL = Bundle.main.bundleURL) throws -> URL {
+        let resolved = resolveHelperURL(named: "zstd", bundleURL: bundleURL)
+        if FileManager.default.isExecutableFile(atPath: resolved.path) {
+            return resolved
+        }
+        throw ArchiveEngineError.zstdNotFound(resolved)
+    }
+
+    private static func resolveHelperURL(named helperName: String, bundleURL: URL) -> URL {
         let bundled = bundleURL
             .appendingPathComponent("Contents", isDirectory: true)
             .appendingPathComponent("Helpers", isDirectory: true)
-            .appendingPathComponent("7zz", isDirectory: false)
+            .appendingPathComponent(helperName, isDirectory: false)
         if FileManager.default.isExecutableFile(atPath: bundled.path) {
             return bundled
         }
@@ -271,26 +287,12 @@ public struct ArchiveEngine: Sendable {
                 .deletingLastPathComponent()
                 .deletingLastPathComponent()
                 .deletingLastPathComponent()
-            let hostHelper = containingApp
+            return containingApp
                 .appendingPathComponent("Contents", isDirectory: true)
                 .appendingPathComponent("Helpers", isDirectory: true)
-                .appendingPathComponent("7zz", isDirectory: false)
-            if FileManager.default.isExecutableFile(atPath: hostHelper.path) {
-                return hostHelper
-            }
+                .appendingPathComponent(helperName, isDirectory: false)
         }
-        throw ArchiveEngineError.sevenZipNotFound(bundled)
-    }
-
-    public static func resolveZstdURL(bundleURL: URL = Bundle.main.bundleURL) throws -> URL {
-        let bundled = bundleURL
-            .appendingPathComponent("Contents", isDirectory: true)
-            .appendingPathComponent("Helpers", isDirectory: true)
-            .appendingPathComponent("zstd", isDirectory: false)
-        if FileManager.default.isExecutableFile(atPath: bundled.path) {
-            return bundled
-        }
-        throw ArchiveEngineError.zstdNotFound(bundled)
+        return bundled
     }
 
     private func resolvedZstdURL() throws -> URL {
