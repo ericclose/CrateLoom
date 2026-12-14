@@ -106,7 +106,8 @@ final class FinderSync: FIFinderSync {
         compressItem.target = self
         submenu.addItem(compressItem)
 
-        submenu.addItem(.separator())
+        parentItem.submenu = submenu
+        rootMenu.addItem(parentItem)
 
         let checksumParent = NSMenuItem(title: "Checksum", action: nil, keyEquivalent: "")
         let checksumMenu = NSMenu(title: "Checksum")
@@ -126,10 +127,7 @@ final class FinderSync: FIFinderSync {
             checksumMenu.addItem(algItem)
         }
         checksumParent.submenu = checksumMenu
-        submenu.addItem(checksumParent)
-
-        parentItem.submenu = submenu
-        rootMenu.addItem(parentItem)
+        rootMenu.addItem(checksumParent)
         return rootMenu
     }
 
