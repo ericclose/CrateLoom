@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 final class ArchiveBrowserViewModel {
     private(set) var contents: ArchiveContents?
     private(set) var isLoading = false
+    private(set) var isUnlocking = false
     private(set) var selectedEncoding: FilenameEncoding = .automatic
     private(set) var isSessionUnlocked = false
     var previewURL: URL?
@@ -67,9 +68,9 @@ final class ArchiveBrowserViewModel {
 
     func submitPassword(_ password: String) async {
         guard var prompt = passwordPrompt else { return }
-        isLoading = true
-        defer { isLoading = false }
+        isUnlocking = true
 
+        var entryToPreviewAfterUnlock: ArchiveEntry?
         do {
             switch prompt.mode {
             case .openArchive(let candidateSession, let encoding):
@@ -78,6 +79,7 @@ final class ArchiveBrowserViewModel {
                     filenameEncoding: encoding
                 )
                 if session?.archiveURL.standardizedFileURL != candidateSession.archiveURL.standardizedFileURL {
+                    previewURL = nil
                     await session?.close()
                     session = candidateSession
                 }
@@ -85,24 +87,27 @@ final class ArchiveBrowserViewModel {
                 selectedEncoding = loaded.filenameEncoding
                 isSessionUnlocked = await candidateSession.hasVerifiedPassword
             case .unlockCurrent:
-                guard let activeSession = session else { return }
-                try await activeSession.verifyAndStorePassword(password)
-                isSessionUnlocked = await activeSession.hasVerifiedPassword
+                try await unlockActiveSession(with: password)
             case .unlockAndPreview(let entry):
-                guard let activeSession = session else { return }
-                try await activeSession.verifyAndStorePassword(password)
-                isSessionUnlocked = await activeSession.hasVerifiedPassword
-                passwordPrompt = nil
-                previewURL = try await activeSession.extractForPreview(entry: entry)
-                return
+                try await unlockActiveSession(with: password)
+                entryToPreviewAfterUnlock = entry
             }
             passwordPrompt = nil
+            isUnlocking = false
         } catch ArchiveEngineError.wrongPassword {
+            isUnlocking = false
             prompt.errorMessage = "Incorrect password. Please try again."
             passwordPrompt = prompt
+            return
         } catch {
+            isUnlocking = false
             prompt.errorMessage = error.localizedDescription
             passwordPrompt = prompt
+            return
+        }
+
+        if let entry = entryToPreviewAfterUnlock {
+            await previewEntry(entry)
         }
     }
 
@@ -116,15 +121,13 @@ final class ArchiveBrowserViewModel {
     }
 
     func entry(for id: ArchiveEntry.ID?) -> ArchiveEntry? {
-        guard let id, let rootEntries = contents?.rootEntries else { return nil }
-        return findEntry(id: id, in: rootEntries)
+        guard let id else { return nil }
+        return contents?.entry(for: id)
     }
 
     func previewEntry(_ entry: ArchiveEntry) async {
         guard !entry.isDirectory, let activeSession = session else { return }
-        isLoading = true
         errorMessage = nil
-        defer { isLoading = false }
 
         do {
             previewURL = try await activeSession.extractForPreview(entry: entry)
@@ -149,16 +152,6 @@ final class ArchiveBrowserViewModel {
         }
     }
 
-    private func findEntry(id: ArchiveEntry.ID, in entries: [ArchiveEntry]) -> ArchiveEntry? {
-        for entry in entries {
-            if entry.id == id { return entry }
-            if let children = entry.children, let match = findEntry(id: id, in: children) {
-                return match
-            }
-        }
-        return nil
-    }
-
     func presentOpenPanel() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
@@ -172,6 +165,12 @@ final class ArchiveBrowserViewModel {
                 await openArchive(at: url)
             }
         }
+    }
+
+    private func unlockActiveSession(with password: String) async throws {
+        guard let activeSession = session else { return }
+        try await activeSession.verifyAndStorePassword(password)
+        isSessionUnlocked = await activeSession.hasVerifiedPassword
     }
 
     private static let supportedContentTypes: [UTType] = {

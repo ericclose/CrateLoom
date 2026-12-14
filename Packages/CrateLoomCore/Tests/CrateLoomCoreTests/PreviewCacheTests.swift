@@ -44,6 +44,10 @@ struct PreviewCacheTests {
         #expect((permissions & 0o222) == 0)
         #expect(try Data(contentsOf: zipURL) == originalArchiveData)
 
+        // Re-previewing the same Entry reuses the read-only cached file cleanly
+        let secondPreviewURL = try await session.extractForPreview(entry: targetEntry)
+        #expect(secondPreviewURL == previewURL)
+
         // Closing the ArchiveSession removes its Preview Cache directory
         let sessionCacheDir = previewURL.deletingLastPathComponent().deletingLastPathComponent()
         #expect(FileManager.default.fileExists(atPath: sessionCacheDir.path))
@@ -123,7 +127,9 @@ struct PreviewCacheTests {
 
         let staleSessionDir = cacheRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: staleSessionDir, withIntermediateDirectories: true)
-        try Data("stale".utf8).write(to: staleSessionDir.appendingPathComponent("old.txt"))
+        let staleFile = staleSessionDir.appendingPathComponent("old.txt")
+        try Data("stale".utf8).write(to: staleFile)
+        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: staleFile.path)
 
         PreviewCache.purgeStaleCaches(in: cacheRoot)
         #expect(!FileManager.default.fileExists(atPath: staleSessionDir.path))

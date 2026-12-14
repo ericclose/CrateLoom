@@ -170,7 +170,7 @@ struct ArchiveBrowserView: View {
         .sheet(item: $viewModel.passwordPrompt) { promptState in
             PasswordPromptSheet(
                 state: promptState,
-                isSubmitting: viewModel.isLoading,
+                isSubmitting: viewModel.isUnlocking,
                 onCancel: { viewModel.cancelPasswordPrompt() },
                 onSubmit: { password in
                     Task {

@@ -122,6 +122,20 @@ public struct ArchiveContents: Sendable, Equatable {
         rootEntries.contains(where: \.containsEncryptedDescendant)
     }
 
+    public func entry(for id: ArchiveEntry.ID) -> ArchiveEntry? {
+        Self.findEntry(id: id, in: rootEntries)
+    }
+
+    private static func findEntry(id: ArchiveEntry.ID, in entries: [ArchiveEntry]) -> ArchiveEntry? {
+        for entry in entries {
+            if entry.id == id { return entry }
+            if let children = entry.children, let match = findEntry(id: id, in: children) {
+                return match
+            }
+        }
+        return nil
+    }
+
     public init(
         url: URL,
         format: ArchiveFormat,

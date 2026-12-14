@@ -5,7 +5,7 @@ public actor ArchiveSession {
     public nonisolated let engine: ArchiveEngine
 
     private let previewCacheRoot: URL
-    private var previewCacheDirectory: URL?
+    private var previewCache: PreviewCache?
     private var verifiedPassword: String?
 
     public var hasVerifiedPassword: Bool {
@@ -58,48 +58,34 @@ public actor ArchiveSession {
             throw ArchiveEngineError.passwordRequired(archiveURL)
         }
 
-        let cacheDir = try ensurePreviewCacheDirectory()
+        let cache = activePreviewCache()
+        if let cached = cache.existingFileURL(for: entry.path) {
+            return cached
+        }
+
+        let cacheDir = try cache.ensureDirectory()
         let extractedURL = try await engine.extractSingleEntry(
             entry.path,
             from: archiveURL,
             to: cacheDir,
             password: verifiedPassword
         )
-
-        // Mark extracted preview copy read-only so external viewers cannot mutate it
-        try? FileManager.default.setAttributes(
-            [.posixPermissions: 0o444],
-            ofItemAtPath: extractedURL.path
-        )
+        cache.markReadOnly(extractedURL)
         return extractedURL
     }
 
     public func close() {
         verifiedPassword = nil
-        if let cacheDir = previewCacheDirectory {
-            previewCacheDirectory = nil
-            // Restore write permission on files inside the cache dir before removal
-            makeWritableRecursively(at: cacheDir)
-            try? FileManager.default.removeItem(at: cacheDir)
-        }
+        previewCache?.cleanup()
+        previewCache = nil
     }
 
-    private func ensurePreviewCacheDirectory() throws -> URL {
-        if let existing = previewCacheDirectory {
+    private func activePreviewCache() -> PreviewCache {
+        if let existing = previewCache {
             return existing
         }
-        let sessionDir = previewCacheRoot
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: sessionDir, withIntermediateDirectories: true)
-        previewCacheDirectory = sessionDir
-        return sessionDir
-    }
-
-    private func makeWritableRecursively(at directory: URL) {
-        let fm = FileManager.default
-        guard let enumerator = fm.enumerator(at: directory, includingPropertiesForKeys: nil) else { return }
-        for case let fileURL as URL in enumerator {
-            try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fileURL.path)
-        }
+        let created = PreviewCache(rootDirectory: previewCacheRoot)
+        previewCache = created
+        return created
     }
 }
