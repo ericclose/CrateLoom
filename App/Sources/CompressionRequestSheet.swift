@@ -99,13 +99,20 @@ struct CompressionRequestSheet: View {
             if viewModel.isCompressing {
                 VStack(alignment: .leading, spacing: 6) {
                     ProgressView(value: Double(viewModel.progress.percentage), total: 100)
-                    HStack {
+                    HStack(spacing: 10) {
                         Text(viewModel.progress.currentEntry ?? "Preparing…")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
                         Spacer()
+                        if let startDate = viewModel.compressionStartDate {
+                            TimelineView(.periodic(from: startDate, by: 1)) { context in
+                                Text(Self.formatElapsed(from: startDate, to: context.date))
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                         Text("\(viewModel.progress.percentage)%")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
@@ -146,5 +153,12 @@ struct CompressionRequestSheet: View {
         .padding(20)
         .frame(width: 480)
         .interactiveDismissDisabled(viewModel.isCompressing)
+    }
+
+    private static func formatElapsed(from start: Date, to now: Date) -> String {
+        let totalSeconds = max(0, Int(now.timeIntervalSince(start)))
+        let minutes = totalSeconds / 60
+        let seconds = totalSeconds % 60
+        return String(format: "%02d:%02d", minutes, seconds)
     }
 }

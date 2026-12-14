@@ -16,6 +16,8 @@ final class ArchiveBrowserViewModel {
     private(set) var isBusy = false
     private(set) var busyLabel = ""
     private(set) var operationProgress = OperationProgress(percentage: 0)
+    private(set) var operationStartDate: Date?
+    private(set) var archiveFileSize: UInt64?
     private(set) var selectedEncoding: FilenameEncoding = .automatic
     private(set) var isSessionUnlocked = false
     private(set) var pendingModifiedEdits: [TrackedEdit] = []
@@ -516,6 +518,7 @@ final class ArchiveBrowserViewModel {
             session = candidateSession
         }
         contents = loaded
+        archiveFileSize = Self.readFileSize(at: loaded.url)
         selectedEncoding = loaded.filenameEncoding
         isSessionUnlocked = await candidateSession.hasVerifiedPassword
     }
@@ -807,7 +810,9 @@ final class ArchiveBrowserViewModel {
         runBusyOperation(label: label) { [weak self] in
             guard let self else { return }
             do {
-                self.contents = try await operation(activeSession)
+                let updated = try await operation(activeSession)
+                self.contents = updated
+                self.archiveFileSize = Self.readFileSize(at: updated.url)
             } catch ArchiveEngineError.passwordRequired(let lockedURL) {
                 self.passwordPrompt = PasswordPromptState(
                     archiveURL: lockedURL,
@@ -891,15 +896,21 @@ final class ArchiveBrowserViewModel {
         busyLabel = label
         errorMessage = nil
         operationProgress = OperationProgress(percentage: 0)
+        operationStartDate = Date()
         activeOperationTask = Task {
             defer {
                 isBusy = false
                 busyLabel = ""
+                operationStartDate = nil
                 activeOperationTask = nil
                 drainAutoWritebackIfNeeded()
             }
             await operation()
         }
+    }
+
+    private static func readFileSize(at url: URL) -> UInt64? {
+        (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.uint64Value
     }
 
     private func promptForConflict(_ conflict: FileConflict) async -> ConflictDecision {

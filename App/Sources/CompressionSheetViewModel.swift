@@ -22,6 +22,7 @@ final class CompressionSheetViewModel: Identifiable {
     private var baseArchiveName: String
     private(set) var isCompressing = false
     private(set) var progress = CompressionProgress(percentage: 0)
+    private(set) var compressionStartDate: Date?
     var errorMessage: String?
 
     private var activeTask: Task<URL, Error>?
@@ -80,6 +81,7 @@ final class CompressionSheetViewModel: Identifiable {
         isCompressing = true
         errorMessage = nil
         progress = CompressionProgress(percentage: 0)
+        compressionStartDate = Date()
 
         var snapshot = request
         if isEncryptionEnabled {
@@ -104,6 +106,7 @@ final class CompressionSheetViewModel: Identifiable {
         Task {
             defer {
                 isCompressing = false
+                compressionStartDate = nil
                 activeTask = nil
             }
             do {

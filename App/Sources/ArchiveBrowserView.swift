@@ -10,6 +10,7 @@ struct ArchiveBrowserView: View {
     @State private var compressionSheetViewModel: CompressionSheetViewModel?
     @State private var isDropTargeted = false
     @State private var isShowingNewFolderAlert = false
+    @State private var isShowingInfoSheet = false
     @State private var newFolderName = ""
     @State private var newFolderTargetDirectory = ""
     @State private var renamingEntry: ArchiveEntry?
@@ -99,6 +100,13 @@ struct ArchiveBrowserView: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Spacer()
+                    if let startDate = viewModel.operationStartDate {
+                        TimelineView(.periodic(from: startDate, by: 1)) { context in
+                            Text(Self.formatElapsed(from: startDate, to: context.date))
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                     Text("\(viewModel.operationProgress.percentage)%")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
@@ -110,6 +118,16 @@ struct ArchiveBrowserView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
                 .background(.bar)
+            }
+
+            if let contents = viewModel.contents {
+                Divider()
+                ArchiveStatusBar(
+                    contents: contents,
+                    archiveFileSize: viewModel.archiveFileSize,
+                    selection: selection,
+                    isSessionUnlocked: viewModel.isSessionUnlocked
+                )
             }
         }
         .navigationTitle(viewModel.contents?.url.lastPathComponent ?? "CrateLoom")
@@ -174,6 +192,14 @@ struct ArchiveBrowserView: View {
                     }
                     .disabled(viewModel.isBusy)
                     .help("Run Archive Integrity Test")
+
+                    Button {
+                        isShowingInfoSheet = true
+                    } label: {
+                        Label("Info", systemImage: "info.circle")
+                    }
+                    .keyboardShortcut("i", modifiers: .command)
+                    .help("Show Archive Info and Checksums (⌘I)")
 
                     if !selection.isEmpty {
                         Button {
@@ -387,6 +413,17 @@ struct ArchiveBrowserView: View {
                 viewModel.integrityReport = nil
             }
         }
+        .sheet(isPresented: $isShowingInfoSheet) {
+            if let contents = viewModel.contents {
+                ArchiveInfoSheet(
+                    contents: contents,
+                    archiveFileSize: viewModel.archiveFileSize,
+                    isSessionUnlocked: viewModel.isSessionUnlocked
+                ) {
+                    isShowingInfoSheet = false
+                }
+            }
+        }
         .quickLookPreview($viewModel.previewURL)
         .background(
             WindowCloseGuard(
@@ -408,6 +445,13 @@ struct ArchiveBrowserView: View {
         if panel.runModal() == .OK, !panel.urls.isEmpty {
             presentCompressionSheet(for: panel.urls)
         }
+    }
+
+    private static func formatElapsed(from start: Date, to now: Date) -> String {
+        let totalSeconds = max(0, Int(now.timeIntervalSince(start)))
+        let minutes = totalSeconds / 60
+        let seconds = totalSeconds % 60
+        return String(format: "%02d:%02d", minutes, seconds)
     }
 
     private func navigate(to directoryPath: String) {
@@ -650,6 +694,89 @@ struct ArchiveBrowserView: View {
                 return .handled
             }
         }
+    }
+}
+
+private struct ArchiveStatusBar: View {
+    let contents: ArchiveContents
+    let archiveFileSize: UInt64?
+    let selection: Set<ArchiveEntry.ID>
+    let isSessionUnlocked: Bool
+
+    private static let byteFormatter: ByteCountFormatter = {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        return formatter
+    }()
+
+    var body: some View {
+        let overall = contents.overallStatistics(archiveFileSize: archiveFileSize)
+        let activeStats = selection.isEmpty ? overall : contents.selectionStatistics(for: selection)
+
+        HStack(spacing: 12) {
+            // Segment 1: Selected / Total Entries
+            Text(entrySummary(overall: overall))
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+
+            Divider().frame(height: 12)
+
+            // Segment 2: Original (Uncompressed) Size
+            Text("Original: \(Self.byteFormatter.string(fromByteCount: Int64(clamping: activeStats.uncompressedSize)))")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+
+            Divider().frame(height: 12)
+
+            // Segment 3: Compressed Size & Ratio
+            Text(compressedSummary(stats: activeStats))
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+
+            Spacer()
+
+            Divider().frame(height: 12)
+
+            // Segment 4: Format & Encryption / Read-Only State
+            Text(statusBadge)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .background(.bar)
+    }
+
+    private func entrySummary(overall: ArchiveStatistics) -> String {
+        if !selection.isEmpty {
+            return "\(selection.count) of \(overall.totalEntryCount) selected"
+        }
+        let entryWord = overall.totalEntryCount == 1 ? "Entry" : "Entries"
+        return "\(overall.totalEntryCount) \(entryWord) (\(overall.fileCount) files, \(overall.folderCount) folders)"
+    }
+
+    private func compressedSummary(stats: ArchiveStatistics) -> String {
+        guard let compressed = stats.compressedSize else {
+            return "Compressed: —"
+        }
+        let sizeText = Self.byteFormatter.string(fromByteCount: Int64(clamping: compressed))
+        if let ratio = stats.compressionRatioPercentage {
+            return "Compressed: \(sizeText) (\(ratio)%)"
+        }
+        return "Compressed: \(sizeText)"
+    }
+
+    private var statusBadge: String {
+        var parts = [contents.format.rawValue.uppercased()]
+        if contents.hasEncryptedEntries {
+            parts.append(isSessionUnlocked ? "Encrypted (Unlocked)" : "Encrypted")
+        }
+        parts.append(contents.isEditable ? "Editable" : "Read-Only")
+        return parts.joined(separator: " · ")
     }
 }
 
