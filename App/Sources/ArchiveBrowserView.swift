@@ -6,10 +6,12 @@ import UniformTypeIdentifiers
 struct ArchiveBrowserView: View {
     @Bindable var viewModel: ArchiveBrowserViewModel
     @State private var selection: Set<ArchiveEntry.ID> = []
+    @State private var currentDirectoryPath = ""
     @State private var compressionSheetViewModel: CompressionSheetViewModel?
     @State private var isDropTargeted = false
     @State private var isShowingNewFolderAlert = false
     @State private var newFolderName = ""
+    @State private var newFolderTargetDirectory = ""
     @State private var renamingEntry: ArchiveEntry?
     @State private var renameText = ""
     @AppStorage("hasDismissedFinderOnboarding") private var hasDismissedFinderOnboarding = false
@@ -71,7 +73,11 @@ struct ArchiveBrowserView: View {
                     ProgressView("Opening Archive…")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let contents = viewModel.contents {
-                    archiveTable(contents)
+                    VStack(spacing: 0) {
+                        pathBreadcrumbBar(contents)
+                        Divider()
+                        archiveTable(contents)
+                    }
                 } else {
                     emptyState
                 }
@@ -168,21 +174,22 @@ struct ArchiveBrowserView: View {
 
                     if contents.isEditable {
                         Button {
-                            viewModel.presentAddFilesPanel(targetDirectory: selectedTargetDirectory)
+                            viewModel.presentAddFilesPanel(targetDirectory: currentDirectoryPath)
                         } label: {
                             Label("Add Files", systemImage: "plus.circle")
                         }
                         .disabled(viewModel.isBusy)
-                        .help("Add files or folders into this Archive")
+                        .help("Add files or folders into the current directory")
 
                         Button {
+                            newFolderTargetDirectory = currentDirectoryPath
                             newFolderName = ""
                             isShowingNewFolderAlert = true
                         } label: {
                             Label("New Folder", systemImage: "folder.badge.plus")
                         }
                         .disabled(viewModel.isBusy)
-                        .help("Create a new folder inside this Archive")
+                        .help("Create a new folder in the current directory")
 
                         if !selection.isEmpty {
                             Button(role: .destructive) {
@@ -260,7 +267,7 @@ struct ArchiveBrowserView: View {
             TextField("Folder Name", text: $newFolderName)
             Button("Cancel", role: .cancel) {}
             Button("Create") {
-                viewModel.createFolder(named: newFolderName, in: selectedTargetDirectory)
+                viewModel.createFolder(named: newFolderName, in: newFolderTargetDirectory)
             }
             .disabled(newFolderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
@@ -283,6 +290,19 @@ struct ArchiveBrowserView: View {
         }
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
             handleDroppedProviders(providers)
+        }
+        .onChange(of: viewModel.contents?.url) { _, _ in
+            currentDirectoryPath = ""
+            selection.removeAll()
+        }
+        .onChange(of: viewModel.contents) { _, newContents in
+            guard let newContents else {
+                currentDirectoryPath = ""
+                selection.removeAll()
+                return
+            }
+            currentDirectoryPath = newContents.validatedDirectoryPath(currentDirectoryPath)
+            selection = selection.filter { newContents.entry(for: $0) != nil }
         }
         .onChange(of: incomingPayloadID, initial: true) { _, newID in
             guard newID != nil, let payload = consumeIncomingPayload() else { return }
@@ -353,15 +373,69 @@ struct ArchiveBrowserView: View {
         }
     }
 
-    private var selectedTargetDirectory: String {
-        guard selection.count == 1, let onlyID = selection.first, let entry = viewModel.entry(for: onlyID) else {
-            return ""
+    private func navigate(to directoryPath: String) {
+        currentDirectoryPath = directoryPath
+        selection.removeAll()
+    }
+
+    private func navigateToParent() {
+        guard let parent = ArchiveContents.parentDirectory(of: currentDirectoryPath) else { return }
+        navigate(to: parent)
+    }
+
+    private func pathBreadcrumbBar(_ contents: ArchiveContents) -> some View {
+        let segments = contents.breadcrumbSegments(for: currentDirectoryPath)
+        return HStack(spacing: 6) {
+            Button {
+                navigateToParent()
+            } label: {
+                Image(systemName: "chevron.up")
+                    .font(.caption.weight(.semibold))
+            }
+            .buttonStyle(.borderless)
+            .disabled(currentDirectoryPath.isEmpty)
+            .keyboardShortcut(.upArrow, modifiers: .command)
+            .help("Go to Parent Folder (⌘↑)")
+
+            Divider()
+                .frame(height: 14)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    ForEach(Array(segments.enumerated()), id: \.element.id) { index, segment in
+                        if index > 0 {
+                            Image(systemName: "chevron.right")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
+
+                        let isCurrent = segment.path == currentDirectoryPath
+                        Button {
+                            if !isCurrent {
+                                navigate(to: segment.path)
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: index == 0 ? "archivebox" : "folder")
+                                    .font(.caption)
+                                    .foregroundStyle(isCurrent ? .primary : .secondary)
+                                Text(segment.title)
+                                    .font(.caption.weight(isCurrent ? .semibold : .regular))
+                                    .foregroundStyle(isCurrent ? .primary : .secondary)
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(isCurrent ? Color.primary.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 5))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
         }
-        if entry.isDirectory {
-            return entry.path
-        }
-        let parent = (entry.path as NSString).deletingLastPathComponent
-        return parent == "." ? "" : parent
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.bar)
     }
 
     private func routeIncomingURLs(_ urls: [URL]) {
@@ -401,7 +475,7 @@ struct ArchiveBrowserView: View {
             if !urls.isEmpty {
                 await MainActor.run {
                     if viewModel.contents?.isEditable == true {
-                        viewModel.addSources(urls, into: targetDirectoryOverride ?? selectedTargetDirectory)
+                        viewModel.addSources(urls, into: targetDirectoryOverride ?? currentDirectoryPath)
                     } else {
                         routeIncomingURLs(urls)
                     }
@@ -444,121 +518,147 @@ struct ArchiveBrowserView: View {
         }
     }
 
+    @ViewBuilder
     private func archiveTable(_ contents: ArchiveContents) -> some View {
-        Table(of: ArchiveEntry.self, selection: $selection) {
-            TableColumn("Name") { entry in
-                HStack(spacing: 6) {
-                    Label(
-                        entry.name,
-                        systemImage: entry.isDirectory ? "folder.fill" : "doc"
-                    )
-                    if entry.isEncrypted {
-                        Image(systemName: "lock.fill")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .help("Encrypted Entry")
+        let visibleEntries = contents.entries(inDirectory: currentDirectoryPath)
+        if visibleEntries.isEmpty {
+            ContentUnavailableView {
+                Label("Empty Folder", systemImage: "folder")
+            } description: {
+                Text(contents.isEditable
+                     ? "Drop files here or use Add Files to add Entries to this folder."
+                     : "This folder contains no Entries.")
+            } actions: {
+                if !currentDirectoryPath.isEmpty {
+                    Button("Go Up") {
+                        navigateToParent()
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-                .onTapGesture(count: 2) {
-                    guard contents.isEditable, !entry.isDirectory else { return }
-                    Task {
-                        await viewModel.openEntryForEditing(entry)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            Table(of: ArchiveEntry.self, selection: $selection) {
+                TableColumn("Name") { entry in
+                    HStack(spacing: 6) {
+                        Label(
+                            entry.name,
+                            systemImage: entry.isDirectory ? "folder.fill" : "doc"
+                        )
+                        if entry.isEncrypted {
+                            Image(systemName: "lock.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .help("Encrypted Entry")
+                        }
                     }
-                }
-                .onDrop(of: [.fileURL], isTargeted: nil) { providers in
-                    guard contents.isEditable, entry.isDirectory else { return false }
-                    return handleDroppedProviders(providers, targetDirectoryOverride: entry.path)
-                }
-            }
-            .width(min: 240, ideal: 340)
-
-            TableColumn("Size") { entry in
-                Text(entry.isDirectory ? "—" : Self.byteFormatter.string(fromByteCount: Int64(entry.uncompressedSize)))
-                    .monospacedDigit()
-                    .foregroundStyle(entry.isDirectory ? .secondary : .primary)
-            }
-            .width(min: 80, ideal: 100)
-
-            TableColumn("Compressed") { entry in
-                if entry.isDirectory {
-                    Text("—").foregroundStyle(.secondary)
-                } else if let compressed = entry.compressedSize {
-                    Text(Self.byteFormatter.string(fromByteCount: Int64(compressed)))
-                        .monospacedDigit()
-                } else {
-                    Text("—").foregroundStyle(.secondary)
-                }
-            }
-            .width(min: 80, ideal: 100)
-
-            TableColumn("Modified") { entry in
-                if let date = entry.modifiedDate {
-                    Text(date.formatted(date: .abbreviated, time: .shortened))
-                        .monospacedDigit()
-                } else {
-                    Text("—").foregroundStyle(.secondary)
-                }
-            }
-            .width(min: 140, ideal: 170)
-        } rows: {
-            OutlineGroup(contents.rootEntries, children: \.children) { entry in
-                TableRow(entry)
-                    .itemProvider {
-                        viewModel.makeDragItemProvider(for: entry)
-                    }
-                    .contextMenu {
-                        if !entry.isDirectory {
-                            Button("Quick Look") {
-                                Task { await viewModel.previewEntry(entry) }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) {
+                        if entry.isDirectory {
+                            navigate(to: entry.path)
+                        } else if contents.isEditable {
+                            Task {
+                                await viewModel.openEntryForEditing(entry)
                             }
                         }
-                        Button("Extract…") {
-                            viewModel.presentExtractSelectedPanel(entryIDs: [entry.id])
+                    }
+                    .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+                        guard contents.isEditable, entry.isDirectory else { return false }
+                        return handleDroppedProviders(providers, targetDirectoryOverride: entry.path)
+                    }
+                }
+                .width(min: 240, ideal: 340)
+
+                TableColumn("Size") { entry in
+                    Text(entry.isDirectory ? "—" : Self.byteFormatter.string(fromByteCount: Int64(entry.uncompressedSize)))
+                        .monospacedDigit()
+                        .foregroundStyle(entry.isDirectory ? .secondary : .primary)
+                }
+                .width(min: 80, ideal: 100)
+
+                TableColumn("Compressed") { entry in
+                    if entry.isDirectory {
+                        Text("—").foregroundStyle(.secondary)
+                    } else if let compressed = entry.compressedSize {
+                        Text(Self.byteFormatter.string(fromByteCount: Int64(compressed)))
+                            .monospacedDigit()
+                    } else {
+                        Text("—").foregroundStyle(.secondary)
+                    }
+                }
+                .width(min: 80, ideal: 100)
+
+                TableColumn("Modified") { entry in
+                    if let date = entry.modifiedDate {
+                        Text(date.formatted(date: .abbreviated, time: .shortened))
+                            .monospacedDigit()
+                    } else {
+                        Text("—").foregroundStyle(.secondary)
+                    }
+                }
+                .width(min: 140, ideal: 170)
+            } rows: {
+                ForEach(visibleEntries) { entry in
+                    TableRow(entry)
+                        .itemProvider {
+                            viewModel.makeDragItemProvider(for: entry)
                         }
-                        if contents.isEditable {
-                            Divider()
-                            if !entry.isDirectory {
-                                Button("Edit in Default App") {
-                                    Task { await viewModel.openEntryForEditing(entry) }
-                                }
-                            }
-                            Button("Rename…") {
-                                renameText = entry.name
-                                renamingEntry = entry
-                            }
+                        .contextMenu {
                             if entry.isDirectory {
-                                Button("New Folder Inside…") {
-                                    selection = [entry.id]
-                                    newFolderName = ""
-                                    isShowingNewFolderAlert = true
+                                Button("Open Folder") {
+                                    navigate(to: entry.path)
+                                }
+                            } else {
+                                Button("Quick Look") {
+                                    Task { await viewModel.previewEntry(entry) }
                                 }
                             }
-                            Button("Delete", role: .destructive) {
-                                selection.remove(entry.id)
-                                viewModel.deleteEntries([entry.path])
+                            Button("Extract…") {
+                                viewModel.presentExtractSelectedPanel(entryIDs: [entry.id])
+                            }
+                            if contents.isEditable {
+                                Divider()
+                                if !entry.isDirectory {
+                                    Button("Edit in Default App") {
+                                        Task { await viewModel.openEntryForEditing(entry) }
+                                    }
+                                }
+                                Button("Rename…") {
+                                    renameText = entry.name
+                                    renamingEntry = entry
+                                }
+                                if entry.isDirectory {
+                                    Button("New Folder Inside…") {
+                                        newFolderTargetDirectory = entry.path
+                                        newFolderName = ""
+                                        isShowingNewFolderAlert = true
+                                    }
+                                }
+                                Button("Delete", role: .destructive) {
+                                    selection.remove(entry.id)
+                                    viewModel.deleteEntries([entry.path])
+                                }
                             }
                         }
-                    }
+                }
             }
-        }
-        .onKeyPress(.space) {
-            if viewModel.previewURL != nil {
-                viewModel.previewURL = nil
+            .onKeyPress(.space) {
+                if viewModel.previewURL != nil {
+                    viewModel.previewURL = nil
+                    return .handled
+                }
+                guard selection.count == 1,
+                      let onlyID = selection.first,
+                      let entry = viewModel.entry(for: onlyID),
+                      !entry.isDirectory
+                else {
+                    return .ignored
+                }
+                Task {
+                    await viewModel.previewEntry(entry)
+                }
                 return .handled
             }
-            guard selection.count == 1,
-                  let onlyID = selection.first,
-                  let entry = viewModel.entry(for: onlyID),
-                  !entry.isDirectory
-            else {
-                return .ignored
-            }
-            Task {
-                await viewModel.previewEntry(entry)
-            }
-            return .handled
         }
     }
 }
