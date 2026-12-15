@@ -119,6 +119,7 @@ private struct StandaloneExtractionView: View {
 
     @State private var progress = OperationProgress(percentage: 0)
     @State private var startDate = Date()
+    @State private var throughputEstimator = ThroughputEstimator(totalBytes: 0)
     @State private var currentArchiveName: String?
     @State private var passwordPrompt: PasswordPromptState?
     @State private var conflictPrompt: ConflictPromptState?
@@ -187,11 +188,11 @@ private struct StandaloneExtractionView: View {
                     ProgressView(value: Double(progress.percentage), total: 100)
 
                     HStack {
-                        TimelineView(.periodic(from: startDate, by: 1)) { context in
-                            Text(ElapsedTimeFormatter.format(from: startDate, to: context.date))
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
+                        ProgressMetricsText(
+                            startDate: startDate,
+                            percentage: progress.percentage,
+                            estimator: throughputEstimator
+                        )
                         Spacer()
                         Text("\(progress.percentage)%")
                             .font(.caption.monospacedDigit())
@@ -272,13 +273,24 @@ private struct StandaloneExtractionView: View {
         while true {
             try Task.checkCancellation()
             do {
-                _ = try await session.open(password: enteredPassword, filenameEncoding: .automatic)
+                let loaded = try await session.open(password: enteredPassword, filenameEncoding: .automatic)
+                let uncompressed = loaded.overallStatistics().uncompressedSize
+                let expectedBytes = uncompressed > 0
+                    ? uncompressed
+                    : ThroughputEstimator.totalByteSize(of: [archiveURL])
+                startDate = Date()
+                progress = OperationProgress(percentage: 0)
+                throughputEstimator = ThroughputEstimator(totalBytes: expectedBytes)
                 return try await session.extractAll(
                     to: destination,
                     strategy: strategy,
                     onProgress: { update in
                         Task { @MainActor in
                             progress = update
+                            throughputEstimator.update(
+                                percentage: update.percentage,
+                                elapsedSeconds: Date().timeIntervalSince(startDate)
+                            )
                         }
                     },
                     onConflict: { conflict in

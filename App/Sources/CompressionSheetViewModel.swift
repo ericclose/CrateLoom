@@ -84,6 +84,7 @@ final class CompressionSheetViewModel: Identifiable {
     private(set) var progress = CompressionProgress(percentage: 0)
     private(set) var separateProgressLabel: String?
     private(set) var compressionStartDate: Date?
+    private(set) var throughputEstimator = ThroughputEstimator(totalBytes: 0)
     var errorMessage: String?
 
     private var activeTask: Task<[URL], Error>?
@@ -221,29 +222,51 @@ final class CompressionSheetViewModel: Identifiable {
         let runSeparate = isSeparateArchivesMode && canUseSeparateArchivesMode
         let progressCallback: @Sendable (CompressionProgress) -> Void = { [weak self] update in
             Task { @MainActor [weak self] in
-                self?.progress = update
+                guard let self else { return }
+                self.progress = update
+                if let start = self.compressionStartDate {
+                    self.throughputEstimator.update(
+                        percentage: update.percentage,
+                        elapsedSeconds: Date().timeIntervalSince(start)
+                    )
+                }
             }
         }
 
+        let finalSnapshot = snapshot
         let task = Task { [engineProvider] () -> [URL] in
             let engine = try engineProvider()
             if runSeparate {
-                let items = try snapshot.expandIntoSeparateRequests()
+                let items = try finalSnapshot.expandIntoSeparateRequests()
                 var created: [URL] = []
                 created.reserveCapacity(items.count)
                 for (index, itemRequest) in items.enumerated() {
                     try Task.checkCancellation()
+                    let itemSources = itemRequest.sources
+                    let itemBytes = await Task.detached(priority: .utility) {
+                        ThroughputEstimator.totalByteSize(of: itemSources)
+                    }.value
                     let label = "Compressing \(index + 1) of \(items.count): \(itemRequest.outputURL.lastPathComponent)…"
                     await MainActor.run { [weak self] in
                         self?.separateProgressLabel = label
                         self?.progress = CompressionProgress(percentage: 0)
+                        self?.compressionStartDate = Date()
+                        self?.throughputEstimator = ThroughputEstimator(totalBytes: itemBytes)
                     }
                     let outputURL = try await engine.compress(itemRequest, onProgress: progressCallback)
                     created.append(outputURL)
                 }
                 return created
             } else {
-                let outputURL = try await engine.compress(snapshot, onProgress: progressCallback)
+                let snapshotSources = finalSnapshot.sources
+                let totalBytes = await Task.detached(priority: .utility) {
+                    ThroughputEstimator.totalByteSize(of: snapshotSources)
+                }.value
+                await MainActor.run { [weak self] in
+                    self?.compressionStartDate = Date()
+                    self?.throughputEstimator = ThroughputEstimator(totalBytes: totalBytes)
+                }
+                let outputURL = try await engine.compress(finalSnapshot, onProgress: progressCallback)
                 return [outputURL]
             }
         }
@@ -254,6 +277,7 @@ final class CompressionSheetViewModel: Identifiable {
                 isCompressing = false
                 separateProgressLabel = nil
                 compressionStartDate = nil
+                throughputEstimator = ThroughputEstimator(totalBytes: 0)
                 activeTask = nil
             }
             do {

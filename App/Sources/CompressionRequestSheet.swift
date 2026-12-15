@@ -227,11 +227,11 @@ struct CompressionRequestSheet: View {
                             .truncationMode(.middle)
                         Spacer()
                         if let startDate = viewModel.compressionStartDate {
-                            TimelineView(.periodic(from: startDate, by: 1)) { context in
-                                Text(ElapsedTimeFormatter.format(from: startDate, to: context.date))
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                            }
+                            ProgressMetricsText(
+                                startDate: startDate,
+                                percentage: viewModel.progress.percentage,
+                                estimator: viewModel.throughputEstimator
+                            )
                         }
                         Text("\(viewModel.progress.percentage)%")
                             .font(.caption.monospacedDigit())
@@ -419,6 +419,7 @@ private struct StandaloneQuickCompressionView: View {
 
     @State private var progress = CompressionProgress(percentage: 0)
     @State private var startDate = Date()
+    @State private var throughputEstimator = ThroughputEstimator(totalBytes: 0)
     @State private var errorMessage: String?
 
     private var archiveFilename: String {
@@ -478,11 +479,11 @@ private struct StandaloneQuickCompressionView: View {
                     ProgressView(value: Double(progress.percentage), total: 100)
 
                     HStack {
-                        TimelineView(.periodic(from: startDate, by: 1)) { context in
-                            Text(ElapsedTimeFormatter.format(from: startDate, to: context.date))
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
+                        ProgressMetricsText(
+                            startDate: startDate,
+                            percentage: progress.percentage,
+                            estimator: throughputEstimator
+                        )
                         Spacer()
                         Text("\(progress.percentage)%")
                             .font(.caption.monospacedDigit())
@@ -496,7 +497,12 @@ private struct StandaloneQuickCompressionView: View {
             }
         }
         .task {
+            let sources = request.sources
+            let totalBytes = await Task.detached(priority: .utility) {
+                ThroughputEstimator.totalByteSize(of: sources)
+            }.value
             startDate = Date()
+            throughputEstimator = ThroughputEstimator(totalBytes: totalBytes)
             do {
                 let sevenZipURL = try ArchiveEngine.resolveSevenZipURL()
                 let zstdURL = try? ArchiveEngine.resolveZstdURL()
@@ -504,6 +510,10 @@ private struct StandaloneQuickCompressionView: View {
                 let createdURL = try await engine.compress(request) { update in
                     Task { @MainActor in
                         progress = update
+                        throughputEstimator.update(
+                            percentage: update.percentage,
+                            elapsedSeconds: Date().timeIntervalSince(startDate)
+                        )
                     }
                 }
                 onComplete(createdURL)

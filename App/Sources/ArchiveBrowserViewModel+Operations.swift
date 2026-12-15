@@ -21,7 +21,8 @@ extension ArchiveBrowserViewModel {
 
     func startExtractAll(to destination: URL, strategy: ExtractionStrategy = .smart) {
         guard !isBusy, let activeSession = session else { return }
-        runBusyOperation(label: "Extracting…") { [weak self] in
+        let expectedBytes = overallStatistics?.uncompressedSize ?? archiveFileSize ?? 0
+        runBusyOperation(label: "Extracting…", expectedBytes: expectedBytes) { [weak self] in
             guard let self else { return }
             do {
                 let extracted = try await activeSession.extractAll(
@@ -29,7 +30,7 @@ extension ArchiveBrowserViewModel {
                     strategy: strategy,
                     onProgress: { update in
                         Task { @MainActor [weak self] in
-                            self?.operationProgress = update
+                            self?.updateOperationProgress(update)
                         }
                     },
                     onConflict: { conflict in
@@ -55,7 +56,8 @@ extension ArchiveBrowserViewModel {
 
     func startExtractEntries(_ selectedEntries: [ArchiveEntry], to destination: URL) {
         guard !isBusy, !selectedEntries.isEmpty, let activeSession = session else { return }
-        runBusyOperation(label: "Extracting…") { [weak self] in
+        let expectedBytes = Self.recursiveUncompressedBytes(of: selectedEntries)
+        runBusyOperation(label: "Extracting…", expectedBytes: expectedBytes) { [weak self] in
             guard let self else { return }
             do {
                 let extracted = try await activeSession.extractEntries(
@@ -63,7 +65,7 @@ extension ArchiveBrowserViewModel {
                     to: destination,
                     onProgress: { update in
                         Task { @MainActor [weak self] in
-                            self?.operationProgress = update
+                            self?.updateOperationProgress(update)
                         }
                     },
                     onConflict: { conflict in
@@ -109,13 +111,17 @@ extension ArchiveBrowserViewModel {
             label: "Adding to Archive…",
             unlockMode: .unlockAndAddSources(sources: sources, targetDirectory: targetDirectory)
         ) { activeSession in
-            try await activeSession.addSources(
+            let sourceBytes = await Task.detached(priority: .utility) {
+                ThroughputEstimator.totalByteSize(of: sources)
+            }.value
+            self.setOperationExpectedBytes(sourceBytes)
+            return try await activeSession.addSources(
                 sources,
                 into: targetDirectory,
                 filenameEncoding: encoding,
                 onProgress: { update in
                     Task { @MainActor [weak self] in
-                        self?.operationProgress = update
+                        self?.updateOperationProgress(update)
                     }
                 },
                 onConflict: { conflict in
@@ -336,23 +342,60 @@ extension ArchiveBrowserViewModel {
         return provider
     }
 
-    func runBusyOperation(label: String, _ operation: @escaping @MainActor () async -> Void) {
+    func updateOperationProgress(_ update: OperationProgress) {
+        operationProgress = update
+        if let start = operationStartDate {
+            operationThroughputEstimator.update(
+                percentage: update.percentage,
+                elapsedSeconds: Date().timeIntervalSince(start)
+            )
+        }
+    }
+
+    func setOperationExpectedBytes(_ bytes: UInt64) {
+        operationStartDate = Date()
+        operationThroughputEstimator = ThroughputEstimator(totalBytes: bytes)
+    }
+
+    func runBusyOperation(
+        label: String,
+        expectedBytes: UInt64 = 0,
+        _ operation: @escaping @MainActor () async -> Void
+    ) {
         isBusy = true
         busyLabel = label
         errorMessage = nil
         operationProgress = OperationProgress(percentage: 0)
         operationStartDate = Date()
+        operationThroughputEstimator = ThroughputEstimator(totalBytes: expectedBytes)
         activeOperationTask = Task {
             defer {
                 isBusy = false
                 busyLabel = ""
                 operationStartDate = nil
+                operationThroughputEstimator = ThroughputEstimator(totalBytes: 0)
                 activeOperationTask = nil
                 drainAutoWritebackIfNeeded()
                 AppIdleQuitCoordinator.shared.evaluate()
             }
             await operation()
         }
+    }
+
+    private static func recursiveUncompressedBytes(of entries: [ArchiveEntry]) -> UInt64 {
+        var total: UInt64 = 0
+        for entry in entries {
+            if entry.isDirectory {
+                if let children = entry.children {
+                    let (next, overflow) = total.addingReportingOverflow(recursiveUncompressedBytes(of: children))
+                    total = overflow ? UInt64.max : next
+                }
+            } else {
+                let (next, overflow) = total.addingReportingOverflow(entry.uncompressedSize)
+                total = overflow ? UInt64.max : next
+            }
+        }
+        return total
     }
 
     func promptForConflict(_ conflict: FileConflict) async -> ConflictDecision {

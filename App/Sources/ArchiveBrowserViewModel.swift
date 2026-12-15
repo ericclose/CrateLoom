@@ -21,6 +21,7 @@ final class ArchiveBrowserViewModel {
     var busyLabel = ""
     var operationProgress = OperationProgress(percentage: 0)
     var operationStartDate: Date?
+    var operationThroughputEstimator = ThroughputEstimator(totalBytes: 0)
     private(set) var archiveFileSize: UInt64?
     private(set) var overallStatistics: ArchiveStatistics?
     private(set) var selectedEncoding: FilenameEncoding = .automatic
@@ -680,12 +681,13 @@ final class ArchiveBrowserViewModel {
 
     func testCurrentArchive() {
         guard !isBusy, let activeSession = session else { return }
-        runBusyOperation(label: "Testing Archive Integrity…") { [weak self] in
+        let expectedBytes = archiveFileSize ?? overallStatistics?.uncompressedSize ?? 0
+        runBusyOperation(label: "Testing Archive Integrity…", expectedBytes: expectedBytes) { [weak self] in
             guard let self else { return }
             do {
                 let result = try await activeSession.testIntegrity { update in
                     Task { @MainActor [weak self] in
-                        self?.operationProgress = update
+                        self?.updateOperationProgress(update)
                     }
                 }
                 self.integrityReport = IntegrityTestReport(results: [result])

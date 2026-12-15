@@ -436,11 +436,11 @@ struct ArchiveBrowserView: View {
                         .truncationMode(.middle)
                     Spacer()
                     if let startDate = viewModel.operationStartDate {
-                        TimelineView(.periodic(from: startDate, by: 1)) { context in
-                            Text(ElapsedTimeFormatter.format(from: startDate, to: context.date))
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
+                        ProgressMetricsText(
+                            startDate: startDate,
+                            percentage: viewModel.operationProgress.percentage,
+                            estimator: viewModel.operationThroughputEstimator
+                        )
                     }
                     Text("\(viewModel.operationProgress.percentage)%")
                         .font(.caption.monospacedDigit())

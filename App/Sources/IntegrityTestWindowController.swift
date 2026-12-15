@@ -159,6 +159,7 @@ private struct StandaloneIntegrityTestView: View {
     @State private var report: IntegrityTestReport?
     @State private var progress = OperationProgress(percentage: 0)
     @State private var startDate = Date()
+    @State private var throughputEstimator = ThroughputEstimator(totalBytes: 0)
     @State private var currentArchiveName: String?
     @State private var passwordPrompt: PasswordPromptState?
     @State private var errorMessage: String?
@@ -225,11 +226,11 @@ private struct StandaloneIntegrityTestView: View {
                     ProgressView(value: Double(progress.percentage), total: 100)
 
                     HStack {
-                        TimelineView(.periodic(from: startDate, by: 1)) { context in
-                            Text(ElapsedTimeFormatter.format(from: startDate, to: context.date))
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
+                        ProgressMetricsText(
+                            startDate: startDate,
+                            percentage: progress.percentage,
+                            estimator: throughputEstimator
+                        )
                         Spacer()
                         Text("\(progress.percentage)%")
                             .font(.caption.monospacedDigit())
@@ -295,6 +296,10 @@ private struct StandaloneIntegrityTestView: View {
 
         while true {
             try Task.checkCancellation()
+            let archiveBytes = ThroughputEstimator.totalByteSize(of: [archiveURL])
+            startDate = Date()
+            progress = OperationProgress(percentage: 0)
+            throughputEstimator = ThroughputEstimator(totalBytes: archiveBytes)
             do {
                 return try await engine.testArchive(
                     at: archiveURL,
@@ -302,6 +307,10 @@ private struct StandaloneIntegrityTestView: View {
                     onProgress: { update in
                         Task { @MainActor in
                             progress = update
+                            throughputEstimator.update(
+                                percentage: update.percentage,
+                                elapsedSeconds: Date().timeIntervalSince(startDate)
+                            )
                         }
                     }
                 )
