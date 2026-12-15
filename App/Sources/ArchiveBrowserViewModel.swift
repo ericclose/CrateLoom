@@ -17,15 +17,15 @@ final class ArchiveBrowserViewModel {
     private(set) var contents: ArchiveContents?
     private(set) var isLoading = false
     private(set) var isUnlocking = false
-    private(set) var isBusy = false
-    private(set) var busyLabel = ""
-    private(set) var operationProgress = OperationProgress(percentage: 0)
-    private(set) var operationStartDate: Date?
+    var isBusy = false
+    var busyLabel = ""
+    var operationProgress = OperationProgress(percentage: 0)
+    var operationStartDate: Date?
     private(set) var archiveFileSize: UInt64?
     private(set) var overallStatistics: ArchiveStatistics?
     private(set) var selectedEncoding: FilenameEncoding = .automatic
     private(set) var isSessionUnlocked = false
-    private(set) var pendingModifiedEdits: [TrackedEdit] = []
+    var pendingModifiedEdits: [TrackedEdit] = []
     var previewURL: URL?
     var passwordPrompt: PasswordPromptState?
     var conflictPrompt: ConflictPromptState?
@@ -37,8 +37,8 @@ final class ArchiveBrowserViewModel {
         searchFocusTrigger &+= 1
     }
 
-    private var session: ArchiveSession?
-    private var activeOperationTask: Task<Void, Never>?
+    var session: ArchiveSession?
+    var activeOperationTask: Task<Void, Never>?
     private var localListingTask: Task<Void, Never>?
     private var navigationGeneration: UInt64 = 0
     private let engineProvider: () throws -> ArchiveEngine
@@ -397,7 +397,7 @@ final class ArchiveBrowserViewModel {
         }
     }
 
-    // MARK: - Extraction
+    // MARK: - Session Activation & Lifecycle
 
     private func activateSession(_ candidateSession: ArchiveSession, loaded: ArchiveContents) async {
         let isDifferentArchive = session?.archiveURL.standardizedFileURL != candidateSession.archiveURL.standardizedFileURL
@@ -413,267 +413,6 @@ final class ArchiveBrowserViewModel {
         RecentArchivesStore.shared.record(loaded.url)
         selectedEncoding = loaded.filenameEncoding
         isSessionUnlocked = await candidateSession.hasVerifiedPassword
-    }
-
-    func presentExtractAllPanel() {
-        guard let destination = chooseDestinationDirectory(prompt: "Extract Here") else { return }
-        startExtractAll(to: destination)
-    }
-
-    func presentExtractSelectedPanel(entryIDs: Set<ArchiveEntry.ID>) {
-        let selected = entries(for: entryIDs)
-        guard !selected.isEmpty,
-              let destination = chooseDestinationDirectory(prompt: "Extract Selected")
-        else { return }
-        startExtractEntries(selected, to: destination)
-    }
-
-    func startExtractAll(to destination: URL, strategy: ExtractionStrategy = .smart) {
-        guard !isBusy, let activeSession = session else { return }
-        runBusyOperation(label: "Extracting…") { [weak self] in
-            guard let self else { return }
-            do {
-                let extracted = try await activeSession.extractAll(
-                    to: destination,
-                    strategy: strategy,
-                    onProgress: { update in
-                        Task { @MainActor [weak self] in
-                            self?.operationProgress = update
-                        }
-                    },
-                    onConflict: { conflict in
-                        await self.promptForConflict(conflict)
-                    }
-                )
-                if let first = extracted.first {
-                    NSWorkspace.shared.activateFileViewerSelecting([first])
-                }
-            } catch ArchiveEngineError.passwordRequired(let lockedURL) {
-                self.passwordPrompt = PasswordPromptState(
-                    archiveURL: lockedURL,
-                    mode: .unlockAndExtractAll(destination: destination, strategy: strategy),
-                    errorMessage: nil
-                )
-            } catch is CancellationError {
-                // Cleanly cancelled
-            } catch {
-                self.errorMessage = error.localizedDescription
-            }
-        }
-    }
-
-    func startExtractEntries(_ selectedEntries: [ArchiveEntry], to destination: URL) {
-        guard !isBusy, !selectedEntries.isEmpty, let activeSession = session else { return }
-        runBusyOperation(label: "Extracting…") { [weak self] in
-            guard let self else { return }
-            do {
-                let extracted = try await activeSession.extractEntries(
-                    selectedEntries,
-                    to: destination,
-                    onProgress: { update in
-                        Task { @MainActor [weak self] in
-                            self?.operationProgress = update
-                        }
-                    },
-                    onConflict: { conflict in
-                        await self.promptForConflict(conflict)
-                    }
-                )
-                if !extracted.isEmpty {
-                    NSWorkspace.shared.activateFileViewerSelecting(extracted)
-                }
-            } catch ArchiveEngineError.passwordRequired(let lockedURL) {
-                self.passwordPrompt = PasswordPromptState(
-                    archiveURL: lockedURL,
-                    mode: .unlockAndExtractEntries(entries: selectedEntries, destination: destination),
-                    errorMessage: nil
-                )
-            } catch is CancellationError {
-                // Cleanly cancelled
-            } catch {
-                self.errorMessage = error.localizedDescription
-            }
-        }
-    }
-
-    // MARK: - Structural Editing (Editable Archives only)
-
-    func presentAddFilesPanel(targetDirectory: String) {
-        guard contents?.isEditable == true else { return }
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = true
-        panel.prompt = "Add to Archive"
-
-        if panel.runModal() == .OK, !panel.urls.isEmpty {
-            addSources(panel.urls, into: targetDirectory)
-        }
-    }
-
-    func addSources(_ sources: [URL], into targetDirectory: String) {
-        guard !sources.isEmpty else { return }
-        let encoding = selectedEncoding
-        runEditableOperation(
-            label: "Adding to Archive…",
-            unlockMode: .unlockAndAddSources(sources: sources, targetDirectory: targetDirectory)
-        ) { activeSession in
-            try await activeSession.addSources(
-                sources,
-                into: targetDirectory,
-                filenameEncoding: encoding,
-                onProgress: { update in
-                    Task { @MainActor [weak self] in
-                        self?.operationProgress = update
-                    }
-                },
-                onConflict: { conflict in
-                    await self.promptForConflict(conflict)
-                }
-            )
-        }
-    }
-
-    func deleteEntries(_ entryPaths: [String]) {
-        guard !entryPaths.isEmpty else { return }
-        let encoding = selectedEncoding
-        runEditableOperation(
-            label: "Deleting Entries…",
-            unlockMode: .unlockAndDeleteEntries(paths: entryPaths)
-        ) { activeSession in
-            try await activeSession.deleteEntries(
-                entryPaths,
-                filenameEncoding: encoding,
-                onProgress: { update in
-                    Task { @MainActor [weak self] in
-                        self?.operationProgress = update
-                    }
-                }
-            )
-        }
-    }
-
-    func renameEntry(at oldPath: String, to newName: String) {
-        let encoding = selectedEncoding
-        runEditableOperation(
-            label: "Renaming Entry…",
-            unlockMode: .unlockAndRenameEntry(oldPath: oldPath, newName: newName)
-        ) { activeSession in
-            try await activeSession.renameEntry(
-                at: oldPath,
-                to: newName,
-                filenameEncoding: encoding
-            )
-        }
-    }
-
-    func createFolder(named name: String, in targetDirectory: String) {
-        let encoding = selectedEncoding
-        runEditableOperation(
-            label: "Creating Folder…",
-            unlockMode: .unlockAndCreateFolder(name: name, targetDirectory: targetDirectory)
-        ) { activeSession in
-            try await activeSession.createFolder(
-                named: name,
-                in: targetDirectory,
-                filenameEncoding: encoding
-            )
-        }
-    }
-
-    // MARK: - External-App Content Editing (Edit Workspace)
-
-    func openEntryForEditing(_ entry: ArchiveEntry) async {
-        guard contents?.isEditable == true, !entry.isDirectory, let activeSession = session else { return }
-        errorMessage = nil
-
-        do {
-            let tracked = try await activeSession.openForEditing(entry: entry) { [weak self] modified in
-                Task { @MainActor [weak self] in
-                    self?.handleExternalEditDetected(modified)
-                }
-            }
-            NSWorkspace.shared.open(tracked.localURL)
-        } catch ArchiveEngineError.passwordRequired(let lockedURL) {
-            passwordPrompt = PasswordPromptState(
-                archiveURL: lockedURL,
-                mode: .unlockAndEditEntry(entry: entry),
-                errorMessage: nil
-            )
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    func writeBackEdit(for entryPath: String) {
-        let encoding = selectedEncoding
-        runEditableOperation(
-            label: "Updating Archive…",
-            unlockMode: .unlockCurrent
-        ) { activeSession in
-            let updated = try await activeSession.writeBackEdit(
-                for: entryPath,
-                filenameEncoding: encoding,
-                onProgress: { update in
-                    Task { @MainActor [weak self] in
-                        self?.operationProgress = update
-                    }
-                }
-            )
-            self.pendingModifiedEdits.removeAll { $0.entryPath == entryPath }
-            return updated
-        }
-    }
-
-    func ignoreEdit(for entryPath: String) {
-        pendingModifiedEdits.removeAll { $0.entryPath == entryPath }
-        guard let activeSession = session else { return }
-        Task {
-            await activeSession.ignoreEdit(for: entryPath)
-        }
-    }
-
-    func writeBackAllPendingEdits() async -> Bool {
-        guard let activeSession = session else { return true }
-        isBusy = true
-        busyLabel = "Updating Archive…"
-        defer {
-            isBusy = false
-            busyLabel = ""
-            AppIdleQuitCoordinator.shared.evaluate()
-        }
-        let encoding = selectedEncoding
-        let paths = pendingModifiedEdits.map(\.entryPath)
-        for path in paths {
-            do {
-                let updated = try await activeSession.writeBackEdit(for: path, filenameEncoding: encoding)
-                updateLoadedContents(updated)
-                pendingModifiedEdits.removeAll { $0.entryPath == path }
-            } catch {
-                errorMessage = error.localizedDescription
-                return false
-            }
-        }
-        return true
-    }
-
-    private func handleExternalEditDetected(_ modified: TrackedEdit) {
-        if !pendingModifiedEdits.contains(where: { $0.entryPath == modified.entryPath }) {
-            pendingModifiedEdits.append(modified)
-        }
-        if UserDefaults.standard.bool(forKey: AppPreferences.autoWritebackEnabled) && !isBusy {
-            writeBackEdit(for: modified.entryPath)
-        }
-    }
-
-    private func drainAutoWritebackIfNeeded() {
-        guard UserDefaults.standard.bool(forKey: AppPreferences.autoWritebackEnabled),
-              !isBusy,
-              let next = pendingModifiedEdits.first
-        else {
-            return
-        }
-        writeBackEdit(for: next.entryPath)
     }
 
     private func confirmUnappliedEditsBeforeSwitch() async -> Bool {
@@ -700,66 +439,8 @@ final class ArchiveBrowserViewModel {
         pendingModifiedEdits = []
     }
 
-    private func runEditableOperation(
-        label: String,
-        unlockMode: PasswordPromptMode,
-        operation: @escaping @MainActor (ArchiveSession) async throws -> ArchiveContents
-    ) {
-        guard !isBusy, contents?.isEditable == true, let activeSession = session else { return }
-        runBusyOperation(label: label) { [weak self] in
-            guard let self else { return }
-            do {
-                let updated = try await operation(activeSession)
-                self.updateLoadedContents(updated)
-            } catch ArchiveEngineError.passwordRequired(let lockedURL) {
-                self.passwordPrompt = PasswordPromptState(
-                    archiveURL: lockedURL,
-                    mode: unlockMode,
-                    errorMessage: nil
-                )
-            } catch is CancellationError {
-                // Cleanly cancelled
-            } catch {
-                self.errorMessage = error.localizedDescription
-            }
-        }
-    }
-
     func cancelActiveOperation() {
         activeOperationTask?.cancel()
-    }
-
-    func makeDragItemProvider(for entry: ArchiveEntry) -> NSItemProvider {
-        let provider = NSItemProvider()
-        guard let activeSession = session else { return provider }
-
-        provider.suggestedName = entry.name
-        let typeIdentifier = entry.isDirectory ? UTType.folder.identifier : UTType.data.identifier
-        provider.registerFileRepresentation(
-            forTypeIdentifier: typeIdentifier,
-            fileOptions: [],
-            visibility: .all
-        ) { completion in
-            let dragDir = FileManager.default.temporaryDirectory
-                .appendingPathComponent("CrateLoom-Drag-\(UUID().uuidString)", isDirectory: true)
-            let task = Task {
-                do {
-                    let extracted = try await activeSession.extractEntries([entry], to: dragDir)
-                    if let url = extracted.first {
-                        completion(url, false, nil)
-                    } else {
-                        completion(nil, false, ArchiveEngineError.entryNotFound(entry.path))
-                    }
-                } catch {
-                    try? FileManager.default.removeItem(at: dragDir)
-                    completion(nil, false, error)
-                }
-            }
-            let progress = Progress(totalUnitCount: 1)
-            progress.cancellationHandler = { task.cancel() }
-            return progress
-        }
-        return provider
     }
 
     func closeSession() {
@@ -794,26 +475,7 @@ final class ArchiveBrowserViewModel {
         }
     }
 
-    private func runBusyOperation(label: String, _ operation: @escaping @MainActor () async -> Void) {
-        isBusy = true
-        busyLabel = label
-        errorMessage = nil
-        operationProgress = OperationProgress(percentage: 0)
-        operationStartDate = Date()
-        activeOperationTask = Task {
-            defer {
-                isBusy = false
-                busyLabel = ""
-                operationStartDate = nil
-                activeOperationTask = nil
-                drainAutoWritebackIfNeeded()
-                AppIdleQuitCoordinator.shared.evaluate()
-            }
-            await operation()
-        }
-    }
-
-    private func updateLoadedContents(_ loaded: ArchiveContents) {
+    func updateLoadedContents(_ loaded: ArchiveContents) {
         contents = loaded
         if case .archive(let activeURL, let dirPath) = navigator.location,
            activeURL.standardizedFileURL == loaded.url.standardizedFileURL {
@@ -830,26 +492,6 @@ final class ArchiveBrowserViewModel {
     private static func readFileSize(at url: URL) -> UInt64? {
         let resolvedPath = url.resolvingSymlinksInPath().path
         return (try? FileManager.default.attributesOfItem(atPath: resolvedPath)[.size] as? NSNumber)?.uint64Value
-    }
-
-    private func promptForConflict(_ conflict: FileConflict) async -> ConflictDecision {
-        await withCheckedContinuation { continuation in
-            conflictPrompt = ConflictPromptState(conflict: conflict) { [weak self] decision in
-                self?.conflictPrompt = nil
-                continuation.resume(returning: decision)
-            }
-        }
-    }
-
-    private func chooseDestinationDirectory(prompt: String, initialDirectory: URL? = nil) -> URL? {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.canCreateDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.directoryURL = initialDirectory ?? contents?.url.deletingLastPathComponent()
-        panel.prompt = prompt
-        return panel.runModal() == .OK ? panel.url : nil
     }
 
     private func unlockActiveSession(with password: String) async throws {

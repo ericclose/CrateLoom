@@ -12,12 +12,6 @@ struct LocalItemInfoSheet: View {
     @State private var copiedAlgorithm: ChecksumAlgorithm?
     @State private var checksumTask: Task<Void, Never>?
 
-    private static let byteFormatter: ByteCountFormatter = {
-        let formatter = ByteCountFormatter()
-        formatter.countStyle = .file
-        return formatter
-    }()
-
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 12) {
@@ -45,7 +39,7 @@ struct LocalItemInfoSheet: View {
                     }
                     LabeledContent("Size") {
                         if let size = item.fileSize {
-                            Text(Self.byteFormatter.string(fromByteCount: Int64(clamping: size)))
+                            Text(AppFormatters.formatBytes(size))
                                 .monospacedDigit()
                         } else {
                             Text("—").foregroundStyle(.secondary)

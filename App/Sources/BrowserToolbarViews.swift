@@ -1,0 +1,220 @@
+import AppKit
+import CrateLoomCore
+import SwiftUI
+
+struct LocalBrowserToolbarContent: View {
+    let selectedItems: [LocalFileItem]
+    let selectedArchives: [LocalFileItem]
+    let selectedRegularFiles: [LocalFileItem]
+    let onCompress: () -> Void
+    let onExtract: (Bool, ExtractionStrategy) -> Void
+    let onShowInfo: (LocalFileItem) -> Void
+    let onRevealInFinder: () -> Void
+    let onRequestTrash: () -> Void
+
+    private var areAllSelectedArchives: Bool {
+        !selectedItems.isEmpty && selectedArchives.count == selectedItems.count
+    }
+
+    var body: some View {
+        Button(action: onCompress) {
+            Label("Compress…", systemImage: "archivebox.fill")
+        }
+        .help(selectedItems.isEmpty
+              ? "Choose files or folders to compress"
+              : "Compress selected items into an Archive")
+
+        Menu {
+            Button("Extract Here (Smart)") {
+                onExtract(false, .smart)
+            }
+            Button("Extract to Folder") {
+                onExtract(false, .forcedFolder)
+            }
+            Button("Extract to…") {
+                onExtract(true, .smart)
+            }
+        } label: {
+            Label("Extract", systemImage: "arrow.down.doc")
+        }
+        .disabled(!areAllSelectedArchives)
+        .help("Extract selected Archive(s)")
+
+        Button {
+            IntegrityTestWindowController.shared.present(archiveURLs: selectedArchives.map(\.url))
+        } label: {
+            Label("Test", systemImage: "checkmark.shield")
+        }
+        .disabled(!areAllSelectedArchives)
+        .help("Run Archive Integrity Test on selected Archive(s)")
+
+        Button {
+            ChecksumWindowController.shared.present(
+                urls: selectedRegularFiles.map(\.url),
+                algorithm: .all
+            )
+        } label: {
+            Label("Checksum", systemImage: "number")
+        }
+        .disabled(selectedRegularFiles.isEmpty)
+        .help("Compute Checksums for selected file(s)")
+
+        Button {
+            if selectedItems.count == 1, let only = selectedItems.first {
+                onShowInfo(only)
+            }
+        } label: {
+            Label("Info", systemImage: "info.circle")
+        }
+        .disabled(selectedItems.count != 1)
+        .keyboardShortcut("i", modifiers: .command)
+        .help("Show Info for selected item (⌘I)")
+
+        Button(action: onRevealInFinder) {
+            Label("Reveal in Finder", systemImage: "folder")
+        }
+        .help("Reveal selected item(s) or current folder in Finder")
+
+        Button(role: .destructive, action: onRequestTrash) {
+            Label("Move to Trash", systemImage: "trash")
+        }
+        .disabled(selectedItems.isEmpty)
+        .help("Move selected item(s) to Trash")
+    }
+}
+
+struct ArchiveBrowserToolbarContent: View {
+    @Bindable var viewModel: ArchiveBrowserViewModel
+    let contents: ArchiveContents
+    @Binding var selection: Set<ArchiveEntry.ID>
+    let onShowInfo: () -> Void
+    let onNewFolder: () -> Void
+
+    var body: some View {
+        if !contents.isEditable {
+            Label("Read-Only", systemImage: "lock.fill")
+                .font(.caption)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(.orange.opacity(0.18), in: Capsule())
+                .foregroundStyle(.orange)
+                .help("Read-Only Archive: browsing and extraction only")
+        }
+
+        if contents.hasEncryptedEntries {
+            if viewModel.isSessionUnlocked {
+                Label("Unlocked", systemImage: "lock.open.fill")
+                    .font(.caption)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(.green.opacity(0.18), in: Capsule())
+                    .foregroundStyle(.green)
+                    .help("Unlocked for this Archive Session (cleared when window closes)")
+            } else {
+                Button {
+                    viewModel.requestUnlockForCurrentArchive()
+                } label: {
+                    Label("Unlock", systemImage: "key.fill")
+                }
+                .help("Enter password for encrypted Entries in this Archive")
+            }
+        }
+
+        if selection.count == 1,
+           let onlyID = selection.first,
+           let selectedEntry = viewModel.entry(for: onlyID),
+           !selectedEntry.isDirectory {
+            Button {
+                Task {
+                    await viewModel.previewEntry(selectedEntry)
+                }
+            } label: {
+                Label("Quick Look", systemImage: "eye")
+            }
+            .help("Preview selected Entry with Quick Look (Space)")
+        }
+
+        Button {
+            viewModel.presentExtractAllPanel()
+        } label: {
+            Label("Extract All", systemImage: "arrow.down.doc")
+        }
+        .disabled(viewModel.isBusy)
+        .help("Smart Extraction of the entire Archive")
+
+        Button {
+            viewModel.testCurrentArchive()
+        } label: {
+            Label("Test", systemImage: "checkmark.shield")
+        }
+        .disabled(viewModel.isBusy)
+        .help("Run Archive Integrity Test")
+
+        Button(action: onShowInfo) {
+            Label("Info", systemImage: "info.circle")
+        }
+        .keyboardShortcut("i", modifiers: .command)
+        .help("Show Archive Info and Checksums (⌘I)")
+
+        if !selection.isEmpty {
+            Button {
+                viewModel.presentExtractSelectedPanel(entryIDs: selection)
+            } label: {
+                Label("Extract Selected", systemImage: "square.and.arrow.up")
+            }
+            .disabled(viewModel.isBusy)
+            .help("Extract only the selected Entries")
+        }
+
+        if contents.isEditable {
+            Button {
+                viewModel.presentAddFilesPanel(targetDirectory: viewModel.currentArchiveDirectoryPath)
+            } label: {
+                Label("Add Files", systemImage: "plus.circle")
+            }
+            .disabled(viewModel.isBusy)
+            .help("Add files or folders into the current directory")
+
+            Button(action: onNewFolder) {
+                Label("New Folder", systemImage: "folder.badge.plus")
+            }
+            .disabled(viewModel.isBusy)
+            .help("Create a new folder in the current directory")
+
+            if !selection.isEmpty {
+                Button(role: .destructive) {
+                    let paths = Array(selection)
+                    selection.removeAll()
+                    viewModel.deleteEntries(paths)
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+                .disabled(viewModel.isBusy)
+                .help("Delete selected Entries from this Archive")
+            }
+        }
+
+        Text(contents.format.rawValue.uppercased())
+            .font(.caption.monospaced())
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(.quaternary, in: Capsule())
+
+        if contents.format == .zip {
+            Picker("Encoding", selection: Binding(
+                get: { viewModel.selectedEncoding },
+                set: { newEncoding in
+                    Task {
+                        await viewModel.reload(with: newEncoding)
+                    }
+                }
+            )) {
+                ForEach(FilenameEncoding.allCases) { encoding in
+                    Text(encoding.displayName).tag(encoding)
+                }
+            }
+            .pickerStyle(.menu)
+            .help("Filename encoding for legacy ZIP Archives")
+        }
+    }
+}

@@ -2,15 +2,6 @@ import AppKit
 import CrateLoomCore
 import SwiftUI
 
-enum ElapsedTimeFormatter {
-    static func format(from start: Date, to now: Date) -> String {
-        let totalSeconds = max(0, Int(now.timeIntervalSince(start)))
-        let minutes = totalSeconds / 60
-        let seconds = totalSeconds % 60
-        return String(format: "%02d:%02d", minutes, seconds)
-    }
-}
-
 struct ArchiveInfoSheet: View {
     let contents: ArchiveContents
     let overallStatistics: ArchiveStatistics
@@ -22,12 +13,6 @@ struct ArchiveInfoSheet: View {
     @State private var checksumError: String?
     @State private var copiedAlgorithm: ChecksumAlgorithm?
     @State private var checksumTask: Task<Void, Never>?
-
-    private static let byteFormatter: ByteCountFormatter = {
-        let formatter = ByteCountFormatter()
-        formatter.countStyle = .file
-        return formatter
-    }()
 
     private var encryptionSummary: String {
         if !contents.hasEncryptedEntries {
@@ -72,12 +57,12 @@ struct ArchiveInfoSheet: View {
                             .monospacedDigit()
                     }
                     LabeledContent("Uncompressed Size") {
-                        Text(Self.byteFormatter.string(fromByteCount: Int64(clamping: overallStatistics.uncompressedSize)))
+                        Text(AppFormatters.formatBytes(overallStatistics.uncompressedSize))
                             .monospacedDigit()
                     }
                     LabeledContent("Compressed Size") {
                         if let compressed = overallStatistics.compressedSize {
-                            let sizeText = Self.byteFormatter.string(fromByteCount: Int64(clamping: compressed))
+                            let sizeText = AppFormatters.formatBytes(compressed)
                             if let ratio = overallStatistics.compressionRatioPercentage {
                                 Text("\(sizeText) (\(ratio)%)")
                                     .monospacedDigit()

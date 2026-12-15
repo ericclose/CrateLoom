@@ -32,6 +32,14 @@ _Avoid_: Batch pack, per-item zip
 The main window mode that navigates local directories and drills seamlessly into **Archives** as if they were folders, returning to the parent local directory when stepping up from an **Archive** root.
 _Avoid_: Dual browser, local explorer, hybrid viewer
 
+**Nested Archive**:
+An **Archive** stored as an **Entry** inside another **Archive**, opened read-only via **Preview Cache** so the user can drill in seamlessly and step back out layer by layer.
+_Avoid_: Inner zip, sub-archive, embedded archive
+
+**Exclusion Rule**:
+A filename or glob pattern (such as `node_modules`, `.git`, or `*.log`) attached to a **Compression Request** to omit matching files and folders from the resulting **Archive**.
+_Avoid_: Ignore filter, skip pattern, blacklist
+
 **Compression Request**:
 A user-initiated request to package one or more source files or folders into a single **Archive** with chosen format, destination, exclusion rules, and optional encryption.
 _Avoid_: Zip task, pack job, compression action
