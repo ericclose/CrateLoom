@@ -302,17 +302,24 @@ public struct ExclusionRule: Sendable, Equatable, Hashable {
 
     public init?(pattern rawPattern: String) {
         var normalized = rawPattern.trimmingCharacters(in: .whitespacesAndNewlines)
-        while normalized.hasPrefix("./") {
-            normalized = String(normalized.dropFirst(2))
+        while true {
+            if normalized.hasPrefix("./") {
+                normalized = String(normalized.dropFirst(2))
+            } else if normalized.hasPrefix("**/") {
+                normalized = String(normalized.dropFirst(3))
+            } else if normalized.hasPrefix("/") {
+                normalized = String(normalized.dropFirst())
+            } else {
+                break
+            }
         }
         while normalized.hasSuffix("/") {
             normalized = String(normalized.dropLast())
         }
-        while normalized.hasPrefix("/") {
-            normalized = String(normalized.dropFirst())
-        }
         normalized = normalized.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalized.isEmpty,
+              normalized != ".",
+              normalized != "..",
               !normalized.contains("\0"),
               !normalized.contains("\n"),
               !normalized.contains("\r")
@@ -441,7 +448,7 @@ public struct CompressionRequest: Sendable, Equatable {
                     format: format,
                     compressionLevel: compressionLevel,
                     excludeMacOSMetadata: excludeMacOSMetadata,
-                    exclusionRules: exclusionRules,
+                    exclusionRules: format.isSingleFileStream ? [] : exclusionRules,
                     encryption: format.supportsEncryption ? encryption : nil,
                     splitVolumeSize: isSplit ? splitVolumeSize : nil
                 )

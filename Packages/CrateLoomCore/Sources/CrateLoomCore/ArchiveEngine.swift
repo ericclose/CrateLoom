@@ -619,6 +619,7 @@ public struct ArchiveEngine: Sendable {
     private static let macOSMetadataExclusionFlags = ["-xr!.DS_Store", "-xr!__MACOSX", "-xr!._*"]
 
     static func exclusionFlags(for request: CompressionRequest) -> [String] {
+        guard !request.format.isSingleFileStream else { return [] }
         var flags: [String] = []
         var seen = Set<String>()
         if request.excludeMacOSMetadata {

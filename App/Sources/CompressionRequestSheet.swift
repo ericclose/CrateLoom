@@ -102,31 +102,14 @@ struct CompressionRequestSheet: View {
 
                     DisclosureGroup(isExpanded: $isExclusionRulesExpanded) {
                         VStack(alignment: .leading, spacing: 10) {
-                            LazyVGrid(
-                                columns: [
-                                    GridItem(.flexible(), alignment: .leading),
-                                    GridItem(.flexible(), alignment: .leading),
-                                ],
-                                alignment: .leading,
-                                spacing: 8
-                            ) {
-                                ForEach(ExclusionRulePreset.allCases) { preset in
-                                    Toggle(
-                                        preset.displayName,
-                                        isOn: Binding(
-                                            get: { viewModel.selectedExclusionPresets.contains(preset) },
-                                            set: { isOn in
-                                                if isOn {
-                                                    viewModel.selectedExclusionPresets.insert(preset)
-                                                } else {
-                                                    viewModel.selectedExclusionPresets.remove(preset)
-                                                }
-                                            }
-                                        )
-                                    )
-                                    .toggleStyle(.checkbox)
-                                    .font(.system(.callout, design: .monospaced))
-                                    .disabled(viewModel.isCompressing)
+                            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
+                                GridRow {
+                                    exclusionPresetToggle(.git)
+                                    exclusionPresetToggle(.nodeModules)
+                                }
+                                GridRow {
+                                    exclusionPresetToggle(.buildArtifacts)
+                                    exclusionPresetToggle(.pythonCache)
                                 }
                             }
 
@@ -135,14 +118,16 @@ struct CompressionRequestSheet: View {
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                 TextField(
-                                    "*.log, *.tmp, coverage",
+                                    "Custom glob patterns",
                                     text: $viewModel.customExclusionInput,
+                                    prompt: Text("*.log, *.tmp, coverage"),
                                     axis: .vertical
                                 )
+                                .labelsHidden()
                                 .textFieldStyle(.roundedBorder)
                                 .lineLimit(2...4)
                                 .disabled(viewModel.isCompressing)
-                                Text("Separate patterns with commas or new lines. Applies to this Compression Request only.")
+                                Text("Separate patterns with commas or new lines (Option+Return). Applies to this Compression Request only.")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                             }
@@ -288,6 +273,19 @@ struct CompressionRequestSheet: View {
         .padding(20)
         .frame(minWidth: 480, idealWidth: 500, maxWidth: .infinity, minHeight: 480, idealHeight: 580, maxHeight: .infinity)
         .interactiveDismissDisabled(viewModel.isCompressing)
+    }
+
+    private func exclusionPresetToggle(_ preset: ExclusionRulePreset) -> some View {
+        Toggle(
+            preset.displayName,
+            isOn: Binding(
+                get: { viewModel.selectedExclusionPresets.contains(preset) },
+                set: { viewModel.setExclusionPreset(preset, enabled: $0) }
+            )
+        )
+        .toggleStyle(.checkbox)
+        .font(.system(.callout, design: .monospaced))
+        .disabled(viewModel.isCompressing)
     }
 }
 

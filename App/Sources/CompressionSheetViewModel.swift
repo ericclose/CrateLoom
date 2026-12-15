@@ -113,11 +113,11 @@ final class CompressionSheetViewModel: Identifiable {
         )
     }
 
-    func toggleExclusionPreset(_ preset: ExclusionRulePreset) {
-        if selectedExclusionPresets.contains(preset) {
-            selectedExclusionPresets.remove(preset)
-        } else {
+    func setExclusionPreset(_ preset: ExclusionRulePreset, enabled: Bool) {
+        if enabled {
             selectedExclusionPresets.insert(preset)
+        } else {
+            selectedExclusionPresets.remove(preset)
         }
     }
 

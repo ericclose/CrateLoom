@@ -208,7 +208,7 @@ struct CompressionRequestTests {
 
     @Test("Parses, normalizes, deduplicates Exclusion Rules and preserves them in Separate Archives expansion")
     func parsesAndNormalizesExclusionRules() throws {
-        let parsed = ExclusionRule.parseCustomPatterns(" *.log , ./coverage/\n/tmp/cache/\r\n*.log,   ")
+        let parsed = ExclusionRule.parseCustomPatterns(" **/*.log , /./coverage/\n/tmp/cache/\r\n*.log, ., ..,   ")
         #expect(parsed.map(\.pattern) == ["*.log", "coverage", "tmp/cache"])
         #expect(parsed.map(\.sevenZipExclusionFlag) == ["-xr!*.log", "-xr!coverage", "-xr!tmp/cache"])
 
