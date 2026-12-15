@@ -7,6 +7,8 @@ struct CompressionRequestSheet: View {
     let onDismiss: () -> Void
     let onCreated: ([URL]) -> Void
 
+    @State private var isExclusionRulesExpanded = false
+
     private var sourceSummary: String {
         if viewModel.request.sources.count == 1, let first = viewModel.request.sources.first {
             return first.lastPathComponent
@@ -97,6 +99,69 @@ struct CompressionRequestSheet: View {
                 if !viewModel.request.format.isSingleFileStream {
                     Toggle("Exclude macOS metadata (.DS_Store, __MACOSX, ._*)", isOn: $viewModel.request.excludeMacOSMetadata)
                         .disabled(viewModel.isCompressing)
+
+                    DisclosureGroup(isExpanded: $isExclusionRulesExpanded) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            LazyVGrid(
+                                columns: [
+                                    GridItem(.flexible(), alignment: .leading),
+                                    GridItem(.flexible(), alignment: .leading),
+                                ],
+                                alignment: .leading,
+                                spacing: 8
+                            ) {
+                                ForEach(ExclusionRulePreset.allCases) { preset in
+                                    Toggle(
+                                        preset.displayName,
+                                        isOn: Binding(
+                                            get: { viewModel.selectedExclusionPresets.contains(preset) },
+                                            set: { isOn in
+                                                if isOn {
+                                                    viewModel.selectedExclusionPresets.insert(preset)
+                                                } else {
+                                                    viewModel.selectedExclusionPresets.remove(preset)
+                                                }
+                                            }
+                                        )
+                                    )
+                                    .toggleStyle(.checkbox)
+                                    .font(.system(.callout, design: .monospaced))
+                                    .disabled(viewModel.isCompressing)
+                                }
+                            }
+
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Custom glob patterns")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                TextField(
+                                    "*.log, *.tmp, coverage",
+                                    text: $viewModel.customExclusionInput,
+                                    axis: .vertical
+                                )
+                                .textFieldStyle(.roundedBorder)
+                                .lineLimit(2...4)
+                                .disabled(viewModel.isCompressing)
+                                Text("Separate patterns with commas or new lines. Applies to this Compression Request only.")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.top, 6)
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text("Exclusion Rules")
+                            let count = viewModel.activeExclusionRules.count
+                            if count > 0 {
+                                Text("\(count) active")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1)
+                                    .background(.quaternary, in: Capsule())
+                            }
+                        }
+                    }
                 }
 
                 Section {

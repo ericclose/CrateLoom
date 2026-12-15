@@ -74,6 +74,10 @@ final class CompressionSheetViewModel: Identifiable {
     var confirmPassword = ""
     var encryptHeaders = true
 
+    // Strictly scoped to the current Compression Request; never persisted.
+    var selectedExclusionPresets: Set<ExclusionRulePreset> = []
+    var customExclusionInput = ""
+
     private var baseArchiveName: String
     private var hasCustomArchiveName = false
     private(set) var isCompressing = false
@@ -100,6 +104,21 @@ final class CompressionSheetViewModel: Identifiable {
 
     var canUseSeparateArchivesMode: Bool {
         request.sources.count > 1
+    }
+
+    var activeExclusionRules: [ExclusionRule] {
+        ExclusionRule.combinedRules(
+            presets: selectedExclusionPresets,
+            customInput: customExclusionInput
+        )
+    }
+
+    func toggleExclusionPreset(_ preset: ExclusionRulePreset) {
+        if selectedExclusionPresets.contains(preset) {
+            selectedExclusionPresets.remove(preset)
+        } else {
+            selectedExclusionPresets.insert(preset)
+        }
     }
 
     var canUseSplitVolumes: Bool {
@@ -197,6 +216,7 @@ final class CompressionSheetViewModel: Identifiable {
             snapshot.encryption = nil
         }
         snapshot.splitVolumeSize = resolvedSplitVolumeSize
+        snapshot.exclusionRules = request.format.isSingleFileStream ? [] : activeExclusionRules
 
         let runSeparate = isSeparateArchivesMode && canUseSeparateArchivesMode
         let progressCallback: @Sendable (CompressionProgress) -> Void = { [weak self] update in

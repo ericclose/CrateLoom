@@ -205,6 +205,122 @@ struct CompressionRequestTests {
         #expect(sevenZipStoreSize >= originalSize)
         #expect(sevenZipMaxSize < sevenZipStoreSize / 5)
     }
+
+    @Test("Parses, normalizes, deduplicates Exclusion Rules and preserves them in Separate Archives expansion")
+    func parsesAndNormalizesExclusionRules() throws {
+        let parsed = ExclusionRule.parseCustomPatterns(" *.log , ./coverage/\n/tmp/cache/\r\n*.log,   ")
+        #expect(parsed.map(\.pattern) == ["*.log", "coverage", "tmp/cache"])
+        #expect(parsed.map(\.sevenZipExclusionFlag) == ["-xr!*.log", "-xr!coverage", "-xr!tmp/cache"])
+
+        let combined = ExclusionRule.combinedRules(
+            presets: [.git, .buildArtifacts],
+            customInput: "dist, *.tmp\n.git/"
+        )
+        #expect(combined.map(\.pattern) == [".git", "build", "dist", "*.tmp"])
+
+        let tempDir = try TestSupport.makeTempDir(prefix: "CrateLoomExclExpand")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let fileA = tempDir.appendingPathComponent("a.txt")
+        let fileB = tempDir.appendingPathComponent("b.txt")
+        try Data("a".utf8).write(to: fileA)
+        try Data("b".utf8).write(to: fileB)
+
+        let defaultReq = try CompressionRequest.makeDefault(for: [fileA])
+        #expect(defaultReq.exclusionRules.isEmpty)
+
+        let multiReq = CompressionRequest(
+            sources: [fileA, fileB],
+            destinationDirectory: tempDir,
+            archiveName: "batch",
+            format: .zip,
+            exclusionRules: combined
+        )
+        let expanded = try multiReq.expandIntoSeparateRequests()
+        #expect(expanded.count == 2)
+        #expect(expanded.allSatisfy { $0.exclusionRules == combined })
+    }
+
+    @Test("Omits preset directories and custom glob matches in both direct (.zip) and piped (.tar.gz) Archives")
+    func omitsExcludedDirectoriesAndGlobs() async throws {
+        let sevenZipURL = try TestSupport.locateSevenZip()
+        let tempDir = try TestSupport.makeTempDir(prefix: "CrateLoomExclusionIntegration")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let projectDir = tempDir.appendingPathComponent("SampleProject", isDirectory: true)
+        let filesToCreate: [String] = [
+            "README.md",
+            "src/main.swift",
+            ".git/config",
+            "node_modules/pkg/index.js",
+            "build/output.o",
+            "dist/bundle.js",
+            ".venv/pyvenv.cfg",
+            "__pycache__/mod.pyc",
+            "debug.log",
+            "src/trace.tmp",
+            ".DS_Store",
+        ]
+        for relative in filesToCreate {
+            let fileURL = projectDir.appendingPathComponent(relative)
+            try FileManager.default.createDirectory(
+                at: fileURL.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try Data("content-\(relative)".utf8).write(to: fileURL)
+        }
+
+        let rules = ExclusionRule.combinedRules(
+            presets: Set(ExclusionRulePreset.allCases),
+            customInput: "*.log\n*.tmp"
+        )
+        let engine = ArchiveEngine(sevenZipURL: sevenZipURL)
+
+        func flattenPaths(_ entries: [ArchiveEntry]) -> Set<String> {
+            var paths = Set<String>()
+            for entry in entries {
+                paths.insert(entry.path)
+                if let children = entry.children {
+                    paths.formUnion(flattenPaths(children))
+                }
+            }
+            return paths
+        }
+
+        for format in [CompressionFormat.zip, .tarGz] {
+            let request = CompressionRequest(
+                sources: [projectDir],
+                destinationDirectory: tempDir,
+                archiveName: "filtered-\(format.rawValue)",
+                format: format,
+                excludeMacOSMetadata: true,
+                exclusionRules: rules
+            )
+            let archiveURL = try await engine.compress(request)
+            let contents = try await engine.openArchive(at: archiveURL)
+            let allPaths = flattenPaths(contents.rootEntries)
+
+            #expect(allPaths.contains("SampleProject/README.md"))
+            #expect(allPaths.contains("SampleProject/src/main.swift"))
+            #expect(!allPaths.contains { $0.contains(".git") })
+            #expect(!allPaths.contains { $0.contains("node_modules") })
+            #expect(!allPaths.contains { $0.contains("build") })
+            #expect(!allPaths.contains { $0.contains("dist") })
+            #expect(!allPaths.contains { $0.contains(".venv") })
+            #expect(!allPaths.contains { $0.contains("__pycache__") })
+            #expect(!allPaths.contains { $0.hasSuffix(".log") })
+            #expect(!allPaths.contains { $0.hasSuffix(".tmp") })
+            #expect(!allPaths.contains { $0.contains(".DS_Store") })
+        }
+
+        // Subsequent Compression Request without Exclusion Rules remains clean and includes those files.
+        let cleanRequest = try CompressionRequest.makeDefault(for: [projectDir], format: .zip)
+        #expect(cleanRequest.exclusionRules.isEmpty)
+        let cleanArchiveURL = try await engine.compress(cleanRequest)
+        let cleanContents = try await engine.openArchive(at: cleanArchiveURL)
+        let cleanPaths = flattenPaths(cleanContents.rootEntries)
+        #expect(cleanPaths.contains("SampleProject/node_modules/pkg/index.js"))
+        #expect(cleanPaths.contains("SampleProject/debug.log"))
+    }
 }
 
 private final class ProgressRecorder: @unchecked Sendable {

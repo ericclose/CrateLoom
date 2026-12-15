@@ -262,6 +262,105 @@ public struct ArchiveEncryption: Sendable, Equatable, CustomStringConvertible, C
     public var debugDescription: String { description }
 }
 
+public enum ExclusionRulePreset: String, Sendable, Equatable, Hashable, CaseIterable, Identifiable {
+    case git
+    case nodeModules
+    case buildArtifacts
+    case pythonCache
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .git:
+            return ".git"
+        case .nodeModules:
+            return "node_modules"
+        case .buildArtifacts:
+            return "build / dist"
+        case .pythonCache:
+            return ".venv / __pycache__"
+        }
+    }
+
+    public var patterns: [String] {
+        switch self {
+        case .git:
+            return [".git"]
+        case .nodeModules:
+            return ["node_modules"]
+        case .buildArtifacts:
+            return ["build", "dist"]
+        case .pythonCache:
+            return [".venv", "__pycache__"]
+        }
+    }
+}
+
+public struct ExclusionRule: Sendable, Equatable, Hashable {
+    public let pattern: String
+
+    public init?(pattern rawPattern: String) {
+        var normalized = rawPattern.trimmingCharacters(in: .whitespacesAndNewlines)
+        while normalized.hasPrefix("./") {
+            normalized = String(normalized.dropFirst(2))
+        }
+        while normalized.hasSuffix("/") {
+            normalized = String(normalized.dropLast())
+        }
+        while normalized.hasPrefix("/") {
+            normalized = String(normalized.dropFirst())
+        }
+        normalized = normalized.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalized.isEmpty,
+              !normalized.contains("\0"),
+              !normalized.contains("\n"),
+              !normalized.contains("\r")
+        else {
+            return nil
+        }
+        self.pattern = normalized
+    }
+
+    public var sevenZipExclusionFlag: String {
+        "-xr!\(pattern)"
+    }
+
+    public static func parseCustomPatterns(_ raw: String) -> [ExclusionRule] {
+        let separators = CharacterSet(charactersIn: ",\n\r")
+        var seen = Set<String>()
+        var rules: [ExclusionRule] = []
+        for token in raw.components(separatedBy: separators) {
+            guard let rule = ExclusionRule(pattern: token),
+                  seen.insert(rule.pattern).inserted
+            else {
+                continue
+            }
+            rules.append(rule)
+        }
+        return rules
+    }
+
+    public static func combinedRules(
+        presets: Set<ExclusionRulePreset>,
+        customInput: String = ""
+    ) -> [ExclusionRule] {
+        var seen = Set<String>()
+        var rules: [ExclusionRule] = []
+        for preset in ExclusionRulePreset.allCases where presets.contains(preset) {
+            for pattern in preset.patterns {
+                if let rule = ExclusionRule(pattern: pattern), seen.insert(rule.pattern).inserted {
+                    rules.append(rule)
+                }
+            }
+        }
+        for rule in parseCustomPatterns(customInput) where seen.insert(rule.pattern).inserted {
+            rules.append(rule)
+        }
+        return rules
+    }
+}
+
 public struct CompressionRequest: Sendable, Equatable {
     public let sources: [URL]
     public var destinationDirectory: URL
@@ -269,6 +368,7 @@ public struct CompressionRequest: Sendable, Equatable {
     public var format: CompressionFormat
     public var compressionLevel: CompressionLevel
     public var excludeMacOSMetadata: Bool
+    public var exclusionRules: [ExclusionRule]
     public var encryption: ArchiveEncryption?
     public var splitVolumeSize: SplitVolumeSize?
 
@@ -291,6 +391,7 @@ public struct CompressionRequest: Sendable, Equatable {
         format: CompressionFormat = .zip,
         compressionLevel: CompressionLevel = .normal,
         excludeMacOSMetadata: Bool = true,
+        exclusionRules: [ExclusionRule] = [],
         encryption: ArchiveEncryption? = nil,
         splitVolumeSize: SplitVolumeSize? = nil
     ) {
@@ -300,6 +401,7 @@ public struct CompressionRequest: Sendable, Equatable {
         self.format = format
         self.compressionLevel = compressionLevel
         self.excludeMacOSMetadata = excludeMacOSMetadata
+        self.exclusionRules = exclusionRules
         self.encryption = encryption
         self.splitVolumeSize = splitVolumeSize
     }
@@ -339,6 +441,7 @@ public struct CompressionRequest: Sendable, Equatable {
                     format: format,
                     compressionLevel: compressionLevel,
                     excludeMacOSMetadata: excludeMacOSMetadata,
+                    exclusionRules: exclusionRules,
                     encryption: format.supportsEncryption ? encryption : nil,
                     splitVolumeSize: isSplit ? splitVolumeSize : nil
                 )

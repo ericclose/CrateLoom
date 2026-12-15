@@ -508,9 +508,7 @@ public struct ArchiveEngine: Sendable {
             if let activeSplitVolume {
                 args.append(activeSplitVolume.sevenZipFlag)
             }
-            if request.excludeMacOSMetadata {
-                args.append(contentsOf: Self.macOSMetadataExclusionFlags)
-            }
+            args.append(contentsOf: Self.exclusionFlags(for: request))
             args.append(tempURL.path)
             args.append(contentsOf: request.sources.map(\.path))
             result = try await SevenZipRunner.runStreaming(
@@ -620,11 +618,26 @@ public struct ArchiveEngine: Sendable {
 
     private static let macOSMetadataExclusionFlags = ["-xr!.DS_Store", "-xr!__MACOSX", "-xr!._*"]
 
+    static func exclusionFlags(for request: CompressionRequest) -> [String] {
+        var flags: [String] = []
+        var seen = Set<String>()
+        if request.excludeMacOSMetadata {
+            for flag in macOSMetadataExclusionFlags where seen.insert(flag).inserted {
+                flags.append(flag)
+            }
+        }
+        for rule in request.exclusionRules {
+            let flag = rule.sevenZipExclusionFlag
+            if seen.insert(flag).inserted {
+                flags.append(flag)
+            }
+        }
+        return flags
+    }
+
     private static func tarStreamingArguments(for request: CompressionRequest) -> [String] {
         var args = ["a", "-ttar", "-so", "-an"]
-        if request.excludeMacOSMetadata {
-            args.append(contentsOf: macOSMetadataExclusionFlags)
-        }
+        args.append(contentsOf: exclusionFlags(for: request))
         args.append(contentsOf: request.sources.map(\.path))
         return args
     }
