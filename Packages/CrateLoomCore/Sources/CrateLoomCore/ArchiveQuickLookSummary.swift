@@ -151,6 +151,24 @@ public enum ArchiveQuickLookSummaryBuilder {
             return .loaded(build(from: contents, archiveFileSize: archiveFileSize, maxEntries: maxEntries))
         }
 
+        // In-process POSIX/ustar/GNU/PAX TAR inspection avoids subprocess execution under Quick Look App Sandbox.
+        if format == .tar,
+           let contents = InProcessTarReader.readContents(at: archiveURL)
+        {
+            return .loaded(build(from: contents, archiveFileSize: archiveFileSize, maxEntries: maxEntries))
+        }
+
+        // In-process 7z Header Encryption detection (kEncodedHeader + 7zAES) avoids spawning 7zz in Quick Look.
+        if format == .sevenZip,
+           InProcessSevenZipInspector.isHeaderEncrypted(at: archiveURL)
+        {
+            return .lockedHeaderEncrypted(
+                archiveName: archiveURL.lastPathComponent,
+                format: format,
+                archiveFileSize: archiveFileSize
+            )
+        }
+
         if format.isCompressedTar,
            let archiveFileSize,
            archiveFileSize > maxCompressedTarQuickLookBytes

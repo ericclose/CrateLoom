@@ -183,4 +183,144 @@ struct ArchiveQuickLookSummaryTests {
         #expect(zeroCapSummary.entries.isEmpty)
         #expect(zeroCapSummary.truncatedCount == 1)
     }
+
+    @Test("Inspects TAR Archives (including long filenames) completely in-process with engine: nil")
+    func inspectsTarInProcessIncludingLongFilenames() async throws {
+        let engine = ArchiveEngine(sevenZipURL: try TestSupport.locateSevenZip())
+        let fixture = try TestSupport.makeTempDir(prefix: "CrateLoom-QL-InProcessTar")
+        defer { try? FileManager.default.removeItem(at: fixture) }
+
+        let rootDir = fixture.appendingPathComponent("tar-project", isDirectory: true)
+        let deepDir = rootDir
+            .appendingPathComponent("very-long-directory-segment-for-ustar-and-gnu-longname-testing", isDirectory: true)
+            .appendingPathComponent("another-deeply-nested-subdirectory-to-exceed-one-hundred-bytes", isDirectory: true)
+        try FileManager.default.createDirectory(at: deepDir, withIntermediateDirectories: true)
+
+        let shortFile = rootDir.appendingPathComponent("notes.txt")
+        let longFile = deepDir.appendingPathComponent("super-long-filename-exceeding-classic-tar-100-byte-limit-example.txt")
+        try Data("short payload".utf8).write(to: shortFile)
+        try Data("long filename tar payload!!".utf8).write(to: longFile)
+
+        let request = CompressionRequest(
+            sources: [rootDir],
+            destinationDirectory: fixture,
+            archiveName: "bundle",
+            format: .tar
+        )
+        let tarURL = try await engine.compress(request)
+
+        let state = try await ArchiveQuickLookSummaryBuilder.inspect(archiveURL: tarURL, engine: nil)
+        guard case .loaded(let summary) = state else {
+            Issue.record("Expected in-process .loaded state for TAR, got \(state)")
+            return
+        }
+
+        #expect(summary.archiveName == "bundle.tar")
+        #expect(summary.format == .tar)
+        #expect(summary.isEditable == false)
+        #expect(summary.fileCount == 2)
+        #expect(summary.uncompressedSize == 40) // 13 + 27
+        #expect(summary.entries.contains { $0.path == "tar-project/notes.txt" && !$0.isDirectory && $0.uncompressedSize == 13 })
+        #expect(summary.entries.contains {
+            $0.path.hasSuffix("super-long-filename-exceeding-classic-tar-100-byte-limit-example.txt")
+                && $0.path.count > 120
+                && !$0.isDirectory
+                && $0.uncompressedSize == 27
+        })
+    }
+
+    @Test("Parses TAR base-256 sizes, PAX path/size overrides, and rejects invalid TAR data")
+    func parsesTarBase256AndPaxRecords() throws {
+        // Base-256 12-byte big-endian size: 0x80 followed by 0x0000000000000002_00000000 (8 GiB)
+        let base256Bytes = Data([0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00])
+        #expect(InProcessTarReader.parseSize(base256Bytes, range: 0..<12) == 8_589_934_592)
+
+        // PAX extended header records
+        let paxText = "30 path=docs/中文-long-name.txt\n19 size=1234567890\n"
+        // Compute exact byte-length PAX records
+        func paxRecord(_ key: String, _ value: String) -> Data {
+            let body = " \(key)=\(value)\n"
+            var length = body.utf8.count + 1
+            while "\(length)".utf8.count + body.utf8.count != length {
+                length = "\(length)".utf8.count + body.utf8.count
+            }
+            return Data("\(length)\(body)".utf8)
+        }
+        var paxPayload = Data()
+        paxPayload.append(paxRecord("path", "docs/中文-long-name.txt"))
+        paxPayload.append(paxRecord("size", "1234567890"))
+        _ = paxText
+        let parsedPax = InProcessTarReader.parsePaxRecords(paxPayload)
+        #expect(parsedPax["path"] == "docs/中文-long-name.txt")
+        #expect(parsedPax["size"] == "1234567890")
+
+        // Corrupt non-TAR file returns nil
+        let fixture = try TestSupport.makeTempDir(prefix: "CrateLoom-QL-BadTar")
+        defer { try? FileManager.default.removeItem(at: fixture) }
+        let badTar = fixture.appendingPathComponent("broken.tar")
+        try Data(repeating: 0xAB, count: 1024).write(to: badTar)
+        #expect(InProcessTarReader.readContents(at: badTar) == nil)
+    }
+
+    @Test("Detects Header-Encrypted 7z Archives in-process with engine: nil without false positives on unencrypted 7z")
+    func detectsHeaderEncryptedSevenZipInProcess() async throws {
+        let engine = ArchiveEngine(sevenZipURL: try TestSupport.locateSevenZip())
+        let fixture = try TestSupport.makeTempDir(prefix: "CrateLoom-QL-InProcess7z")
+        defer { try? FileManager.default.removeItem(at: fixture) }
+
+        let sampleFile = fixture.appendingPathComponent("secret.txt")
+        try Data("confidential content for 7z header encryption test".utf8).write(to: sampleFile)
+
+        // 1. Header-Encrypted .7z (-mhe=on) -> MUST detect .lockedHeaderEncrypted with engine: nil
+        let headerEncryptedURL = try await engine.compress(
+            CompressionRequest(
+                sources: [sampleFile],
+                destinationDirectory: fixture,
+                archiveName: "header-encrypted",
+                format: .sevenZip,
+                encryption: ArchiveEncryption(password: "s3cr3t!", encryptHeaders: true)
+            )
+        )
+        let lockedState = try await ArchiveQuickLookSummaryBuilder.inspect(archiveURL: headerEncryptedURL, engine: nil)
+        guard case .lockedHeaderEncrypted(let lockedName, let lockedFormat, let lockedSize) = lockedState else {
+            Issue.record("Expected in-process .lockedHeaderEncrypted for -mhe=on .7z, got \(lockedState)")
+            return
+        }
+        #expect(lockedName == "header-encrypted.7z")
+        #expect(lockedFormat == .sevenZip)
+        #expect((lockedSize ?? 0) > 0)
+
+        // 2. Content-only encrypted .7z (-mhe=off) -> headers are NOT encrypted, must NOT false-positive
+        let contentOnlyEncryptedURL = try await engine.compress(
+            CompressionRequest(
+                sources: [sampleFile],
+                destinationDirectory: fixture,
+                archiveName: "content-encrypted",
+                format: .sevenZip,
+                encryption: ArchiveEncryption(password: "s3cr3t!", encryptHeaders: false)
+            )
+        )
+        #expect(InProcessSevenZipInspector.isHeaderEncrypted(at: contentOnlyEncryptedURL) == false)
+        let contentOnlyState = try await ArchiveQuickLookSummaryBuilder.inspect(archiveURL: contentOnlyEncryptedURL, engine: nil)
+        guard case .openInAppFallback = contentOnlyState else {
+            Issue.record("Expected .openInAppFallback for -mhe=off .7z with engine: nil, got \(contentOnlyState)")
+            return
+        }
+
+        // 3. Normal unencrypted .7z (often uses compressed kEncodedHeader) -> must NOT false-positive
+        let normalSevenZipURL = try await engine.compress(
+            CompressionRequest(
+                sources: [sampleFile],
+                destinationDirectory: fixture,
+                archiveName: "normal",
+                format: .sevenZip
+            )
+        )
+        #expect(InProcessSevenZipInspector.isHeaderEncrypted(at: normalSevenZipURL) == false)
+        let normalState = try await ArchiveQuickLookSummaryBuilder.inspect(archiveURL: normalSevenZipURL, engine: nil)
+        guard case .openInAppFallback = normalState else {
+            Issue.record("Expected .openInAppFallback for unencrypted .7z with engine: nil, got \(normalState)")
+            return
+        }
+    }
 }
