@@ -67,6 +67,8 @@ public enum UnifiedStepUpResult: Equatable, Sendable {
 public struct UnifiedBrowserNavigator: Equatable, Sendable {
     public let homeDirectory: URL
     public private(set) var location: UnifiedBrowserLocation
+    private var backStack: [UnifiedBrowserLocation] = []
+    private var forwardStack: [UnifiedBrowserLocation] = []
 
     public init(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) {
         let normalizedHome = Self.normalizeDirectoryURL(homeDirectory)
@@ -78,20 +80,61 @@ public struct UnifiedBrowserNavigator: Equatable, Sendable {
         previewStepUp() != .atRoot
     }
 
-    public mutating func enterLocalDirectory(_ url: URL) {
-        location = .localDirectory(Self.normalizeDirectoryURL(url))
+    public var canGoBack: Bool {
+        !backStack.isEmpty
     }
 
-    public mutating func enterArchive(_ archiveURL: URL, directoryPath: String = "") {
+    public var canGoForward: Bool {
+        !forwardStack.isEmpty
+    }
+
+    public func previewBack() -> UnifiedBrowserLocation? {
+        backStack.last
+    }
+
+    public func previewForward() -> UnifiedBrowserLocation? {
+        forwardStack.last
+    }
+
+    @discardableResult
+    public mutating func commitGoBack() -> UnifiedBrowserLocation? {
+        guard let target = backStack.popLast() else { return nil }
+        forwardStack.append(location)
+        location = target
+        return target
+    }
+
+    @discardableResult
+    public mutating func commitGoForward() -> UnifiedBrowserLocation? {
+        guard let target = forwardStack.popLast() else { return nil }
+        backStack.append(location)
+        location = target
+        return target
+    }
+
+    public mutating func enterLocalDirectory(_ url: URL, recordHistory: Bool = true) {
+        transition(to: .localDirectory(Self.normalizeDirectoryURL(url)), recordHistory: recordHistory)
+    }
+
+    public mutating func enterArchive(_ archiveURL: URL, directoryPath: String = "", recordHistory: Bool = true) {
         let normalizedArchive = archiveURL.standardizedFileURL
         let normalizedDir = ArchiveContents.normalizeDirectoryPath(directoryPath)
-        location = .archive(archiveURL: normalizedArchive, directoryPath: normalizedDir)
+        transition(to: .archive(archiveURL: normalizedArchive, directoryPath: normalizedDir), recordHistory: recordHistory)
     }
 
-    public mutating func navigateToArchiveDirectory(_ directoryPath: String) {
+    public mutating func navigateToArchiveDirectory(_ directoryPath: String, recordHistory: Bool = true) {
         guard case .archive(let archiveURL, _) = location else { return }
         let normalizedDir = ArchiveContents.normalizeDirectoryPath(directoryPath)
-        location = .archive(archiveURL: archiveURL, directoryPath: normalizedDir)
+        transition(to: .archive(archiveURL: archiveURL, directoryPath: normalizedDir), recordHistory: recordHistory)
+    }
+
+    private mutating func transition(to newLocation: UnifiedBrowserLocation, recordHistory: Bool) {
+        guard newLocation != location else { return }
+        if recordHistory {
+            backStack.append(location)
+            forwardStack.removeAll()
+        }
+        location = newLocation
     }
 
     public func previewStepUp() -> UnifiedStepUpResult {
@@ -121,13 +164,13 @@ public struct UnifiedBrowserNavigator: Equatable, Sendable {
         let outcome = previewStepUp()
         switch outcome {
         case .movedToLocalDirectory(let parent):
-            location = .localDirectory(parent)
+            transition(to: .localDirectory(parent), recordHistory: true)
         case .movedWithinArchive(let parentDir):
             if case .archive(let archiveURL, _) = location {
-                location = .archive(archiveURL: archiveURL, directoryPath: parentDir)
+                transition(to: .archive(archiveURL: archiveURL, directoryPath: parentDir), recordHistory: true)
             }
         case .exitedArchiveToParentDirectory(let parentLocal):
-            location = .localDirectory(parentLocal)
+            transition(to: .localDirectory(parentLocal), recordHistory: true)
         case .atRoot:
             break
         }
@@ -383,5 +426,129 @@ public struct RecentArchiveList: Equatable, Sendable {
 
     public mutating func clear() {
         urls.removeAll()
+    }
+}
+
+/// Column field used to sort items in the Unified File Browser.
+public enum BrowserSortField: String, CaseIterable, Sendable, Equatable {
+    case name
+    case size
+    case compressedSize
+    case kind
+    case modifiedDate
+}
+
+/// Sort direction for Unified File Browser tables.
+public enum BrowserSortDirection: Sendable, Equatable {
+    case ascending
+    case descending
+}
+
+/// Active sort specification for Unified File Browser tables.
+public struct BrowserSortSpec: Sendable, Equatable {
+    public let field: BrowserSortField
+    public let direction: BrowserSortDirection
+
+    public init(field: BrowserSortField = .name, direction: BrowserSortDirection = .ascending) {
+        self.field = field
+        self.direction = direction
+    }
+}
+
+public extension LocalFileItem {
+    var sortableSize: UInt64 { fileSize ?? 0 }
+    var sortableModifiedTime: TimeInterval { modifiedDate?.timeIntervalSince1970 ?? -Double.greatestFiniteMagnitude }
+}
+
+public extension ArchiveEntry {
+    var sortableCompressedSize: UInt64 { compressedSize ?? 0 }
+    var sortableModifiedTime: TimeInterval { modifiedDate?.timeIntervalSince1970 ?? -Double.greatestFiniteMagnitude }
+}
+
+public extension LocalDirectoryListing {
+    /// Sorts local items by the requested column while always pinning folders ahead of files.
+    static func sortItems(_ items: [LocalFileItem], by spec: BrowserSortSpec) -> [LocalFileItem] {
+        items.sorted { lhs, rhs in
+            if lhs.isDirectory != rhs.isDirectory {
+                return lhs.isDirectory && !rhs.isDirectory
+            }
+            let primary: ComparisonResult
+            switch spec.field {
+            case .name:
+                primary = lhs.name.localizedStandardCompare(rhs.name)
+            case .size, .compressedSize:
+                primary = compareValues(lhs.sortableSize, rhs.sortableSize)
+            case .kind:
+                primary = lhs.kindDescription.localizedStandardCompare(rhs.kindDescription)
+            case .modifiedDate:
+                primary = compareValues(lhs.sortableModifiedTime, rhs.sortableModifiedTime)
+            }
+
+            if primary != .orderedSame {
+                return spec.direction == .ascending ? (primary == .orderedAscending) : (primary == .orderedDescending)
+            }
+            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+        }
+    }
+
+    /// Resolves user-typed Go to Folder paths, expanding leading `~` against `homeDirectory`.
+    static func resolveUserPath(
+        _ rawPath: String,
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> URL {
+        let trimmed = rawPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedHome = URL(fileURLWithPath: homeDirectory.standardizedFileURL.path, isDirectory: true)
+        guard !trimmed.isEmpty else { return normalizedHome }
+
+        if trimmed == "~" {
+            return normalizedHome
+        }
+        if trimmed.hasPrefix("~/") {
+            let relative = String(trimmed.dropFirst(2))
+            return URL(fileURLWithPath: normalizedHome.appendingPathComponent(relative).standardizedFileURL.path, isDirectory: true)
+        }
+        if trimmed.hasPrefix("/") {
+            return URL(fileURLWithPath: URL(fileURLWithPath: trimmed).standardizedFileURL.path, isDirectory: true)
+        }
+        return URL(fileURLWithPath: normalizedHome.appendingPathComponent(trimmed).standardizedFileURL.path, isDirectory: true)
+    }
+
+    private static func compareValues<T: Comparable>(_ lhs: T, _ rhs: T) -> ComparisonResult {
+        if lhs < rhs { return .orderedAscending }
+        if lhs > rhs { return .orderedDescending }
+        return .orderedSame
+    }
+}
+
+public extension ArchiveContents {
+    /// Sorts Archive Entries by the requested column while always pinning folders ahead of files.
+    static func sortEntries(_ entries: [ArchiveEntry], by spec: BrowserSortSpec) -> [ArchiveEntry] {
+        entries.sorted { lhs, rhs in
+            if lhs.isDirectory != rhs.isDirectory {
+                return lhs.isDirectory && !rhs.isDirectory
+            }
+            let primary: ComparisonResult
+            switch spec.field {
+            case .name, .kind:
+                primary = lhs.name.localizedStandardCompare(rhs.name)
+            case .size:
+                primary = compareValues(lhs.uncompressedSize, rhs.uncompressedSize)
+            case .compressedSize:
+                primary = compareValues(lhs.sortableCompressedSize, rhs.sortableCompressedSize)
+            case .modifiedDate:
+                primary = compareValues(lhs.sortableModifiedTime, rhs.sortableModifiedTime)
+            }
+
+            if primary != .orderedSame {
+                return spec.direction == .ascending ? (primary == .orderedAscending) : (primary == .orderedDescending)
+            }
+            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+        }
+    }
+
+    private static func compareValues<T: Comparable>(_ lhs: T, _ rhs: T) -> ComparisonResult {
+        if lhs < rhs { return .orderedAscending }
+        if lhs > rhs { return .orderedDescending }
+        return .orderedSame
     }
 }

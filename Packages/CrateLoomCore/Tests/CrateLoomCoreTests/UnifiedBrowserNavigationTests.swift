@@ -177,4 +177,88 @@ struct UnifiedBrowserNavigationTests {
         #expect(sampleApp.isRegularFile == false)
         #expect(sampleApp.isArchive == false)
     }
+
+    @Test("Tracks Back and Forward navigation history and prunes forward stack on branch navigation")
+    func backAndForwardHistoryStack() {
+        var navigator = UnifiedBrowserNavigator(homeDirectory: home)
+        let docsURL = home.appendingPathComponent("Documents", isDirectory: true)
+        let downloadsURL = home.appendingPathComponent("Downloads", isDirectory: true)
+        let archiveURL = docsURL.appendingPathComponent("demo.zip")
+
+        #expect(navigator.canGoBack == false)
+        #expect(navigator.canGoForward == false)
+
+        navigator.enterLocalDirectory(docsURL)
+        navigator.enterArchive(archiveURL)
+        navigator.navigateToArchiveDirectory("src")
+
+        #expect(navigator.canGoBack == true)
+        #expect(navigator.canGoForward == false)
+
+        // Go back: src -> archive root -> docs
+        #expect(navigator.previewBack() == .archive(archiveURL: archiveURL, directoryPath: ""))
+        #expect(navigator.commitGoBack() == .archive(archiveURL: archiveURL, directoryPath: ""))
+        #expect(navigator.canGoForward == true)
+
+        #expect(navigator.commitGoBack() == .localDirectory(docsURL))
+        #expect(navigator.location == .localDirectory(docsURL))
+
+        // Go forward -> archive root
+        #expect(navigator.previewForward() == .archive(archiveURL: archiveURL, directoryPath: ""))
+        #expect(navigator.commitGoForward() == .archive(archiveURL: archiveURL, directoryPath: ""))
+        #expect(navigator.canGoForward == true)
+
+        // Branching to Downloads prunes the forward stack
+        navigator.enterLocalDirectory(downloadsURL)
+        #expect(navigator.canGoForward == false)
+        #expect(navigator.canGoBack == true)
+        #expect(navigator.previewBack() == .archive(archiveURL: archiveURL, directoryPath: ""))
+    }
+
+    @Test("Sorts local items and Archive Entries across columns while always pinning folders above files")
+    func sortsWithFoldersPinnedAtTop() {
+        let older = Date(timeIntervalSince1970: 1_000)
+        let newer = Date(timeIntervalSince1970: 2_000)
+        let localItems = [
+            LocalFileItem(url: URL(fileURLWithPath: "/tmp/big.zip"), name: "big.zip", isDirectory: false, archiveFormat: .zip, fileSize: 500, modifiedDate: older),
+            LocalFileItem(url: URL(fileURLWithPath: "/tmp/small.txt"), name: "small.txt", isDirectory: false, archiveFormat: nil, fileSize: 50, modifiedDate: newer),
+            LocalFileItem(url: URL(fileURLWithPath: "/tmp/z-folder", isDirectory: true), name: "z-folder", isDirectory: true, archiveFormat: nil, fileSize: nil, modifiedDate: older),
+            LocalFileItem(url: URL(fileURLWithPath: "/tmp/a-folder", isDirectory: true), name: "a-folder", isDirectory: true, archiveFormat: nil, fileSize: nil, modifiedDate: newer),
+        ]
+
+        // Sort by size descending: folders stay pinned on top, then big.zip (500) before small.txt (50)
+        let bySizeDesc = LocalDirectoryListing.sortItems(localItems, by: BrowserSortSpec(field: .size, direction: .descending))
+        #expect(bySizeDesc.map(\.name) == ["a-folder", "z-folder", "big.zip", "small.txt"])
+
+        // Sort by name descending: folders still on top (z-folder before a-folder), then small.txt before big.zip
+        let byNameDesc = LocalDirectoryListing.sortItems(localItems, by: BrowserSortSpec(field: .name, direction: .descending))
+        #expect(byNameDesc.map(\.name) == ["z-folder", "a-folder", "small.txt", "big.zip"])
+
+        // Archive Entries sorting by compressed size descending keeps directories on top
+        let entries = [
+            ArchiveEntry(path: "b.txt", name: "b.txt", isDirectory: false, uncompressedSize: 100, compressedSize: 20, modifiedDate: older),
+            ArchiveEntry(path: "a.txt", name: "a.txt", isDirectory: false, uncompressedSize: 200, compressedSize: 90, modifiedDate: newer),
+            ArchiveEntry(path: "dir", name: "dir", isDirectory: true, uncompressedSize: 0, compressedSize: nil, modifiedDate: older, children: []),
+        ]
+        let sortedEntries = ArchiveContents.sortEntries(entries, by: BrowserSortSpec(field: .compressedSize, direction: .descending))
+        #expect(sortedEntries.map(\.name) == ["dir", "a.txt", "b.txt"])
+    }
+
+    @Test("Lists hidden files when includeHidden is true and resolves tilde user paths")
+    func listsHiddenFilesAndResolvesUserPaths() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CrateLoom-Hidden-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        try Data("x".utf8).write(to: tempDir.appendingPathComponent(".env"))
+        try Data("y".utf8).write(to: tempDir.appendingPathComponent("visible.txt"))
+
+        #expect(try LocalDirectoryListing.listItems(in: tempDir, includeHidden: false).map(\.name) == ["visible.txt"])
+        #expect(try LocalDirectoryListing.listItems(in: tempDir, includeHidden: true).map(\.name) == [".env", "visible.txt"])
+
+        #expect(LocalDirectoryListing.resolveUserPath("~", homeDirectory: home).path == "/Users/tester")
+        #expect(LocalDirectoryListing.resolveUserPath("~/Downloads/", homeDirectory: home).path == "/Users/tester/Downloads")
+        #expect(LocalDirectoryListing.resolveUserPath("/tmp/../tmp/work", homeDirectory: home).path == "/tmp/work")
+    }
 }

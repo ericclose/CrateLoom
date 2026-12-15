@@ -8,6 +8,7 @@ struct BrowserArchiveTableView: View {
     let isSearching: Bool
     let trimmedSearchQuery: String
     @Binding var selection: Set<ArchiveEntry.ID>
+    @Binding var sortOrder: [KeyPathComparator<ArchiveEntry>]
     let onClearSearch: () -> Void
     let onStartRename: (ArchiveEntry) -> Void
     let onStartNewFolder: (String) -> Void
@@ -72,8 +73,8 @@ struct BrowserArchiveTableView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
-                Table(of: ArchiveEntry.self, selection: $selection) {
-                    TableColumn("Name") { entry in
+                Table(of: ArchiveEntry.self, selection: $selection, sortOrder: $sortOrder) {
+                    TableColumn("Name", value: \.name) { entry in
                         HStack(spacing: 6) {
                             Label(
                                 entry.name,
@@ -98,14 +99,7 @@ struct BrowserArchiveTableView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                         .onTapGesture(count: 2) {
-                            if entry.isDirectory {
-                                onClearSearch()
-                                viewModel.navigateToArchiveDirectory(entry.path)
-                            } else if contents.isEditable {
-                                Task {
-                                    await viewModel.openEntryForEditing(entry)
-                                }
-                            }
+                            openEntry(entry)
                         }
                         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
                             guard contents.isEditable, entry.isDirectory else { return false }
@@ -114,14 +108,14 @@ struct BrowserArchiveTableView: View {
                     }
                     .width(min: 240, ideal: 360)
 
-                    TableColumn("Size") { entry in
+                    TableColumn("Size", value: \.uncompressedSize) { entry in
                         Text(entry.isDirectory ? "—" : AppFormatters.formatBytes(entry.uncompressedSize))
                             .monospacedDigit()
                             .foregroundStyle(entry.isDirectory ? .secondary : .primary)
                     }
                     .width(min: 80, ideal: 100)
 
-                    TableColumn("Compressed") { entry in
+                    TableColumn("Compressed", value: \.sortableCompressedSize) { entry in
                         if entry.isDirectory {
                             Text("—").foregroundStyle(.secondary)
                         } else if let compressed = entry.compressedSize {
@@ -133,7 +127,7 @@ struct BrowserArchiveTableView: View {
                     }
                     .width(min: 80, ideal: 100)
 
-                    TableColumn("Modified") { entry in
+                    TableColumn("Modified", value: \.sortableModifiedTime) { entry in
                         if let date = entry.modifiedDate {
                             Text(date.formatted(date: .abbreviated, time: .shortened))
                                 .monospacedDigit()
@@ -205,6 +199,48 @@ struct BrowserArchiveTableView: View {
                     }
                     return .handled
                 }
+                .onKeyPress(.return) {
+                    openSingleSelectedEntry()
+                }
+                .onKeyPress(keys: [.downArrow], phases: .down) { press in
+                    guard press.modifiers.contains(.command) else { return .ignored }
+                    return openSingleSelectedEntry()
+                }
+                .onKeyPress(keys: [.delete], phases: .down) { press in
+                    guard press.modifiers.contains(.command),
+                          contents.isEditable,
+                          !viewModel.isBusy,
+                          !selection.isEmpty
+                    else {
+                        return .ignored
+                    }
+                    let paths = Array(selection)
+                    selection.removeAll()
+                    viewModel.deleteEntries(paths)
+                    return .handled
+                }
+            }
+        }
+    }
+
+    private func openSingleSelectedEntry() -> KeyPress.Result {
+        guard selection.count == 1,
+              let onlyID = selection.first,
+              let entry = viewModel.entry(for: onlyID)
+        else {
+            return .ignored
+        }
+        openEntry(entry)
+        return .handled
+    }
+
+    private func openEntry(_ entry: ArchiveEntry) {
+        if entry.isDirectory {
+            onClearSearch()
+            viewModel.navigateToArchiveDirectory(entry.path)
+        } else if contents.isEditable {
+            Task {
+                await viewModel.openEntryForEditing(entry)
             }
         }
     }

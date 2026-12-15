@@ -128,20 +128,41 @@ struct ArchiveStatusBar: View {
 
 struct UnifiedBreadcrumbBar: View {
     let items: [UnifiedBreadcrumbItem]
+    let canGoBack: Bool
+    let canGoForward: Bool
     let canStepUp: Bool
+    let onGoBack: () -> Void
+    let onGoForward: () -> Void
     let onNavigate: (UnifiedBreadcrumbItem) -> Void
     let onNavigateUp: () -> Void
 
     var body: some View {
         HStack(spacing: 6) {
-            Button(action: onNavigateUp) {
-                Image(systemName: "chevron.up")
-                    .font(.caption.weight(.semibold))
+            HStack(spacing: 2) {
+                Button(action: onGoBack) {
+                    Image(systemName: "chevron.left")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.borderless)
+                .disabled(!canGoBack)
+                .help("Back (⌘[)")
+
+                Button(action: onGoForward) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.borderless)
+                .disabled(!canGoForward)
+                .help("Forward (⌘])")
+
+                Button(action: onNavigateUp) {
+                    Image(systemName: "chevron.up")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.borderless)
+                .disabled(!canStepUp)
+                .help("Go to Parent Folder (⌘↑)")
             }
-            .buttonStyle(.borderless)
-            .disabled(!canStepUp)
-            .keyboardShortcut(.upArrow, modifiers: .command)
-            .help("Go to Parent Folder (⌘↑)")
 
             Divider()
                 .frame(height: 14)

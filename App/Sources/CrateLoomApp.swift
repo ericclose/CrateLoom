@@ -279,6 +279,15 @@ final class BrowserWindowController {
             keyWindow.makeFirstResponder(searchItem.searchField)
         }
     }
+
+    func frontBrowserViewModel() -> ArchiveBrowserViewModel? {
+        guard let keyWindow = NSApplication.shared.keyWindow,
+              let entry = entries[ObjectIdentifier(keyWindow)]
+        else {
+            return nil
+        }
+        return entry.viewModel
+    }
 }
 
 private enum LaunchRoute {
@@ -468,6 +477,40 @@ struct CrateLoomApp: App {
                     BrowserWindowController.shared.focusSearchInFrontWindow()
                 }
                 .keyboardShortcut("f", modifiers: .command)
+            }
+            CommandMenu("Go") {
+                Button("Back") {
+                    if let vm = BrowserWindowController.shared.frontBrowserViewModel() {
+                        Task { await vm.goBack() }
+                    }
+                }
+                .keyboardShortcut("[", modifiers: .command)
+
+                Button("Forward") {
+                    if let vm = BrowserWindowController.shared.frontBrowserViewModel() {
+                        Task { await vm.goForward() }
+                    }
+                }
+                .keyboardShortcut("]", modifiers: .command)
+
+                Button("Enclosing Folder") {
+                    if let vm = BrowserWindowController.shared.frontBrowserViewModel() {
+                        Task { await vm.stepUp() }
+                    }
+                }
+                .keyboardShortcut(.upArrow, modifiers: .command)
+
+                Divider()
+
+                Button("Go to Folder…") {
+                    BrowserWindowController.shared.frontBrowserViewModel()?.presentGoToFolderSheet()
+                }
+                .keyboardShortcut("g", modifiers: [.command, .shift])
+
+                Button("Toggle Hidden Files") {
+                    BrowserWindowController.shared.frontBrowserViewModel()?.toggleHiddenFiles()
+                }
+                .keyboardShortcut(".", modifiers: [.command, .shift])
             }
         }
     }

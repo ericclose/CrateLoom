@@ -7,6 +7,7 @@ struct BrowserLocalTableView: View {
     let displayedItems: [LocalFileItem]
     let trimmedSearchQuery: String
     @Binding var selection: Set<LocalFileItem.ID>
+    @Binding var sortOrder: [KeyPathComparator<LocalFileItem>]
     let onClearFilter: () -> Void
     let onCompress: ([URL]) -> Void
     let onShowInfo: (LocalFileItem) -> Void
@@ -56,8 +57,8 @@ struct BrowserLocalTableView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            Table(of: LocalFileItem.self, selection: $selection) {
-                TableColumn("Name") { item in
+            Table(of: LocalFileItem.self, selection: $selection, sortOrder: $sortOrder) {
+                TableColumn("Name", value: \.name) { item in
                     HStack(spacing: 6) {
                         Image(systemName: localIconName(for: item))
                             .foregroundStyle(localIconColor(for: item))
@@ -73,7 +74,7 @@ struct BrowserLocalTableView: View {
                 }
                 .width(min: 240, ideal: 340)
 
-                TableColumn("Size") { item in
+                TableColumn("Size", value: \.sortableSize) { item in
                     if let size = item.fileSize {
                         Text(AppFormatters.formatBytes(size))
                             .monospacedDigit()
@@ -83,14 +84,14 @@ struct BrowserLocalTableView: View {
                 }
                 .width(min: 80, ideal: 100)
 
-                TableColumn("Kind") { item in
+                TableColumn("Kind", value: \.kindDescription) { item in
                     Text(item.kindDescription)
                         .foregroundStyle(item.isArchive ? .primary : .secondary)
                         .lineLimit(1)
                 }
                 .width(min: 100, ideal: 130)
 
-                TableColumn("Modified") { item in
+                TableColumn("Modified", value: \.sortableModifiedTime) { item in
                     if let date = item.modifiedDate {
                         Text(date.formatted(date: .abbreviated, time: .shortened))
                             .monospacedDigit()
@@ -119,6 +120,20 @@ struct BrowserLocalTableView: View {
                     return .ignored
                 }
                 viewModel.previewURL = item.url
+                return .handled
+            }
+            .onKeyPress(.return) {
+                openSingleSelectedLocalItem()
+            }
+            .onKeyPress(keys: [.downArrow], phases: .down) { press in
+                guard press.modifiers.contains(.command) else { return .ignored }
+                return openSingleSelectedLocalItem()
+            }
+            .onKeyPress(keys: [.delete], phases: .down) { press in
+                guard press.modifiers.contains(.command), !selectedItems.isEmpty else {
+                    return .ignored
+                }
+                onRequestTrash(selectedItems)
                 return .handled
             }
         }
@@ -219,6 +234,17 @@ struct BrowserLocalTableView: View {
         if item.isDirectory { return .blue }
         if item.isArchive { return .accentColor }
         return .secondary
+    }
+
+    private func openSingleSelectedLocalItem() -> KeyPress.Result {
+        guard selection.count == 1,
+              let onlyID = selection.first,
+              let item = viewModel.localItem(for: onlyID)
+        else {
+            return .ignored
+        }
+        openLocalItem(item)
+        return .handled
     }
 
     private func openLocalItem(_ item: LocalFileItem) {

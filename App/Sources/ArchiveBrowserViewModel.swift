@@ -32,9 +32,20 @@ final class ArchiveBrowserViewModel {
     var integrityReport: IntegrityTestReport?
     var errorMessage: String?
     private(set) var searchFocusTrigger: UInt64 = 0
+    private(set) var goToFolderTrigger: UInt64 = 0
+    private(set) var showHiddenFiles = false
 
     func focusSearchField() {
         searchFocusTrigger &+= 1
+    }
+
+    func presentGoToFolderSheet() {
+        goToFolderTrigger &+= 1
+    }
+
+    func toggleHiddenFiles() {
+        showHiddenFiles.toggle()
+        refreshLocalDirectory()
     }
 
     var session: ArchiveSession?
@@ -57,6 +68,14 @@ final class ArchiveBrowserViewModel {
 
     var canStepUp: Bool {
         navigator.canStepUp
+    }
+
+    var canGoBack: Bool {
+        navigator.canGoBack
+    }
+
+    var canGoForward: Bool {
+        navigator.canGoForward
     }
 
     var navigationTitle: String {
@@ -86,7 +105,7 @@ final class ArchiveBrowserViewModel {
 
     // MARK: - Unified File Browser Navigation
 
-    func openLocalDirectory(_ url: URL) async {
+    func openLocalDirectory(_ url: URL, recordHistory: Bool = true) async {
         guard !isBusy else {
             errorMessage = "Another operation is currently in progress. Please wait for it to finish."
             return
@@ -100,8 +119,82 @@ final class ArchiveBrowserViewModel {
         if session != nil || contents != nil {
             closeSession()
         }
-        navigator.enterLocalDirectory(url)
+        navigator.enterLocalDirectory(url, recordHistory: recordHistory)
         loadLocalDirectory(url)
+    }
+
+    func goToUserPath(_ rawPath: String) async -> String? {
+        let resolved = LocalDirectoryListing.resolveUserPath(rawPath, homeDirectory: navigator.homeDirectory)
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: resolved.path, isDirectory: &isDir) else {
+            return "Folder does not exist: \(resolved.path)"
+        }
+        if isDir.boolValue {
+            await openLocalDirectory(resolved)
+            return nil
+        }
+        if ArchiveFormat.detect(from: resolved) != nil {
+            await openArchive(at: resolved)
+            return nil
+        }
+        return "Path is not a folder or supported Archive: \(resolved.path)"
+    }
+
+    func goBack() async {
+        guard let target = navigator.previewBack() else { return }
+        await navigateHistory(to: target, isBack: true)
+    }
+
+    func goForward() async {
+        guard let target = navigator.previewForward() else { return }
+        await navigateHistory(to: target, isBack: false)
+    }
+
+    private func navigateHistory(to target: UnifiedBrowserLocation, isBack: Bool) async {
+        guard !isBusy else {
+            errorMessage = "Another operation is currently in progress. Please wait for it to finish."
+            return
+        }
+        switch target {
+        case .localDirectory(let url):
+            if session != nil && !pendingModifiedEdits.isEmpty {
+                let canProceed = await confirmUnappliedEditsBeforeSwitch()
+                if !canProceed { return }
+            }
+            navigationGeneration &+= 1
+            isLoading = false
+            if session != nil || contents != nil {
+                closeSession()
+            }
+            if isBack {
+                navigator.commitGoBack()
+            } else {
+                navigator.commitGoForward()
+            }
+            loadLocalDirectory(url)
+
+        case .archive(let archiveURL, let directoryPath):
+            if contents?.url.standardizedFileURL == archiveURL.standardizedFileURL {
+                if isBack {
+                    navigator.commitGoBack()
+                } else {
+                    navigator.commitGoForward()
+                }
+            } else {
+                await openArchive(at: archiveURL, recordHistory: false)
+                if contents?.url.standardizedFileURL == archiveURL.standardizedFileURL {
+                    if isBack {
+                        navigator.commitGoBack()
+                    } else {
+                        navigator.commitGoForward()
+                    }
+                    let validated = contents?.validatedDirectoryPath(directoryPath) ?? ""
+                    if validated != directoryPath {
+                        navigator.navigateToArchiveDirectory(validated, recordHistory: false)
+                    }
+                }
+            }
+        }
     }
 
     func refreshLocalDirectory() {
@@ -178,10 +271,11 @@ final class ArchiveBrowserViewModel {
         localListingTask?.cancel()
         localDirectoryError = nil
         let token = navigationGeneration
+        let includeHidden = showHiddenFiles
         localListingTask = Task {
             do {
                 let items = try await Task.detached(priority: .userInitiated) {
-                    try LocalDirectoryListing.listItems(in: url)
+                    try LocalDirectoryListing.listItems(in: url, includeHidden: includeHidden)
                 }.value
                 guard !Task.isCancelled, token == self.navigationGeneration else { return }
                 self.localItems = items
@@ -195,7 +289,7 @@ final class ArchiveBrowserViewModel {
         }
     }
 
-    func openArchive(at url: URL, filenameEncoding: FilenameEncoding = .automatic) async {
+    func openArchive(at url: URL, filenameEncoding: FilenameEncoding = .automatic, recordHistory: Bool = true) async {
         guard !isBusy else {
             errorMessage = "Another operation is currently in progress. Please wait for it to finish."
             return
@@ -230,7 +324,7 @@ final class ArchiveBrowserViewModel {
                     }
                     return
                 }
-                await activateSession(candidateSession, loaded: loaded)
+                await activateSession(candidateSession, loaded: loaded, recordHistory: recordHistory)
             } catch ArchiveEngineError.passwordRequired(let lockedURL) {
                 guard token == navigationGeneration else {
                     if !reusingExisting {
@@ -399,7 +493,11 @@ final class ArchiveBrowserViewModel {
 
     // MARK: - Session Activation & Lifecycle
 
-    private func activateSession(_ candidateSession: ArchiveSession, loaded: ArchiveContents) async {
+    private func activateSession(
+        _ candidateSession: ArchiveSession,
+        loaded: ArchiveContents,
+        recordHistory: Bool = true
+    ) async {
         let isDifferentArchive = session?.archiveURL.standardizedFileURL != candidateSession.archiveURL.standardizedFileURL
         if isDifferentArchive {
             resetSessionUIState()
@@ -408,7 +506,7 @@ final class ArchiveBrowserViewModel {
         }
         updateLoadedContents(loaded)
         if isDifferentArchive || !navigator.location.isArchive {
-            navigator.enterArchive(loaded.url, directoryPath: "")
+            navigator.enterArchive(loaded.url, directoryPath: "", recordHistory: recordHistory)
         }
         RecentArchivesStore.shared.record(loaded.url)
         selectedEncoding = loaded.filenameEncoding

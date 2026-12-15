@@ -8,10 +8,19 @@ struct ArchiveBrowserView: View {
     @Bindable var viewModel: ArchiveBrowserViewModel
     @State private var archiveSelection: Set<ArchiveEntry.ID> = []
     @State private var localSelection: Set<LocalFileItem.ID> = []
+    @State private var localSortOrder: [KeyPathComparator<LocalFileItem>] = [
+        KeyPathComparator(\.name, order: .forward),
+    ]
+    @State private var archiveSortOrder: [KeyPathComparator<ArchiveEntry>] = [
+        KeyPathComparator(\.name, order: .forward),
+    ]
     @State private var cachedArchiveEntries: [ArchiveEntry] = []
     @State private var cachedLocalItems: [LocalFileItem] = []
     @State private var searchText = ""
     @State private var isSearchPresented = false
+    @State private var isShowingGoToFolder = false
+    @State private var goToFolderInput = ""
+    @State private var goToFolderError: String?
     @State private var compressionSheetViewModel: CompressionSheetViewModel?
     @State private var isDropTargeted = false
     @State private var isShowingNewFolderAlert = false
@@ -197,6 +206,19 @@ struct ArchiveBrowserView: View {
         .onChange(of: viewModel.searchFocusTrigger) { _, _ in
             isSearchPresented = true
         }
+        .onChange(of: viewModel.goToFolderTrigger) { _, _ in
+            goToFolderInput = viewModel.navigator.location.localDirectoryURL?.path
+                ?? viewModel.navigator.location.archiveURL?.deletingLastPathComponent().path
+                ?? viewModel.navigator.homeDirectory.path
+            goToFolderError = nil
+            isShowingGoToFolder = true
+        }
+        .onChange(of: localSortOrder) { _, _ in
+            recomputeDisplayedItems()
+        }
+        .onChange(of: archiveSortOrder) { _, _ in
+            recomputeDisplayedItems()
+        }
         .onChange(of: viewModel.navigator.location) { _, _ in
             archiveSelection.removeAll()
             localSelection.removeAll()
@@ -280,6 +302,9 @@ struct ArchiveBrowserView: View {
             }
             .id(item.id)
         }
+        .sheet(isPresented: $isShowingGoToFolder) {
+            goToFolderSheet
+        }
         .quickLookPreview($viewModel.previewURL)
         .background(
             WindowCloseGuard(
@@ -334,7 +359,15 @@ struct ArchiveBrowserView: View {
 
             UnifiedBreadcrumbBar(
                 items: viewModel.breadcrumbItems,
+                canGoBack: viewModel.canGoBack,
+                canGoForward: viewModel.canGoForward,
                 canStepUp: viewModel.canStepUp,
+                onGoBack: {
+                    Task { await viewModel.goBack() }
+                },
+                onGoForward: {
+                    Task { await viewModel.goForward() }
+                },
                 onNavigate: { item in
                     Task {
                         await viewModel.navigateToBreadcrumb(item)
@@ -360,6 +393,7 @@ struct ArchiveBrowserView: View {
                         isSearching: isSearchingArchive,
                         trimmedSearchQuery: trimmedSearchQuery,
                         selection: $archiveSelection,
+                        sortOrder: $archiveSortOrder,
                         onClearSearch: { searchText = "" },
                         onStartRename: { entry in
                             renameText = entry.name
@@ -380,6 +414,7 @@ struct ArchiveBrowserView: View {
                         displayedItems: cachedLocalItems,
                         trimmedSearchQuery: trimmedSearchQuery,
                         selection: $localSelection,
+                        sortOrder: $localSortOrder,
                         onClearFilter: { searchText = "" },
                         onCompress: { presentCompressionSheet(for: $0) },
                         onShowInfo: { localInfoItem = $0 },
@@ -440,19 +475,95 @@ struct ArchiveBrowserView: View {
 
     // MARK: - Helpers
 
+    private var goToFolderSheet: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Go to Folder")
+                .font(.headline)
+            TextField("Enter path (e.g. ~/Downloads or /tmp)", text: $goToFolderInput)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit {
+                    submitGoToFolder()
+                }
+            if let goToFolderError {
+                Text(goToFolderError)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) {
+                    isShowingGoToFolder = false
+                }
+                .keyboardShortcut(.cancelAction)
+                Button("Go") {
+                    submitGoToFolder()
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+                .disabled(goToFolderInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 440)
+    }
+
+    private func submitGoToFolder() {
+        let raw = goToFolderInput
+        Task {
+            if let error = await viewModel.goToUserPath(raw) {
+                goToFolderError = error
+            } else {
+                goToFolderError = nil
+                isShowingGoToFolder = false
+            }
+        }
+    }
+
+    private var activeLocalSortSpec: BrowserSortSpec {
+        guard let first = localSortOrder.first else { return BrowserSortSpec() }
+        let dir: BrowserSortDirection = first.order == .forward ? .ascending : .descending
+        switch first.keyPath {
+        case \LocalFileItem.sortableSize:
+            return BrowserSortSpec(field: .size, direction: dir)
+        case \LocalFileItem.kindDescription:
+            return BrowserSortSpec(field: .kind, direction: dir)
+        case \LocalFileItem.sortableModifiedTime:
+            return BrowserSortSpec(field: .modifiedDate, direction: dir)
+        default:
+            return BrowserSortSpec(field: .name, direction: dir)
+        }
+    }
+
+    private var activeArchiveSortSpec: BrowserSortSpec {
+        guard let first = archiveSortOrder.first else { return BrowserSortSpec() }
+        let dir: BrowserSortDirection = first.order == .forward ? .ascending : .descending
+        switch first.keyPath {
+        case \ArchiveEntry.uncompressedSize:
+            return BrowserSortSpec(field: .size, direction: dir)
+        case \ArchiveEntry.sortableCompressedSize:
+            return BrowserSortSpec(field: .compressedSize, direction: dir)
+        case \ArchiveEntry.sortableModifiedTime:
+            return BrowserSortSpec(field: .modifiedDate, direction: dir)
+        default:
+            return BrowserSortSpec(field: .name, direction: dir)
+        }
+    }
+
     private func recomputeDisplayedItems() {
         if let contents = viewModel.contents {
-            let entries = isSearchingArchive
+            let baseEntries = isSearchingArchive
                 ? contents.searchEntries(matching: searchText)
                 : contents.entries(inDirectory: viewModel.currentArchiveDirectoryPath)
+            let entries = ArchiveContents.sortEntries(baseEntries, by: activeArchiveSortSpec)
             cachedArchiveEntries = entries
             let visibleIDs = Set(entries.map(\.id))
             archiveSelection = archiveSelection.intersection(visibleIDs)
         } else {
             cachedArchiveEntries = []
             let filtered = LocalDirectoryListing.filterItems(viewModel.localItems, matching: searchText)
-            cachedLocalItems = filtered
-            let validIDs = Set(filtered.map(\.id))
+            let sorted = LocalDirectoryListing.sortItems(filtered, by: activeLocalSortSpec)
+            cachedLocalItems = sorted
+            let validIDs = Set(sorted.map(\.id))
             localSelection = localSelection.intersection(validIDs)
         }
     }
