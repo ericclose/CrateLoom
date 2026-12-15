@@ -221,13 +221,15 @@ public struct ThroughputEstimator: Sendable, Equatable {
         return remMinutes == 0 ? "~\(hours)h left" : "~\(hours)h \(remMinutes)m left"
     }
 
-    /// Computes total regular-file byte size across local files and directories (skipping symlinks to avoid cycles).
+    /// Computes total regular-file byte size across local files and directories (skipping symlinks to avoid cycles),
+    /// exiting early if the current task is cancelled.
     public static func totalByteSize(of urls: [URL]) -> UInt64 {
         let fm = FileManager.default
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey, .fileSizeKey]
         var total: UInt64 = 0
 
         for url in urls {
+            if Task.isCancelled { return total }
             guard let values = try? url.resourceValues(forKeys: keys) else { continue }
             if values.isSymbolicLink == true { continue }
             if values.isDirectory == true {
@@ -237,6 +239,7 @@ public struct ThroughputEstimator: Sendable, Equatable {
                     options: []
                 ) {
                     for case let childURL as URL in enumerator {
+                        if Task.isCancelled { return total }
                         guard let childValues = try? childURL.resourceValues(forKeys: keys),
                               childValues.isSymbolicLink != true,
                               childValues.isRegularFile == true,
@@ -256,5 +259,17 @@ public struct ThroughputEstimator: Sendable, Equatable {
         }
 
         return total
+    }
+
+    /// Asynchronously computes total byte size off the caller's actor while propagating Swift Task cancellation.
+    public static func computeTotalByteSize(of urls: [URL]) async -> UInt64 {
+        let worker = Task.detached(priority: .utility) {
+            totalByteSize(of: urls)
+        }
+        return await withTaskCancellationHandler {
+            await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
     }
 }

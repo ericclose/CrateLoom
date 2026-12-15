@@ -41,6 +41,7 @@ struct ProgressMetricsText: View {
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+                .layoutPriority(1)
         }
     }
 }

@@ -21,7 +21,8 @@ extension ArchiveBrowserViewModel {
 
     func startExtractAll(to destination: URL, strategy: ExtractionStrategy = .smart) {
         guard !isBusy, let activeSession = session else { return }
-        let expectedBytes = overallStatistics?.uncompressedSize ?? archiveFileSize ?? 0
+        let uncompressed = overallStatistics?.uncompressedSize ?? 0
+        let expectedBytes = uncompressed > 0 ? uncompressed : (archiveFileSize ?? 0)
         runBusyOperation(label: "Extracting…", expectedBytes: expectedBytes) { [weak self] in
             guard let self else { return }
             do {
@@ -111,9 +112,8 @@ extension ArchiveBrowserViewModel {
             label: "Adding to Archive…",
             unlockMode: .unlockAndAddSources(sources: sources, targetDirectory: targetDirectory)
         ) { activeSession in
-            let sourceBytes = await Task.detached(priority: .utility) {
-                ThroughputEstimator.totalByteSize(of: sources)
-            }.value
+            let sourceBytes = await ThroughputEstimator.computeTotalByteSize(of: sources)
+            try Task.checkCancellation()
             self.setOperationExpectedBytes(sourceBytes)
             return try await activeSession.addSources(
                 sources,

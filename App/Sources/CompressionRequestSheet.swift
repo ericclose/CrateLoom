@@ -236,6 +236,7 @@ struct CompressionRequestSheet: View {
                         Text("\(viewModel.progress.percentage)%")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
+                            .layoutPriority(1)
                     }
                 }
             }
@@ -488,6 +489,7 @@ private struct StandaloneQuickCompressionView: View {
                         Text("\(progress.percentage)%")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
+                            .layoutPriority(1)
                         Button("Cancel", role: .cancel, action: onClose)
                             .controlSize(.small)
                     }
@@ -497,10 +499,8 @@ private struct StandaloneQuickCompressionView: View {
             }
         }
         .task {
-            let sources = request.sources
-            let totalBytes = await Task.detached(priority: .utility) {
-                ThroughputEstimator.totalByteSize(of: sources)
-            }.value
+            let totalBytes = await ThroughputEstimator.computeTotalByteSize(of: request.sources)
+            guard !Task.isCancelled else { return }
             startDate = Date()
             throughputEstimator = ThroughputEstimator(totalBytes: totalBytes)
             do {

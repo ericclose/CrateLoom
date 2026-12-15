@@ -46,25 +46,25 @@ struct ThroughputEstimatorTests {
     }
 
     @Test("Decays speed cleanly when progress stalls without producing NaN or negative ETA")
-    func handlesStalledProgressCleanly() {
+    func handlesStalledProgressCleanly() throws {
         var estimator = ThroughputEstimator(totalBytes: 100_000_000) // 100 MB
 
         let initial = estimator.update(percentage: 25, elapsedSeconds: 2.5) // 10 MB/s, ~8s left
-        let initialSpeed = try! #require(initial.bytesPerSecond)
-        let initialETA = try! #require(initial.remainingSeconds)
+        let initialSpeed = try #require(initial.bytesPerSecond)
+        let initialETA = try #require(initial.remainingSeconds)
 
         // Progress stalls at 25% while elapsed time climbs to 10s
         let stalled = estimator.update(percentage: 25, elapsedSeconds: 10.0)
-        let stalledSpeed = try! #require(stalled.bytesPerSecond)
-        let stalledETA = try! #require(stalled.remainingSeconds)
+        let stalledSpeed = try #require(stalled.bytesPerSecond)
+        let stalledETA = try #require(stalled.remainingSeconds)
         #expect(stalledSpeed.isFinite && stalledSpeed > 0)
         #expect(stalledSpeed < initialSpeed)
         #expect(stalledETA.isFinite && stalledETA > initialETA)
 
         // Non-mutating TimelineView tick further into the stall (25s) also decays cleanly
         let ticked = estimator.currentEstimate(percentage: 25, elapsedSeconds: 25.0)
-        let tickedSpeed = try! #require(ticked.bytesPerSecond)
-        let tickedETA = try! #require(ticked.remainingSeconds)
+        let tickedSpeed = try #require(ticked.bytesPerSecond)
+        let tickedETA = try #require(ticked.remainingSeconds)
         #expect(tickedSpeed < stalledSpeed)
         #expect(tickedETA > stalledETA)
     }

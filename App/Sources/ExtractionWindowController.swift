@@ -120,6 +120,7 @@ private struct StandaloneExtractionView: View {
     @State private var progress = OperationProgress(percentage: 0)
     @State private var startDate = Date()
     @State private var throughputEstimator = ThroughputEstimator(totalBytes: 0)
+    @State private var progressToken = UUID()
     @State private var currentArchiveName: String?
     @State private var passwordPrompt: PasswordPromptState?
     @State private var conflictPrompt: ConflictPromptState?
@@ -275,9 +276,15 @@ private struct StandaloneExtractionView: View {
             do {
                 let loaded = try await session.open(password: enteredPassword, filenameEncoding: .automatic)
                 let uncompressed = loaded.overallStatistics().uncompressedSize
-                let expectedBytes = uncompressed > 0
-                    ? uncompressed
-                    : ThroughputEstimator.totalByteSize(of: [archiveURL])
+                let expectedBytes: UInt64
+                if uncompressed > 0 {
+                    expectedBytes = uncompressed
+                } else {
+                    expectedBytes = await ThroughputEstimator.computeTotalByteSize(of: [archiveURL])
+                }
+                try Task.checkCancellation()
+                let token = UUID()
+                progressToken = token
                 startDate = Date()
                 progress = OperationProgress(percentage: 0)
                 throughputEstimator = ThroughputEstimator(totalBytes: expectedBytes)
@@ -286,6 +293,7 @@ private struct StandaloneExtractionView: View {
                     strategy: strategy,
                     onProgress: { update in
                         Task { @MainActor in
+                            guard progressToken == token else { return }
                             progress = update
                             throughputEstimator.update(
                                 percentage: update.percentage,

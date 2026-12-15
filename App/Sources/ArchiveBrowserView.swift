@@ -445,6 +445,7 @@ struct ArchiveBrowserView: View {
                     Text("\(viewModel.operationProgress.percentage)%")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
+                        .layoutPriority(1)
                     Button("Cancel") {
                         viewModel.cancelActiveOperation()
                     }

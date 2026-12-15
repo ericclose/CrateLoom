@@ -160,6 +160,7 @@ private struct StandaloneIntegrityTestView: View {
     @State private var progress = OperationProgress(percentage: 0)
     @State private var startDate = Date()
     @State private var throughputEstimator = ThroughputEstimator(totalBytes: 0)
+    @State private var progressToken = UUID()
     @State private var currentArchiveName: String?
     @State private var passwordPrompt: PasswordPromptState?
     @State private var errorMessage: String?
@@ -293,10 +294,13 @@ private struct StandaloneIntegrityTestView: View {
     ) async throws -> ArchiveIntegrityTestResult? {
         var passwordError: String?
         var enteredPassword: String?
+        let archiveBytes = await ThroughputEstimator.computeTotalByteSize(of: [archiveURL])
+        try Task.checkCancellation()
 
         while true {
             try Task.checkCancellation()
-            let archiveBytes = ThroughputEstimator.totalByteSize(of: [archiveURL])
+            let token = UUID()
+            progressToken = token
             startDate = Date()
             progress = OperationProgress(percentage: 0)
             throughputEstimator = ThroughputEstimator(totalBytes: archiveBytes)
@@ -306,6 +310,7 @@ private struct StandaloneIntegrityTestView: View {
                     password: enteredPassword,
                     onProgress: { update in
                         Task { @MainActor in
+                            guard progressToken == token else { return }
                             progress = update
                             throughputEstimator.update(
                                 percentage: update.percentage,
