@@ -9,6 +9,7 @@ source "${SCRIPT_DIR}/7zz-pin.env"
 APP_PATH="${1:-${REPO_ROOT}/dist/CrateLoom.app}"
 DMG_PATH="${2:-${REPO_ROOT}/dist/CrateLoom.dmg}"
 EXPECTED_VERSION="${3:-${CRATELOOM_EXPECTED_VERSION:-}}"
+EXPECTED_VERSION="${EXPECTED_VERSION#v}"
 
 check_binary_linkage() {
   local binary="$1"
@@ -47,20 +48,14 @@ verify_app_bundle() {
   helper_arch="$(file "${helper}")"
   [[ "${helper_arch}" == *"arm64"* ]] || { echo "FAIL: embedded 7zz is not arm64: ${helper_arch}" >&2; exit 1; }
 
-  local sign_info
-  sign_info="$(codesign -dv "${helper}" 2>&1 || true)"
-  if [[ "${sign_info}" == *"Signature=adhoc"* ]]; then
-    local actual_sha
-    actual_sha="$(shasum -a 256 "${helper}" | awk '{print $1}')"
-    if [[ "${actual_sha}" != "${PINNED_7ZZ_SHA256}" ]]; then
-      echo "FAIL: embedded 7zz SHA-256 mismatch (expected ${PINNED_7ZZ_SHA256}, got ${actual_sha})" >&2
-      exit 1
-    fi
-  else
-    codesign --verify --strict "${helper}"
-  fi
+  codesign --verify --strict "${helper}"
 
-  "${helper}" i >/dev/null || { echo "FAIL: embedded 7zz failed to execute" >&2; exit 1; }
+  local helper_info
+  helper_info="$("${helper}" i)" || { echo "FAIL: embedded 7zz failed to execute" >&2; exit 1; }
+  [[ "${helper_info}" == *"${PINNED_7ZZ_VERSION}"* ]] || {
+    echo "FAIL: embedded 7zz version mismatch (expected ${PINNED_7ZZ_VERSION})" >&2
+    exit 1
+  }
 
   check_binary_linkage "${helper}"
 
@@ -135,4 +130,11 @@ applications_link_target="$(readlink "${MOUNT_POINT}/Applications")"
 [[ "${applications_link_target}" == "/Applications" ]] || { echo "FAIL: Applications symlink points to ${applications_link_target}" >&2; exit 1; }
 
 verify_app_bundle "${MOUNT_POINT}/CrateLoom.app"
+
+DMG_DIR="$(cd "$(dirname "${DMG_PATH}")" && pwd)"
+if [[ -f "${DMG_DIR}/SHA256SUMS.txt" ]]; then
+  echo "Verifying checksums: ${DMG_DIR}/SHA256SUMS.txt"
+  (cd "${DMG_DIR}" && shasum -a 256 -c SHA256SUMS.txt)
+fi
+
 echo "PASS: ${DMG_PATH}"

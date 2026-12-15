@@ -5,6 +5,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 RAW_VERSION="${CRATELOOM_VERSION:-}"
+VERSION_EXPLICIT=0
+if [[ -n "${RAW_VERSION}" ]]; then
+  VERSION_EXPLICIT=1
+fi
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --version)
@@ -13,10 +17,12 @@ while [[ $# -gt 0 ]]; do
         exit 1
       fi
       RAW_VERSION="$2"
+      VERSION_EXPLICIT=1
       shift 2
       ;;
     --version=*)
       RAW_VERSION="${1#--version=}"
+      VERSION_EXPLICIT=1
       shift
       ;;
     -h|--help)
@@ -31,8 +37,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 VERSION="${RAW_VERSION#v}"
-if [[ -n "${VERSION}" ]]; then
-  if [[ ! "${VERSION}" =~ ^[0-9A-Za-z._+-]+$ ]]; then
+if [[ "${VERSION_EXPLICIT}" -eq 1 ]]; then
+  if [[ -z "${VERSION}" || ! "${VERSION}" =~ ^[0-9][0-9A-Za-z._+-]*$ ]]; then
     echo "error: invalid version string '${RAW_VERSION}'" >&2
     exit 1
   fi
@@ -61,27 +67,26 @@ fi
 echo "==> Generating Xcode project via XcodeGen"
 (cd "${REPO_ROOT}" && xcodegen generate)
 
-XCODEBUILD_EXTRA_ARGS=()
-if [[ -n "${VERSION}" ]]; then
-  echo "==> Syncing CFBundleShortVersionString to ${VERSION}"
-  XCODEBUILD_EXTRA_ARGS+=(MARKETING_VERSION="${VERSION}")
-fi
-
 echo "==> Clean Release build (${ARCH}, macOS 14.0+, sign=${SIGN_ID})"
 rm -rf "${BUILD_DIR}" "${APP_DEST}" "${DMG_DEST}" "${SHA256_DEST}"
 mkdir -p "${DIST_DIR}"
 
-xcodebuild \
-  -project "${REPO_ROOT}/CrateLoom.xcodeproj" \
-  -scheme CrateLoom \
-  -configuration Release \
-  -arch "${ARCH}" \
-  -derivedDataPath "${BUILD_DIR}" \
-  CODE_SIGN_IDENTITY="${SIGN_ID}" \
-  DEVELOPMENT_TEAM="${TEAM_ID}" \
-  ENABLE_HARDENED_RUNTIME="${HARDENED_RUNTIME}" \
-  "${XCODEBUILD_EXTRA_ARGS[@]}" \
-  clean build
+XCODEBUILD_ARGS=(
+  -project "${REPO_ROOT}/CrateLoom.xcodeproj"
+  -scheme CrateLoom
+  -configuration Release
+  -arch "${ARCH}"
+  -derivedDataPath "${BUILD_DIR}"
+  CODE_SIGN_IDENTITY="${SIGN_ID}"
+  DEVELOPMENT_TEAM="${TEAM_ID}"
+  ENABLE_HARDENED_RUNTIME="${HARDENED_RUNTIME}"
+)
+if [[ -n "${VERSION}" ]]; then
+  echo "==> Syncing CFBundleShortVersionString to ${VERSION}"
+  XCODEBUILD_ARGS+=(MARKETING_VERSION="${VERSION}")
+fi
+
+xcodebuild "${XCODEBUILD_ARGS[@]}" clean build
 
 BUILT_APP="${BUILD_DIR}/Build/Products/Release/CrateLoom.app"
 if [[ ! -d "${BUILT_APP}" ]]; then

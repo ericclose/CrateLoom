@@ -33,10 +33,10 @@ if [[ -z "${SOURCE_7ZZ}" || ! -f "${SOURCE_7ZZ}" ]]; then
 fi
 
 ACTUAL_SHA256="$(shasum -a 256 "${SOURCE_7ZZ}" | awk '{print $1}')"
-if [[ "${ACTUAL_SHA256}" != "${PINNED_7ZZ_SHA256}" ]]; then
+if [[ "${ACTUAL_SHA256}" != "${PINNED_7ZZ_SHA256}" && "${ACTUAL_SHA256}" != "${PINNED_7ZZ_UPSTREAM_SHA256:-}" ]]; then
   echo "error: 7zz SHA-256 mismatch!" >&2
   echo "  source:   ${SOURCE_7ZZ}" >&2
-  echo "  expected: ${PINNED_7ZZ_SHA256} (7-Zip ${PINNED_7ZZ_VERSION} arm64)" >&2
+  echo "  expected: ${PINNED_7ZZ_SHA256} (Homebrew) or ${PINNED_7ZZ_UPSTREAM_SHA256:-none} (upstream 7-Zip ${PINNED_7ZZ_VERSION} arm64)" >&2
   echo "  actual:   ${ACTUAL_SHA256}" >&2
   exit 1
 fi

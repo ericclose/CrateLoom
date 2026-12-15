@@ -6,12 +6,19 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   release:
     name: Build & Publish macOS arm64 DMG
     runs-on: macos-26
+    timeout-minutes: 45
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -23,7 +30,7 @@ jobs:
           TAG_NAME: ${{ github.ref_name }}
         run: |
           VERSION="${TAG_NAME#v}"
-          if [[ -z "${VERSION}" || ! "${VERSION}" =~ ^[0-9A-Za-z._+-]+$ ]]; then
+          if [[ -z "${VERSION}" || ! "${VERSION}" =~ ^[0-9][0-9A-Za-z._+-]*$ ]]; then
             echo "error: invalid release tag '${TAG_NAME}'" >&2
             exit 1
           fi
@@ -38,42 +45,66 @@ jobs:
           echo "prerelease=${IS_PRERELEASE}" >> "${GITHUB_OUTPUT}"
           echo "make_latest=${MAKE_LATEST}" >> "${GITHUB_OUTPUT}"
 
-      - name: Install build tools (XcodeGen, 7-Zip, Zstandard)
+      - name: Install build tools (XcodeGen, Zstandard) and pinned 7-Zip
         run: |
-          brew install xcodegen sevenzip zstd
+          brew install xcodegen zstd
+          source scripts/7zz-pin.env
+          TARBALL="${RUNNER_TEMP}/7zz-mac.tar.xz"
+          EXTRACT_DIR="${RUNNER_TEMP}/7zz-pinned"
+          mkdir -p "${EXTRACT_DIR}"
+          curl -fsSL "${PINNED_7ZZ_UPSTREAM_URL}" -o "${TARBALL}"
+          ACTUAL_TAR_SHA="$(shasum -a 256 "${TARBALL}" | awk '{print $1}')"
+          if [[ "${ACTUAL_TAR_SHA}" != "${PINNED_7ZZ_UPSTREAM_TARBALL_SHA256}" ]]; then
+            echo "error: upstream 7zz tarball SHA-256 mismatch (expected ${PINNED_7ZZ_UPSTREAM_TARBALL_SHA256}, got ${ACTUAL_TAR_SHA})" >&2
+            exit 1
+          fi
+          tar -xf "${TARBALL}" -C "${EXTRACT_DIR}" 7zz
+          chmod 0755 "${EXTRACT_DIR}/7zz"
+          echo "SEVENZIP_SOURCE=${EXTRACT_DIR}/7zz" >> "${GITHUB_ENV}"
 
       - name: Run CrateLoomCore unit tests
         run: |
           swift test --package-path Packages/CrateLoomCore --no-parallel
 
       - name: Import optional Developer ID certificate
-        if: ${{ secrets.DEVELOPER_ID_CERT_P12 != '' && secrets.DEVELOPER_ID_CERT_PASSWORD != '' && secrets.DEVELOPER_ID_APPLICATION != '' }}
         env:
           CERT_P12_BASE64: ${{ secrets.DEVELOPER_ID_CERT_P12 }}
           CERT_PASSWORD: ${{ secrets.DEVELOPER_ID_CERT_PASSWORD }}
+          SIGN_ID: ${{ secrets.DEVELOPER_ID_APPLICATION }}
         run: |
+          if [[ -z "${CERT_P12_BASE64}" && -z "${CERT_PASSWORD}" && -z "${SIGN_ID}" ]]; then
+            echo "No Developer ID signing secrets configured; proceeding with ad-hoc signing."
+            exit 0
+          fi
+          if [[ -z "${CERT_P12_BASE64}" || -z "${CERT_PASSWORD}" || -z "${SIGN_ID}" ]]; then
+            echo "error: partial Developer ID signing secrets configured; set all of DEVELOPER_ID_CERT_P12, DEVELOPER_ID_CERT_PASSWORD, and DEVELOPER_ID_APPLICATION." >&2
+            exit 1
+          fi
+
+          umask 077
           KEYCHAIN_PATH="${RUNNER_TEMP}/crateloom-signing.keychain-db"
           KEYCHAIN_PASSWORD="$(uuidgen)"
           CERT_PATH="${RUNNER_TEMP}/developer-id.p12"
+          trap 'rm -f "${CERT_PATH}"' EXIT
 
           printf '%s' "${CERT_P12_BASE64}" | base64 --decode > "${CERT_PATH}"
+          echo "SIGNING_KEYCHAIN_PATH=${KEYCHAIN_PATH}" >> "${GITHUB_ENV}"
           security create-keychain -p "${KEYCHAIN_PASSWORD}" "${KEYCHAIN_PATH}"
           security set-keychain-settings -lut 21600 "${KEYCHAIN_PATH}"
           security unlock-keychain -p "${KEYCHAIN_PASSWORD}" "${KEYCHAIN_PATH}"
           security import "${CERT_PATH}" -P "${CERT_PASSWORD}" -A -t cert -f pkcs12 -k "${KEYCHAIN_PATH}"
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "${KEYCHAIN_PASSWORD}" "${KEYCHAIN_PATH}"
           security list-keychains -d user -s "${KEYCHAIN_PATH}" login.keychain-db
-          rm -f "${CERT_PATH}"
-          echo "SIGNING_KEYCHAIN_PATH=${KEYCHAIN_PATH}" >> "${GITHUB_ENV}"
 
       - name: Build, package, and verify versioned DMG
         env:
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
           DEVELOPER_ID_APPLICATION: ${{ secrets.DEVELOPER_ID_APPLICATION }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
-          ./scripts/package-dmg.sh --version "${{ steps.meta.outputs.version }}"
+          ./scripts/package-dmg.sh --version "${RELEASE_VERSION}"
 
       - name: Clean up temporary signing keychain
         if: ${{ always() && env.SIGNING_KEYCHAIN_PATH != '' }}
@@ -86,6 +117,7 @@ jobs:
           files: |
             ${{ steps.meta.outputs.dmg_path }}
             dist/SHA256SUMS.txt
+          fail_on_unmatched_files: true
           generate_release_notes: true
           prerelease: ${{ steps.meta.outputs.prerelease }}
           make_latest: ${{ steps.meta.outputs.make_latest }}
