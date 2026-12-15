@@ -203,11 +203,11 @@ struct BrowserArchiveTableView: View {
                     openSingleSelectedEntry()
                 }
                 .onKeyPress(keys: [.downArrow], phases: .down) { press in
-                    guard press.modifiers.contains(.command) else { return .ignored }
+                    guard press.modifiers == .command else { return .ignored }
                     return openSingleSelectedEntry()
                 }
                 .onKeyPress(keys: [.delete], phases: .down) { press in
-                    guard press.modifiers.contains(.command),
+                    guard press.modifiers == .command,
                           contents.isEditable,
                           !viewModel.isBusy,
                           !selection.isEmpty
@@ -228,6 +228,9 @@ struct BrowserArchiveTableView: View {
               let onlyID = selection.first,
               let entry = viewModel.entry(for: onlyID)
         else {
+            return .ignored
+        }
+        guard entry.isDirectory || contents.isEditable else {
             return .ignored
         }
         openEntry(entry)

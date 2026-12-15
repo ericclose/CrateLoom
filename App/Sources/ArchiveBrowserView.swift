@@ -508,9 +508,10 @@ struct ArchiveBrowserView: View {
     }
 
     private func submitGoToFolder() {
-        let raw = goToFolderInput
+        let trimmed = goToFolderInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isShowingGoToFolder, !trimmed.isEmpty else { return }
         Task {
-            if let error = await viewModel.goToUserPath(raw) {
+            if let error = await viewModel.goToUserPath(trimmed) {
                 goToFolderError = error
             } else {
                 goToFolderError = nil

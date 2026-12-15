@@ -126,11 +126,11 @@ struct BrowserLocalTableView: View {
                 openSingleSelectedLocalItem()
             }
             .onKeyPress(keys: [.downArrow], phases: .down) { press in
-                guard press.modifiers.contains(.command) else { return .ignored }
+                guard press.modifiers == .command else { return .ignored }
                 return openSingleSelectedLocalItem()
             }
             .onKeyPress(keys: [.delete], phases: .down) { press in
-                guard press.modifiers.contains(.command), !selectedItems.isEmpty else {
+                guard press.modifiers == .command, !selectedItems.isEmpty else {
                     return .ignored
                 }
                 onRequestTrash(selectedItems)

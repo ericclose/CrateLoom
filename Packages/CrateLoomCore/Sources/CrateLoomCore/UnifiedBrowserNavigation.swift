@@ -487,11 +487,16 @@ public extension LocalDirectoryListing {
             if primary != .orderedSame {
                 return spec.direction == .ascending ? (primary == .orderedAscending) : (primary == .orderedDescending)
             }
-            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+            let nameOrder = lhs.name.localizedStandardCompare(rhs.name)
+            if nameOrder != .orderedSame {
+                return nameOrder == .orderedAscending
+            }
+            return lhs.url.path.localizedStandardCompare(rhs.url.path) == .orderedAscending
         }
     }
 
-    /// Resolves user-typed Go to Folder paths, expanding leading `~` against `homeDirectory`.
+    /// Resolves user-typed Go to Folder paths, expanding leading `~` against `homeDirectory`
+    /// and `~username` via `NSString.expandingTildeInPath`.
     static func resolveUserPath(
         _ rawPath: String,
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
@@ -505,12 +510,16 @@ public extension LocalDirectoryListing {
         }
         if trimmed.hasPrefix("~/") {
             let relative = String(trimmed.dropFirst(2))
-            return URL(fileURLWithPath: normalizedHome.appendingPathComponent(relative).standardizedFileURL.path, isDirectory: true)
+            return URL(fileURLWithPath: normalizedHome.appendingPathComponent(relative).standardizedFileURL.path)
+        }
+        if trimmed.hasPrefix("~") {
+            let expanded = (trimmed as NSString).expandingTildeInPath
+            return URL(fileURLWithPath: expanded).standardizedFileURL
         }
         if trimmed.hasPrefix("/") {
-            return URL(fileURLWithPath: URL(fileURLWithPath: trimmed).standardizedFileURL.path, isDirectory: true)
+            return URL(fileURLWithPath: trimmed).standardizedFileURL
         }
-        return URL(fileURLWithPath: normalizedHome.appendingPathComponent(trimmed).standardizedFileURL.path, isDirectory: true)
+        return URL(fileURLWithPath: normalizedHome.appendingPathComponent(trimmed).standardizedFileURL.path)
     }
 
     private static func compareValues<T: Comparable>(_ lhs: T, _ rhs: T) -> ComparisonResult {
@@ -542,7 +551,11 @@ public extension ArchiveContents {
             if primary != .orderedSame {
                 return spec.direction == .ascending ? (primary == .orderedAscending) : (primary == .orderedDescending)
             }
-            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+            let nameOrder = lhs.name.localizedStandardCompare(rhs.name)
+            if nameOrder != .orderedSame {
+                return nameOrder == .orderedAscending
+            }
+            return lhs.path.localizedStandardCompare(rhs.path) == .orderedAscending
         }
     }
 

@@ -124,17 +124,22 @@ final class ArchiveBrowserViewModel {
     }
 
     func goToUserPath(_ rawPath: String) async -> String? {
+        guard !isBusy else {
+            return "Another operation is currently in progress. Please wait for it to finish."
+        }
         let resolved = LocalDirectoryListing.resolveUserPath(rawPath, homeDirectory: navigator.homeDirectory)
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: resolved.path, isDirectory: &isDir) else {
             return "Folder does not exist: \(resolved.path)"
         }
         if isDir.boolValue {
-            await openLocalDirectory(resolved)
+            let dirURL = URL(fileURLWithPath: resolved.path, isDirectory: true).standardizedFileURL
+            await openLocalDirectory(dirURL)
             return nil
         }
-        if ArchiveFormat.detect(from: resolved) != nil {
-            await openArchive(at: resolved)
+        let fileURL = URL(fileURLWithPath: resolved.path, isDirectory: false).standardizedFileURL
+        if ArchiveFormat.detect(from: fileURL) != nil {
+            await openArchive(at: fileURL)
             return nil
         }
         return "Path is not a folder or supported Archive: \(resolved.path)"
@@ -155,11 +160,12 @@ final class ArchiveBrowserViewModel {
             errorMessage = "Another operation is currently in progress. Please wait for it to finish."
             return
         }
+        let generationBefore = navigationGeneration
         switch target {
         case .localDirectory(let url):
             if session != nil && !pendingModifiedEdits.isEmpty {
                 let canProceed = await confirmUnappliedEditsBeforeSwitch()
-                if !canProceed { return }
+                if !canProceed || generationBefore != navigationGeneration { return }
             }
             navigationGeneration &+= 1
             isLoading = false
@@ -180,19 +186,15 @@ final class ArchiveBrowserViewModel {
                 } else {
                     navigator.commitGoForward()
                 }
-            } else {
-                await openArchive(at: archiveURL, recordHistory: false)
-                if contents?.url.standardizedFileURL == archiveURL.standardizedFileURL {
-                    if isBack {
-                        navigator.commitGoBack()
-                    } else {
-                        navigator.commitGoForward()
-                    }
-                    let validated = contents?.validatedDirectoryPath(directoryPath) ?? ""
-                    if validated != directoryPath {
-                        navigator.navigateToArchiveDirectory(validated, recordHistory: false)
-                    }
+                let validated = contents?.validatedDirectoryPath(directoryPath) ?? ""
+                if validated != directoryPath {
+                    navigator.navigateToArchiveDirectory(validated, recordHistory: false)
                 }
+            } else {
+                await openArchive(
+                    at: archiveURL,
+                    navigation: .history(isBack: isBack, directoryPath: directoryPath)
+                )
             }
         }
     }
@@ -289,7 +291,11 @@ final class ArchiveBrowserViewModel {
         }
     }
 
-    func openArchive(at url: URL, filenameEncoding: FilenameEncoding = .automatic, recordHistory: Bool = true) async {
+    func openArchive(
+        at url: URL,
+        filenameEncoding: FilenameEncoding = .automatic,
+        navigation: ArchiveNavigationBehavior = .push()
+    ) async {
         guard !isBusy else {
             errorMessage = "Another operation is currently in progress. Please wait for it to finish."
             return
@@ -324,7 +330,7 @@ final class ArchiveBrowserViewModel {
                     }
                     return
                 }
-                await activateSession(candidateSession, loaded: loaded, recordHistory: recordHistory)
+                await activateSession(candidateSession, loaded: loaded, navigation: navigation)
             } catch ArchiveEngineError.passwordRequired(let lockedURL) {
                 guard token == navigationGeneration else {
                     if !reusingExisting {
@@ -334,7 +340,12 @@ final class ArchiveBrowserViewModel {
                 }
                 passwordPrompt = PasswordPromptState(
                     archiveURL: lockedURL,
-                    mode: .openArchive(session: candidateSession, encoding: filenameEncoding),
+                    mode: .openArchive(
+                        session: candidateSession,
+                        encoding: filenameEncoding,
+                        navigation: navigation,
+                        generation: token
+                    ),
                     errorMessage: nil
                 )
             }
@@ -361,12 +372,20 @@ final class ArchiveBrowserViewModel {
         let postMode = prompt.mode
         do {
             switch prompt.mode {
-            case .openArchive(let candidateSession, let encoding):
+            case .openArchive(let candidateSession, let encoding, let navigation, let generation):
                 let loaded = try await candidateSession.open(
                     password: password,
                     filenameEncoding: encoding
                 )
-                await activateSession(candidateSession, loaded: loaded)
+                guard generation == 0 || generation == navigationGeneration else {
+                    if session?.archiveURL.standardizedFileURL != candidateSession.archiveURL.standardizedFileURL {
+                        await candidateSession.close()
+                    }
+                    passwordPrompt = nil
+                    isUnlocking = false
+                    return
+                }
+                await activateSession(candidateSession, loaded: loaded, navigation: navigation)
             case .unlockCurrent,
                  .unlockAndPreview,
                  .unlockAndExtractAll,
@@ -425,17 +444,27 @@ final class ArchiveBrowserViewModel {
     }
 
     func cancelPasswordPrompt() {
-        if case .batchPassword(let onResult) = passwordPrompt?.mode {
-            passwordPrompt = nil
-            onResult(nil)
-            return
-        }
+        let currentPrompt = passwordPrompt
         passwordPrompt = nil
+        switch currentPrompt?.mode {
+        case .batchPassword(let onResult):
+            onResult(nil)
+        case .openArchive(let candidateSession, _, _, _):
+            if session?.archiveURL.standardizedFileURL != candidateSession.archiveURL.standardizedFileURL {
+                Task { await candidateSession.close() }
+            }
+        default:
+            break
+        }
     }
 
     func reload(with encoding: FilenameEncoding) async {
         guard let url = contents?.url else { return }
-        await openArchive(at: url, filenameEncoding: encoding)
+        await openArchive(
+            at: url,
+            filenameEncoding: encoding,
+            navigation: .replace(directoryPath: currentArchiveDirectoryPath)
+        )
     }
 
     func entry(for id: ArchiveEntry.ID?) -> ArchiveEntry? {
@@ -496,7 +525,7 @@ final class ArchiveBrowserViewModel {
     private func activateSession(
         _ candidateSession: ArchiveSession,
         loaded: ArchiveContents,
-        recordHistory: Bool = true
+        navigation: ArchiveNavigationBehavior = .push()
     ) async {
         let isDifferentArchive = session?.archiveURL.standardizedFileURL != candidateSession.archiveURL.standardizedFileURL
         if isDifferentArchive {
@@ -504,10 +533,27 @@ final class ArchiveBrowserViewModel {
             await session?.close()
             session = candidateSession
         }
-        updateLoadedContents(loaded)
-        if isDifferentArchive || !navigator.location.isArchive {
-            navigator.enterArchive(loaded.url, directoryPath: "", recordHistory: recordHistory)
+        switch navigation {
+        case .push(let directoryPath):
+            if isDifferentArchive || !navigator.location.isArchive {
+                let validated = loaded.validatedDirectoryPath(directoryPath)
+                navigator.enterArchive(loaded.url, directoryPath: validated, recordHistory: true)
+            }
+        case .replace(let directoryPath):
+            let validated = loaded.validatedDirectoryPath(directoryPath)
+            navigator.enterArchive(loaded.url, directoryPath: validated, recordHistory: false)
+        case .history(let isBack, let directoryPath):
+            if isBack {
+                navigator.commitGoBack()
+            } else {
+                navigator.commitGoForward()
+            }
+            let validated = loaded.validatedDirectoryPath(directoryPath)
+            if validated != directoryPath {
+                navigator.navigateToArchiveDirectory(validated, recordHistory: false)
+            }
         }
+        updateLoadedContents(loaded)
         RecentArchivesStore.shared.record(loaded.url)
         selectedEncoding = loaded.filenameEncoding
         isSessionUnlocked = await candidateSession.hasVerifiedPassword
@@ -579,7 +625,7 @@ final class ArchiveBrowserViewModel {
            activeURL.standardizedFileURL == loaded.url.standardizedFileURL {
             let validated = loaded.validatedDirectoryPath(dirPath)
             if validated != dirPath {
-                navigator.navigateToArchiveDirectory(validated)
+                navigator.navigateToArchiveDirectory(validated, recordHistory: false)
             }
         }
         let fileSize = Self.readFileSize(at: loaded.url)

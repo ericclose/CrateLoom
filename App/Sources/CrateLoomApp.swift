@@ -480,6 +480,7 @@ struct CrateLoomApp: App {
             }
             CommandMenu("Go") {
                 Button("Back") {
+                    guard !(NSApp.keyWindow?.firstResponder is NSTextView) else { return }
                     if let vm = BrowserWindowController.shared.frontBrowserViewModel() {
                         Task { await vm.goBack() }
                     }
@@ -487,6 +488,7 @@ struct CrateLoomApp: App {
                 .keyboardShortcut("[", modifiers: .command)
 
                 Button("Forward") {
+                    guard !(NSApp.keyWindow?.firstResponder is NSTextView) else { return }
                     if let vm = BrowserWindowController.shared.frontBrowserViewModel() {
                         Task { await vm.goForward() }
                     }
@@ -494,6 +496,10 @@ struct CrateLoomApp: App {
                 .keyboardShortcut("]", modifiers: .command)
 
                 Button("Enclosing Folder") {
+                    if NSApp.keyWindow?.firstResponder is NSTextView {
+                        NSApp.sendAction(#selector(NSResponder.moveToBeginningOfDocument(_:)), to: nil, from: nil)
+                        return
+                    }
                     if let vm = BrowserWindowController.shared.frontBrowserViewModel() {
                         Task { await vm.stepUp() }
                     }

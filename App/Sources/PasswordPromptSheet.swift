@@ -1,8 +1,19 @@
 import CrateLoomCore
 import SwiftUI
 
+enum ArchiveNavigationBehavior {
+    case push(directoryPath: String = "")
+    case history(isBack: Bool, directoryPath: String)
+    case replace(directoryPath: String = "")
+}
+
 enum PasswordPromptMode {
-    case openArchive(session: ArchiveSession, encoding: FilenameEncoding)
+    case openArchive(
+        session: ArchiveSession,
+        encoding: FilenameEncoding,
+        navigation: ArchiveNavigationBehavior = .push(),
+        generation: UInt64 = 0
+    )
     case unlockCurrent
     case unlockAndPreview(entry: ArchiveEntry)
     case unlockAndExtractAll(destination: URL, strategy: ExtractionStrategy)
