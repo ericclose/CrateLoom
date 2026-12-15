@@ -236,8 +236,6 @@ struct ArchiveQuickLookSummaryTests {
         #expect(InProcessTarReader.parseSize(base256Bytes, range: 0..<12) == 8_589_934_592)
 
         // PAX extended header records
-        let paxText = "30 path=docs/中文-long-name.txt\n19 size=1234567890\n"
-        // Compute exact byte-length PAX records
         func paxRecord(_ key: String, _ value: String) -> Data {
             let body = " \(key)=\(value)\n"
             var length = body.utf8.count + 1
@@ -249,14 +247,39 @@ struct ArchiveQuickLookSummaryTests {
         var paxPayload = Data()
         paxPayload.append(paxRecord("path", "docs/中文-long-name.txt"))
         paxPayload.append(paxRecord("size", "1234567890"))
-        _ = paxText
         let parsedPax = InProcessTarReader.parsePaxRecords(paxPayload)
         #expect(parsedPax["path"] == "docs/中文-long-name.txt")
         #expect(parsedPax["size"] == "1234567890")
 
-        // Corrupt non-TAR file returns nil
+        // Malformed PAX records with Int.max or tiny length must fail safely without crashing
+        let malformedPax = Data("10 a=b\n9223372036854775807 x=y\n".utf8)
+        _ = InProcessTarReader.parsePaxRecords(malformedPax)
+        let tinyPax = Data("1 a=b\n".utf8)
+        #expect(InProcessTarReader.parsePaxRecords(tinyPax).isEmpty)
+
+        // Malformed 7z kEncodedHeader with huge complex coder stream counts must return false without crashing
+        let crafted7z = Data([
+            0x17, // kEncodedHeader
+            0x07, // kUnpackInfo
+            0x0B, // kFolder
+            0x01, // numFolders = 1
+            0x00, // external = 0
+            0x01, // numCoders = 1
+            0x11, // isComplex = true, codecIDSize = 1
+            0x00, // codecID = [0x00]
+            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // inStreams = UInt64.max
+            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // outStreams = UInt64.max
+        ])
+        #expect(InProcessSevenZipInspector.inspectNextHeader(crafted7z) == false)
+
+        // Standard empty 1024-byte zero-block TAR returns empty ArchiveContents; corrupt data returns nil
         let fixture = try TestSupport.makeTempDir(prefix: "CrateLoom-QL-BadTar")
         defer { try? FileManager.default.removeItem(at: fixture) }
+        let emptyTar = fixture.appendingPathComponent("empty.tar")
+        try Data(repeating: 0x00, count: 1024).write(to: emptyTar)
+        let emptyContents = InProcessTarReader.readContents(at: emptyTar)
+        #expect(emptyContents?.rootEntries.isEmpty == true)
+
         let badTar = fixture.appendingPathComponent("broken.tar")
         try Data(repeating: 0xAB, count: 1024).write(to: badTar)
         #expect(InProcessTarReader.readContents(at: badTar) == nil)

@@ -25,6 +25,7 @@ enum InProcessTarReader {
         var pendingPaxPath: String?
         var pendingPaxSize: UInt64?
         var sawValidHeader = false
+        var sawZeroBlock = false
         var scannedCount = 0
 
         while offset + UInt64(blockSize) <= fileSize, scannedCount < maxScannedEntries {
@@ -38,6 +39,7 @@ enum InProcessTarReader {
 
             if isAllZero(header) {
                 // End-of-archive marker (standard TAR ends with two 512-byte zero blocks).
+                sawZeroBlock = true
                 break
             }
 
@@ -60,8 +62,12 @@ enum InProcessTarReader {
                    let payload = readPayload(from: handle, at: offset, length: Int(headerSize))
                 {
                     let trimmed = trimTrailingNULs(payload)
-                    pendingLongName = String(data: trimmed, encoding: .utf8)
+                    let decoded = String(data: trimmed, encoding: .utf8)
                         ?? String(data: trimmed, encoding: .isoLatin1)
+                        ?? ""
+                    if !decoded.isEmpty {
+                        pendingLongName = decoded
+                    }
                 }
                 guard let nextOffset = advancePastPayload(from: offset, payloadSize: headerSize, fileSize: fileSize) else {
                     break
@@ -75,7 +81,7 @@ enum InProcessTarReader {
                    let payload = readPayload(from: handle, at: offset, length: Int(headerSize))
                 {
                     let pax = parsePaxRecords(payload)
-                    if let paxPath = pax["path"] {
+                    if let paxPath = pax["path"], !paxPath.isEmpty {
                         pendingPaxPath = paxPath
                     }
                     if let paxSizeString = pax["size"], let paxSize = UInt64(paxSizeString) {
@@ -105,7 +111,8 @@ enum InProcessTarReader {
                 rawPath = longName
             } else {
                 let name = readCString(header, range: 0..<100)
-                let prefix = readCString(header, range: 345..<500)
+                // Only POSIX ustar ("ustar\0") stores a path prefix at 345..<500; GNU tar ("ustar ") uses those bytes for atime/ctime/sparse.
+                let prefix = isPosixUstar(header) ? readCString(header, range: 345..<500) : ""
                 rawPath = prefix.isEmpty ? name : "\(prefix)/\(name)"
             }
 
@@ -139,7 +146,9 @@ enum InProcessTarReader {
             offset = nextOffset
         }
 
-        guard sawValidHeader else { return nil }
+        guard sawValidHeader || (sawZeroBlock && fileSize % UInt64(blockSize) == 0) else {
+            return nil
+        }
         let tree = EntryTreeBuilder.build(from: flatEntries)
         return ArchiveContents(
             url: url,
@@ -149,12 +158,22 @@ enum InProcessTarReader {
         )
     }
 
+    private static let posixUstarMagic: [UInt8] = [0x75, 0x73, 0x74, 0x61, 0x72, 0x00] // "ustar\0"
+
+    private static func isPosixUstar(_ header: Data) -> Bool {
+        guard header.count >= 263 else { return false }
+        for idx in 0..<posixUstarMagic.count where header[257 + idx] != posixUstarMagic[idx] {
+            return false
+        }
+        return true
+    }
+
     private static func isAllZero(_ data: Data) -> Bool {
         data.allSatisfy { $0 == 0 }
     }
 
     private static func verifyChecksum(_ header: Data) -> Bool {
-        guard let expected = parseOctal(header, range: 148..<156) else { return false }
+        guard let expected = parseOctal(header, range: 148..<156, requireDigit: true) else { return false }
         var unsignedSum: UInt64 = 0
         var signedSum: Int64 = 0
         for idx in 0..<blockSize {
@@ -187,7 +206,7 @@ enum InProcessTarReader {
         return parseOctal(data, range: range)
     }
 
-    private static func parseOctal(_ data: Data, range: Range<Int>) -> UInt64? {
+    private static func parseOctal(_ data: Data, range: Range<Int>, requireDigit: Bool = false) -> UInt64? {
         var value: UInt64 = 0
         var sawDigit = false
         for idx in range {
@@ -201,6 +220,9 @@ enum InProcessTarReader {
             let (shifted, overflow) = value.multipliedReportingOverflow(by: 8)
             if overflow { return nil }
             value = shifted + UInt64(byte - 0x30)
+        }
+        if requireDigit && !sawDigit {
+            return nil
         }
         return sawDigit ? value : 0
     }
@@ -246,29 +268,31 @@ enum InProcessTarReader {
 
     /// Parses PAX extended header records of the form `<length> <key>=<value>\n`.
     static func parsePaxRecords(_ data: Data) -> [String: String] {
+        let bytes = Data(data) // Ensure 0-based indexing for sliced Data
         var result: [String: String] = [:]
         var cursor = 0
-        while cursor < data.count {
-            guard let spaceIdx = data[cursor...].firstIndex(of: 0x20) else { break } // ' '
-            guard let lengthStr = String(data: data[cursor..<spaceIdx], encoding: .ascii),
+        while cursor < bytes.count {
+            guard let spaceIdx = bytes[cursor...].firstIndex(of: 0x20) else { break } // ' '
+            let prefixBytes = spaceIdx - cursor + 1
+            guard let lengthStr = String(data: bytes[cursor..<spaceIdx], encoding: .ascii),
                   let recordLength = Int(lengthStr),
-                  recordLength > 0,
-                  cursor + recordLength <= data.count
+                  recordLength > prefixBytes,
+                  recordLength <= bytes.count - cursor
             else {
                 break
             }
 
             let contentStart = spaceIdx + 1
             var contentEnd = cursor + recordLength
-            if contentEnd > contentStart && data[contentEnd - 1] == 0x0A { // trailing '\n'
+            if contentEnd > contentStart && bytes[contentEnd - 1] == 0x0A { // trailing '\n'
                 contentEnd -= 1
             }
 
             if contentStart < contentEnd,
-               let eqIdx = data[contentStart..<contentEnd].firstIndex(of: 0x3D) // '='
+               let eqIdx = bytes[contentStart..<contentEnd].firstIndex(of: 0x3D) // '='
             {
-                if let key = String(data: data[contentStart..<eqIdx], encoding: .utf8),
-                   let value = String(data: data[(eqIdx + 1)..<contentEnd], encoding: .utf8)
+                if let key = String(data: bytes[contentStart..<eqIdx], encoding: .utf8),
+                   let value = String(data: bytes[(eqIdx + 1)..<contentEnd], encoding: .utf8)
                 {
                     result[key] = value
                 }
@@ -281,10 +305,18 @@ enum InProcessTarReader {
 
     private static func normalizeTarPath(_ rawPath: String) -> String {
         var path = rawPath.replacingOccurrences(of: "\\", with: "/")
-        while path.hasPrefix("./") {
-            path = String(path.dropFirst(2))
+        while true {
+            if path.hasPrefix("./") {
+                path = String(path.dropFirst(2))
+            } else if path.hasPrefix("/") {
+                path = String(path.dropFirst())
+            } else {
+                break
+            }
         }
-        path = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        while path.hasSuffix("/") {
+            path = String(path.dropLast())
+        }
         if path == "." {
             return ""
         }
@@ -450,15 +482,27 @@ enum InProcessSevenZipInspector {
 
                         if isComplex {
                             guard let inStreams = reader.readSevenZipNumber(),
-                                  let outStreams = reader.readSevenZipNumber()
+                                  let outStreams = reader.readSevenZipNumber(),
+                                  inStreams <= 10_000,
+                                  outStreams <= 10_000
                             else {
                                 return false
                             }
-                            totalInStreams += inStreams
-                            totalOutStreams += outStreams
+                            let (nextIn, overflowIn) = totalInStreams.addingReportingOverflow(inStreams)
+                            let (nextOut, overflowOut) = totalOutStreams.addingReportingOverflow(outStreams)
+                            guard !overflowIn, !overflowOut, nextIn <= 10_000, nextOut <= 10_000 else {
+                                return false
+                            }
+                            totalInStreams = nextIn
+                            totalOutStreams = nextOut
                         } else {
-                            totalInStreams += 1
-                            totalOutStreams += 1
+                            let (nextIn, overflowIn) = totalInStreams.addingReportingOverflow(1)
+                            let (nextOut, overflowOut) = totalOutStreams.addingReportingOverflow(1)
+                            guard !overflowIn, !overflowOut, nextIn <= 10_000, nextOut <= 10_000 else {
+                                return false
+                            }
+                            totalInStreams = nextIn
+                            totalOutStreams = nextOut
                         }
 
                         if hasAttributes {
@@ -472,11 +516,14 @@ enum InProcessSevenZipInspector {
                     }
 
                     let bindPairs = totalOutStreams > 0 ? (totalOutStreams - 1) : 0
-                    for _ in 0..<(bindPairs * 2) {
+                    let (bindNumbers, bindOverflow) = bindPairs.multipliedReportingOverflow(by: 2)
+                    guard !bindOverflow, bindNumbers <= 20_000 else { return false }
+                    for _ in 0..<bindNumbers {
                         guard reader.readSevenZipNumber() != nil else { return false }
                     }
                     if totalInStreams > bindPairs + 1 {
                         let packedCount = totalInStreams - bindPairs
+                        guard packedCount <= 10_000 else { return false }
                         for _ in 0..<packedCount {
                             guard reader.readSevenZipNumber() != nil else { return false }
                         }
@@ -501,6 +548,10 @@ enum InProcessSevenZipInspector {
     private struct ByteReader {
         let data: Data
         var offset = 0
+
+        init(data: Data) {
+            self.data = Data(data) // Ensure 0-based indexing for sliced Data
+        }
 
         mutating func readByte() -> UInt8? {
             guard offset < data.count else { return nil }
