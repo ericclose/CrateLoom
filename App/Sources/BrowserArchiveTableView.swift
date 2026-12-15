@@ -149,6 +149,12 @@ struct BrowserArchiveTableView: View {
                                         viewModel.navigateToArchiveDirectory(entry.path)
                                     }
                                 } else {
+                                    if entry.isNestedArchive {
+                                        Button("Open Nested Archive") {
+                                            onClearSearch()
+                                            Task { await viewModel.openNestedArchive(entry) }
+                                        }
+                                    }
                                     Button("Quick Look") {
                                         Task { await viewModel.previewEntry(entry) }
                                     }
@@ -230,7 +236,7 @@ struct BrowserArchiveTableView: View {
         else {
             return .ignored
         }
-        guard entry.isDirectory || contents.isEditable else {
+        guard entry.isDirectory || entry.isNestedArchive || contents.isEditable else {
             return .ignored
         }
         openEntry(entry)
@@ -241,6 +247,11 @@ struct BrowserArchiveTableView: View {
         if entry.isDirectory {
             onClearSearch()
             viewModel.navigateToArchiveDirectory(entry.path)
+        } else if entry.isNestedArchive {
+            onClearSearch()
+            Task {
+                await viewModel.openNestedArchive(entry)
+            }
         } else if contents.isEditable {
             Task {
                 await viewModel.openEntryForEditing(entry)

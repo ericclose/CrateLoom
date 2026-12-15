@@ -162,6 +162,16 @@ public struct ArchiveEntry: Sendable, Equatable, Identifiable {
         if isEncrypted { return true }
         return children?.contains(where: \.containsEncryptedDescendant) ?? false
     }
+
+    /// Returns `true` when this Entry is a file whose extension corresponds to a supported Nested Archive format.
+    public var isNestedArchive: Bool {
+        guard !isDirectory,
+              let detected = ArchiveFormat.detect(from: URL(fileURLWithPath: name))
+        else {
+            return false
+        }
+        return detected != .splitVolume
+    }
 }
 
 public struct ArchiveContents: Sendable, Equatable {
@@ -169,8 +179,9 @@ public struct ArchiveContents: Sendable, Equatable {
     public let format: ArchiveFormat
     public let filenameEncoding: FilenameEncoding
     public let rootEntries: [ArchiveEntry]
+    public let isReadOnlyOverride: Bool
 
-    public var isEditable: Bool { format.isEditable }
+    public var isEditable: Bool { !isReadOnlyOverride && format.isEditable }
     public var hasEncryptedEntries: Bool {
         rootEntries.contains(where: \.containsEncryptedDescendant)
     }
@@ -193,12 +204,14 @@ public struct ArchiveContents: Sendable, Equatable {
         url: URL,
         format: ArchiveFormat,
         filenameEncoding: FilenameEncoding = .automatic,
-        rootEntries: [ArchiveEntry]
+        rootEntries: [ArchiveEntry],
+        isReadOnlyOverride: Bool = false
     ) {
         self.url = url
         self.format = format
         self.filenameEncoding = filenameEncoding
         self.rootEntries = rootEntries
+        self.isReadOnlyOverride = isReadOnlyOverride
     }
 }
 

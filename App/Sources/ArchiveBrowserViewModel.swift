@@ -49,6 +49,7 @@ final class ArchiveBrowserViewModel {
     }
 
     var session: ArchiveSession?
+    private(set) var sessionStack = NestedArchiveSessionStack()
     var activeOperationTask: Task<Void, Never>?
     private var localListingTask: Task<Void, Never>?
     private var navigationGeneration: UInt64 = 0
@@ -58,16 +59,26 @@ final class ArchiveBrowserViewModel {
         contents != nil
     }
 
+    var isViewingNestedArchive: Bool {
+        sessionStack.isNested
+    }
+
     var currentArchiveDirectoryPath: String {
         navigator.location.archiveDirectoryPath ?? ""
     }
 
     var breadcrumbItems: [UnifiedBreadcrumbItem] {
-        navigator.breadcrumbItems()
+        if sessionStack.isNested {
+            return sessionStack.breadcrumbItems(
+                homeDirectory: navigator.homeDirectory,
+                activeDirectoryPath: currentArchiveDirectoryPath
+            )
+        }
+        return navigator.breadcrumbItems()
     }
 
     var canStepUp: Bool {
-        navigator.canStepUp
+        sessionStack.isNested || navigator.canStepUp
     }
 
     var canGoBack: Bool {
@@ -79,6 +90,9 @@ final class ArchiveBrowserViewModel {
     }
 
     var navigationTitle: String {
+        if let active = sessionStack.activeLayer {
+            return active.displayName
+        }
         switch navigator.location {
         case .archive(let archiveURL, _):
             return archiveURL.lastPathComponent
@@ -215,6 +229,19 @@ final class ArchiveBrowserViewModel {
         case .archive(let archiveURL, let directoryPath):
             if contents?.url.standardizedFileURL == archiveURL.standardizedFileURL {
                 navigator.navigateToArchiveDirectory(directoryPath)
+            } else if sessionStack.layers.contains(where: { $0.session.archiveURL.standardizedFileURL == archiveURL.standardizedFileURL }) {
+                guard !isBusy else {
+                    errorMessage = "Another operation is currently in progress. Please wait for it to finish."
+                    return
+                }
+                guard let popped = sessionStack.popToArchive(matching: archiveURL),
+                      let active = sessionStack.activeLayer
+                else {
+                    return
+                }
+                navigationGeneration &+= 1
+                isLoading = false
+                await restoreActiveStackLayer(active, directoryPath: directoryPath, cleanup: popped)
             } else {
                 await openArchive(at: archiveURL)
                 if contents?.url.standardizedFileURL == archiveURL.standardizedFileURL {
@@ -230,10 +257,137 @@ final class ArchiveBrowserViewModel {
             return
         case .movedWithinArchive(let parentDir):
             navigator.navigateToArchiveDirectory(parentDir)
-        case .movedToLocalDirectory(let parentURL),
-             .exitedArchiveToParentDirectory(let parentURL):
+        case .exitedArchiveToParentDirectory(let parentURL):
+            if sessionStack.isNested {
+                await popNestedArchiveLayer()
+            } else {
+                await openLocalDirectory(parentURL)
+            }
+        case .movedToLocalDirectory(let parentURL):
             await openLocalDirectory(parentURL)
         }
+    }
+
+    func openNestedArchive(_ entry: ArchiveEntry) async {
+        guard !isBusy else {
+            errorMessage = "Another operation is currently in progress. Please wait for it to finish."
+            return
+        }
+        guard entry.isNestedArchive, let parentSession = session else { return }
+
+        let parentDir = currentArchiveDirectoryPath
+        navigationGeneration &+= 1
+        let token = navigationGeneration
+        isLoading = true
+        errorMessage = nil
+        defer {
+            if token == navigationGeneration {
+                isLoading = false
+            }
+        }
+
+        do {
+            let (extractedURL, ephemeralCache) = try await parentSession.extractNestedArchive(entry: entry)
+            guard token == navigationGeneration else {
+                ephemeralCache.cleanup()
+                return
+            }
+
+            let nestedSession = ArchiveSession(
+                archiveURL: extractedURL,
+                engine: parentSession.engine,
+                isReadOnlySession: true
+            )
+            do {
+                let loaded = try await nestedSession.open()
+                guard token == navigationGeneration else {
+                    await nestedSession.close()
+                    ephemeralCache.cleanup()
+                    return
+                }
+                let layer = NestedArchiveLayer(
+                    session: nestedSession,
+                    contents: loaded,
+                    displayName: entry.name,
+                    parentDirectoryPath: parentDir,
+                    ephemeralCache: ephemeralCache
+                )
+                await pushNestedLayer(layer)
+            } catch ArchiveEngineError.passwordRequired(let lockedURL) {
+                guard token == navigationGeneration else {
+                    await nestedSession.close()
+                    ephemeralCache.cleanup()
+                    return
+                }
+                passwordPrompt = PasswordPromptState(
+                    archiveURL: lockedURL,
+                    mode: .openNestedArchive(
+                        session: nestedSession,
+                        displayName: entry.name,
+                        parentDirectoryPath: parentDir,
+                        ephemeralCache: ephemeralCache,
+                        generation: token
+                    ),
+                    errorMessage: nil
+                )
+            } catch {
+                await nestedSession.close()
+                ephemeralCache.cleanup()
+                throw error
+            }
+        } catch ArchiveEngineError.passwordRequired(let lockedURL) {
+            if token == navigationGeneration {
+                passwordPrompt = PasswordPromptState(
+                    archiveURL: lockedURL,
+                    mode: .unlockAndOpenNestedArchive(entry: entry),
+                    errorMessage: nil
+                )
+            }
+        } catch {
+            if token == navigationGeneration {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func popNestedArchiveLayer() async {
+        guard !isBusy else {
+            errorMessage = "Another operation is currently in progress. Please wait for it to finish."
+            return
+        }
+        guard let (popped, restoredParentDir) = sessionStack.popNested(),
+              let active = sessionStack.activeLayer
+        else {
+            return
+        }
+        navigationGeneration &+= 1
+        isLoading = false
+        await restoreActiveStackLayer(active, directoryPath: restoredParentDir, cleanup: [popped])
+    }
+
+    private func pushNestedLayer(_ layer: NestedArchiveLayer) async {
+        sessionStack.push(layer)
+        previewURL = nil
+        session = layer.session
+        navigator.enterArchive(layer.session.archiveURL, directoryPath: "", recordHistory: false)
+        updateLoadedContents(layer.contents)
+        selectedEncoding = layer.contents.filenameEncoding
+        isSessionUnlocked = await layer.session.hasVerifiedPassword
+    }
+
+    private func restoreActiveStackLayer(
+        _ active: NestedArchiveLayer,
+        directoryPath: String,
+        cleanup poppedLayers: [NestedArchiveLayer]
+    ) async {
+        previewURL = nil
+        session = active.session
+        let validated = active.contents.validatedDirectoryPath(directoryPath)
+        navigator.enterArchive(active.session.archiveURL, directoryPath: validated, recordHistory: false)
+        updateLoadedContents(active.contents)
+        selectedEncoding = active.contents.filenameEncoding
+        isSessionUnlocked = await active.session.hasVerifiedPassword
+        await NestedArchiveSessionStack.closeAndCleanup(poppedLayers)
     }
 
     func localItem(for id: LocalFileItem.ID?) -> LocalFileItem? {
@@ -386,8 +540,26 @@ final class ArchiveBrowserViewModel {
                     return
                 }
                 await activateSession(candidateSession, loaded: loaded, navigation: navigation)
+            case .openNestedArchive(let nestedSession, let displayName, let parentDir, let ephemeralCache, let generation):
+                let loaded = try await nestedSession.open(password: password)
+                guard generation == 0 || generation == navigationGeneration else {
+                    await nestedSession.close()
+                    ephemeralCache.cleanup()
+                    passwordPrompt = nil
+                    isUnlocking = false
+                    return
+                }
+                let layer = NestedArchiveLayer(
+                    session: nestedSession,
+                    contents: loaded,
+                    displayName: displayName,
+                    parentDirectoryPath: parentDir,
+                    ephemeralCache: ephemeralCache
+                )
+                await pushNestedLayer(layer)
             case .unlockCurrent,
                  .unlockAndPreview,
+                 .unlockAndOpenNestedArchive,
                  .unlockAndExtractAll,
                  .unlockAndExtractEntries,
                  .unlockAndAddSources,
@@ -418,10 +590,12 @@ final class ArchiveBrowserViewModel {
         }
 
         switch postMode {
-        case .openArchive, .unlockCurrent:
+        case .openArchive, .openNestedArchive, .unlockCurrent:
             break
         case .unlockAndPreview(let entry):
             await previewEntry(entry)
+        case .unlockAndOpenNestedArchive(let entry):
+            await openNestedArchive(entry)
         case .unlockAndExtractAll(let destination, let strategy):
             startExtractAll(to: destination, strategy: strategy)
         case .unlockAndExtractEntries(let entries, let destination):
@@ -452,6 +626,11 @@ final class ArchiveBrowserViewModel {
         case .openArchive(let candidateSession, _, _, _):
             if session?.archiveURL.standardizedFileURL != candidateSession.archiveURL.standardizedFileURL {
                 Task { await candidateSession.close() }
+            }
+        case .openNestedArchive(let nestedSession, _, _, let ephemeralCache, _):
+            Task {
+                await nestedSession.close()
+                ephemeralCache.cleanup()
             }
         default:
             break
@@ -530,8 +709,13 @@ final class ArchiveBrowserViewModel {
         let isDifferentArchive = session?.archiveURL.standardizedFileURL != candidateSession.archiveURL.standardizedFileURL
         if isDifferentArchive {
             resetSessionUIState()
-            await session?.close()
+            let displaced = sessionStack.replaceRoot(
+                with: NestedArchiveLayer(session: candidateSession, contents: loaded)
+            )
+            await NestedArchiveSessionStack.closeAndCleanup(displaced)
             session = candidateSession
+        } else {
+            sessionStack.updateActiveContents(loaded)
         }
         switch navigation {
         case .push(let directoryPath):
@@ -594,13 +778,17 @@ final class ArchiveBrowserViewModel {
         localListingTask = nil
         resetSessionUIState()
         let current = session
+        let allLayers = sessionStack.removeAll()
         session = nil
         contents = nil
         archiveFileSize = nil
         overallStatistics = nil
         isSessionUnlocked = false
         Task {
-            await current?.close()
+            await NestedArchiveSessionStack.closeAndCleanup(allLayers)
+            if let current, !allLayers.contains(where: { $0.session === current }) {
+                await current.close()
+            }
         }
     }
 
@@ -621,6 +809,7 @@ final class ArchiveBrowserViewModel {
 
     func updateLoadedContents(_ loaded: ArchiveContents) {
         contents = loaded
+        sessionStack.updateActiveContents(loaded)
         if case .archive(let activeURL, let dirPath) = navigator.location,
            activeURL.standardizedFileURL == loaded.url.standardizedFileURL {
             let validated = loaded.validatedDirectoryPath(dirPath)

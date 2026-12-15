@@ -14,8 +14,16 @@ enum PasswordPromptMode {
         navigation: ArchiveNavigationBehavior = .push(),
         generation: UInt64 = 0
     )
+    case openNestedArchive(
+        session: ArchiveSession,
+        displayName: String,
+        parentDirectoryPath: String,
+        ephemeralCache: PreviewCache,
+        generation: UInt64
+    )
     case unlockCurrent
     case unlockAndPreview(entry: ArchiveEntry)
+    case unlockAndOpenNestedArchive(entry: ArchiveEntry)
     case unlockAndExtractAll(destination: URL, strategy: ExtractionStrategy)
     case unlockAndExtractEntries(entries: [ArchiveEntry], destination: URL)
     case unlockAndAddSources(sources: [URL], targetDirectory: String)

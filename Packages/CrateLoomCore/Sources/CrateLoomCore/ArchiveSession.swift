@@ -3,6 +3,7 @@ import Foundation
 public actor ArchiveSession {
     public nonisolated let archiveURL: URL
     public nonisolated let engine: ArchiveEngine
+    public nonisolated let isReadOnlySession: Bool
 
     private let previewCacheRoot: URL
     private let editWorkspaceRoot: URL
@@ -18,11 +19,13 @@ public actor ArchiveSession {
     public init(
         archiveURL: URL,
         engine: ArchiveEngine,
+        isReadOnlySession: Bool = false,
         previewCacheRoot: URL = PreviewCache.defaultRootDirectory,
         editWorkspaceRoot: URL = EditWorkspace.defaultRootDirectory
     ) {
         self.archiveURL = archiveURL
         self.engine = engine
+        self.isReadOnlySession = isReadOnlySession
         self.previewCacheRoot = previewCacheRoot
         self.editWorkspaceRoot = editWorkspaceRoot
     }
@@ -48,6 +51,15 @@ public actor ArchiveSession {
         }
         lastHasEncryptedEntries = loaded.hasEncryptedEntries
 
+        if isReadOnlySession {
+            return ArchiveContents(
+                url: loaded.url,
+                format: loaded.format,
+                filenameEncoding: loaded.filenameEncoding,
+                rootEntries: loaded.rootEntries,
+                isReadOnlyOverride: true
+            )
+        }
         return loaded
     }
 
@@ -78,6 +90,36 @@ public actor ArchiveSession {
         )
         cache.markReadOnly(extractedURL)
         return extractedURL
+    }
+
+    /// Extracts a Nested Archive Entry into a dedicated ephemeral `PreviewCache` so it can be opened read-only
+    /// and cleaned up immediately when popped from the Nested Archive session stack.
+    public func extractNestedArchive(
+        entry: ArchiveEntry,
+        previewCacheRoot customRoot: URL? = nil
+    ) async throws -> (extractedURL: URL, ephemeralCache: PreviewCache) {
+        guard !entry.isDirectory else {
+            throw ArchiveEngineError.cannotPreviewDirectory(entry.path)
+        }
+        if entry.isEncrypted && verifiedPassword == nil {
+            throw ArchiveEngineError.passwordRequired(archiveURL)
+        }
+
+        let cache = PreviewCache(rootDirectory: customRoot ?? previewCacheRoot)
+        do {
+            let cacheDir = try cache.ensureDirectory()
+            let extractedURL = try await engine.extractSingleEntry(
+                entry.path,
+                from: archiveURL,
+                to: cacheDir,
+                password: verifiedPassword
+            )
+            cache.markReadOnly(extractedURL)
+            return (extractedURL, cache)
+        } catch {
+            cache.cleanup()
+            throw error
+        }
     }
 
     public func testIntegrity(
@@ -136,6 +178,9 @@ public actor ArchiveSession {
         onProgress: (@Sendable (OperationProgress) -> Void)? = nil,
         onConflict: ConflictHandler? = nil
     ) async throws -> ArchiveContents {
+        guard !isReadOnlySession else {
+            throw ArchiveEngineError.readOnlyArchive(archiveURL)
+        }
         try requireUnlockedIfEncrypted()
         try await engine.addSources(
             sources,
@@ -153,6 +198,9 @@ public actor ArchiveSession {
         filenameEncoding: FilenameEncoding = .automatic,
         onProgress: (@Sendable (OperationProgress) -> Void)? = nil
     ) async throws -> ArchiveContents {
+        guard !isReadOnlySession else {
+            throw ArchiveEngineError.readOnlyArchive(archiveURL)
+        }
         try requireUnlockedIfEncrypted()
         try await engine.deleteEntries(
             entryPaths,
@@ -168,6 +216,9 @@ public actor ArchiveSession {
         to newName: String,
         filenameEncoding: FilenameEncoding = .automatic
     ) async throws -> ArchiveContents {
+        guard !isReadOnlySession else {
+            throw ArchiveEngineError.readOnlyArchive(archiveURL)
+        }
         try requireUnlockedIfEncrypted()
         try await engine.renameEntry(
             at: oldPath,
@@ -183,6 +234,9 @@ public actor ArchiveSession {
         in targetDirectoryPath: String = "",
         filenameEncoding: FilenameEncoding = .automatic
     ) async throws -> ArchiveContents {
+        guard !isReadOnlySession else {
+            throw ArchiveEngineError.readOnlyArchive(archiveURL)
+        }
         try requireUnlockedIfEncrypted()
         try await engine.createFolder(
             named: folderName,
@@ -197,7 +251,10 @@ public actor ArchiveSession {
         entry: ArchiveEntry,
         onModified: (@Sendable (TrackedEdit) -> Void)? = nil
     ) async throws -> TrackedEdit {
-        guard let format = ArchiveFormat.detect(from: archiveURL), format.isEditable else {
+        guard !isReadOnlySession,
+              let format = ArchiveFormat.detect(from: archiveURL),
+              format.isEditable
+        else {
             throw ArchiveEngineError.readOnlyArchive(archiveURL)
         }
         guard !entry.isDirectory else {

@@ -218,14 +218,14 @@ extension ArchiveBrowserViewModel {
 
     func ignoreEdit(for entryPath: String) {
         pendingModifiedEdits.removeAll { $0.entryPath == entryPath }
-        guard let activeSession = session else { return }
+        guard let targetSession = sessionStack.rootLayer?.session ?? session else { return }
         Task {
-            await activeSession.ignoreEdit(for: entryPath)
+            await targetSession.ignoreEdit(for: entryPath)
         }
     }
 
     func writeBackAllPendingEdits() async -> Bool {
-        guard let activeSession = session else { return true }
+        guard let targetSession = sessionStack.rootLayer?.session ?? session else { return true }
         isBusy = true
         busyLabel = "Updating Archive…"
         defer {
@@ -233,12 +233,14 @@ extension ArchiveBrowserViewModel {
             busyLabel = ""
             AppIdleQuitCoordinator.shared.evaluate()
         }
-        let encoding = selectedEncoding
+        let encoding = sessionStack.rootLayer?.contents.filenameEncoding ?? selectedEncoding
         let paths = pendingModifiedEdits.map(\.entryPath)
         for path in paths {
             do {
-                let updated = try await activeSession.writeBackEdit(for: path, filenameEncoding: encoding)
-                updateLoadedContents(updated)
+                let updated = try await targetSession.writeBackEdit(for: path, filenameEncoding: encoding)
+                if !sessionStack.isNested {
+                    updateLoadedContents(updated)
+                }
                 pendingModifiedEdits.removeAll { $0.entryPath == path }
             } catch {
                 errorMessage = error.localizedDescription
