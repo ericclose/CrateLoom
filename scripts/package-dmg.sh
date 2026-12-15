@@ -4,10 +4,51 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
+RAW_VERSION="${CRATELOOM_VERSION:-}"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --version)
+      if [[ $# -lt 2 ]]; then
+        echo "error: --version requires a value (e.g. --version 1.3.0 or --version v1.3.0)" >&2
+        exit 1
+      fi
+      RAW_VERSION="$2"
+      shift 2
+      ;;
+    --version=*)
+      RAW_VERSION="${1#--version=}"
+      shift
+      ;;
+    -h|--help)
+      echo "Usage: $0 [--version <version|vVersion>]"
+      exit 0
+      ;;
+    *)
+      echo "error: unknown argument: $1" >&2
+      exit 1
+      ;;
+  esac
+done
+
+VERSION="${RAW_VERSION#v}"
+if [[ -n "${VERSION}" ]]; then
+  if [[ ! "${VERSION}" =~ ^[0-9A-Za-z._+-]+$ ]]; then
+    echo "error: invalid version string '${RAW_VERSION}'" >&2
+    exit 1
+  fi
+fi
+
+ARCH="arm64"
 DIST_DIR="${REPO_ROOT}/dist"
 BUILD_DIR="${CRATELOOM_BUILD_DIR:-/tmp/crateloom-release-dd}"
 APP_DEST="${DIST_DIR}/CrateLoom.app"
-DMG_DEST="${DIST_DIR}/CrateLoom.dmg"
+if [[ -n "${VERSION}" ]]; then
+  DMG_FILENAME="CrateLoom-${ARCH}-v${VERSION}.dmg"
+else
+  DMG_FILENAME="CrateLoom.dmg"
+fi
+DMG_DEST="${DIST_DIR}/${DMG_FILENAME}"
+SHA256_DEST="${DIST_DIR}/SHA256SUMS.txt"
 
 SIGN_ID="${DEVELOPER_ID_APPLICATION:--}"
 HARDENED_RUNTIME="NO"
@@ -20,19 +61,26 @@ fi
 echo "==> Generating Xcode project via XcodeGen"
 (cd "${REPO_ROOT}" && xcodegen generate)
 
-echo "==> Clean Release build (arm64, macOS 14.0+, sign=${SIGN_ID})"
-rm -rf "${BUILD_DIR}" "${APP_DEST}" "${DMG_DEST}"
+XCODEBUILD_EXTRA_ARGS=()
+if [[ -n "${VERSION}" ]]; then
+  echo "==> Syncing CFBundleShortVersionString to ${VERSION}"
+  XCODEBUILD_EXTRA_ARGS+=(MARKETING_VERSION="${VERSION}")
+fi
+
+echo "==> Clean Release build (${ARCH}, macOS 14.0+, sign=${SIGN_ID})"
+rm -rf "${BUILD_DIR}" "${APP_DEST}" "${DMG_DEST}" "${SHA256_DEST}"
 mkdir -p "${DIST_DIR}"
 
 xcodebuild \
   -project "${REPO_ROOT}/CrateLoom.xcodeproj" \
   -scheme CrateLoom \
   -configuration Release \
-  -arch arm64 \
+  -arch "${ARCH}" \
   -derivedDataPath "${BUILD_DIR}" \
   CODE_SIGN_IDENTITY="${SIGN_ID}" \
   DEVELOPMENT_TEAM="${TEAM_ID}" \
   ENABLE_HARDENED_RUNTIME="${HARDENED_RUNTIME}" \
+  "${XCODEBUILD_EXTRA_ARGS[@]}" \
   clean build
 
 BUILT_APP="${BUILD_DIR}/Build/Products/Release/CrateLoom.app"
@@ -95,9 +143,13 @@ else
   echo "==> Skipping notarization (ad-hoc signing; set DEVELOPER_ID_APPLICATION to enable Developer ID + notarization)"
 fi
 
+echo "==> Generating SHA256SUMS.txt -> ${SHA256_DEST}"
+(cd "${DIST_DIR}" && shasum -a 256 "${DMG_FILENAME}" > SHA256SUMS.txt)
+
 echo "==> Running automated release verification"
-"${SCRIPT_DIR}/verify-release.sh" "${APP_DEST}" "${DMG_DEST}"
+"${SCRIPT_DIR}/verify-release.sh" "${APP_DEST}" "${DMG_DEST}" "${VERSION}"
 
 echo "Release packaging complete:"
-echo "  App: ${APP_DEST}"
-echo "  DMG: ${DMG_DEST}"
+echo "  App:       ${APP_DEST}"
+echo "  DMG:       ${DMG_DEST}"
+echo "  Checksums: ${SHA256_DEST}"

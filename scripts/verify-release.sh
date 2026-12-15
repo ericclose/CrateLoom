@@ -8,6 +8,7 @@ source "${SCRIPT_DIR}/7zz-pin.env"
 
 APP_PATH="${1:-${REPO_ROOT}/dist/CrateLoom.app}"
 DMG_PATH="${2:-${REPO_ROOT}/dist/CrateLoom.dmg}"
+EXPECTED_VERSION="${3:-${CRATELOOM_EXPECTED_VERSION:-}}"
 
 check_binary_linkage() {
   local binary="$1"
@@ -104,6 +105,12 @@ verify_app_bundle() {
   assert_plist_value "${info_plist}" ":NSServices:0:NSMessage" "compressSelectedFiles" "NSServices message"
   assert_plist_value "${info_plist}" ":CFBundleURLTypes:0:CFBundleURLSchemes:0" "crateloom" "CFBundleURLTypes scheme"
   assert_plist_value "${info_plist}" ":LSMinimumSystemVersion" "14.0" "LSMinimumSystemVersion"
+
+  if [[ -n "${EXPECTED_VERSION}" ]]; then
+    assert_plist_value "${info_plist}" ":CFBundleShortVersionString" "${EXPECTED_VERSION}" "App CFBundleShortVersionString"
+    assert_plist_value "${appex}/Contents/Info.plist" ":CFBundleShortVersionString" "${EXPECTED_VERSION}" "Finder Extension CFBundleShortVersionString"
+    assert_plist_value "${ql_appex}/Contents/Info.plist" ":CFBundleShortVersionString" "${EXPECTED_VERSION}" "Quick Look Extension CFBundleShortVersionString"
+  fi
 
   codesign --verify --deep --strict --verbose=1 "${app}"
   echo "PASS: ${app}"

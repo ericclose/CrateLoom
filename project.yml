@@ -21,7 +21,7 @@ targets:
       path: App/Resources/Info.plist
       properties:
         CFBundleDisplayName: CrateLoom
-        CFBundleShortVersionString: "0.1.0"
+        CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: "1"
         LSApplicationCategoryType: public.app-category.utilities
         LSMinimumSystemVersion: "14.0"
@@ -156,6 +156,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.crateloom.app
+        MARKETING_VERSION: "0.1.0"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_VERSION: "6.0"
         ARCHS: arm64
@@ -191,7 +192,7 @@ targets:
       path: FinderExtension/Resources/Info.plist
       properties:
         CFBundleDisplayName: CrateLoom Finder Extension
-        CFBundleShortVersionString: "0.1.0"
+        CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: "1"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.FinderSync
@@ -199,6 +200,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.crateloom.app.FinderExtension
+        MARKETING_VERSION: "0.1.0"
         SWIFT_VERSION: "6.0"
         ARCHS: arm64
         ONLY_ACTIVE_ARCH: YES
@@ -220,7 +222,7 @@ targets:
       path: QuickLookExtension/Resources/Info.plist
       properties:
         CFBundleDisplayName: CrateLoom Quick Look
-        CFBundleShortVersionString: "0.1.0"
+        CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: "1"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.quicklook.preview
@@ -249,6 +251,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.crateloom.app.quicklook
+        MARKETING_VERSION: "0.1.0"
         SWIFT_VERSION: "6.0"
         ARCHS: arm64
         ONLY_ACTIVE_ARCH: YES

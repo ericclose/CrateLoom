@@ -1,0 +1,91 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish macOS arm64 DMG
+    runs-on: macos-26
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Resolve release version from tag
+        id: meta
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG_NAME#v}"
+          if [[ -z "${VERSION}" || ! "${VERSION}" =~ ^[0-9A-Za-z._+-]+$ ]]; then
+            echo "error: invalid release tag '${TAG_NAME}'" >&2
+            exit 1
+          fi
+          IS_PRERELEASE="false"
+          MAKE_LATEST="true"
+          if [[ "${VERSION}" == *-* ]]; then
+            IS_PRERELEASE="true"
+            MAKE_LATEST="false"
+          fi
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+          echo "dmg_path=dist/CrateLoom-arm64-v${VERSION}.dmg" >> "${GITHUB_OUTPUT}"
+          echo "prerelease=${IS_PRERELEASE}" >> "${GITHUB_OUTPUT}"
+          echo "make_latest=${MAKE_LATEST}" >> "${GITHUB_OUTPUT}"
+
+      - name: Install build tools (XcodeGen, 7-Zip, Zstandard)
+        run: |
+          brew install xcodegen sevenzip zstd
+
+      - name: Run CrateLoomCore unit tests
+        run: |
+          swift test --package-path Packages/CrateLoomCore --no-parallel
+
+      - name: Import optional Developer ID certificate
+        if: ${{ secrets.DEVELOPER_ID_CERT_P12 != '' && secrets.DEVELOPER_ID_CERT_PASSWORD != '' && secrets.DEVELOPER_ID_APPLICATION != '' }}
+        env:
+          CERT_P12_BASE64: ${{ secrets.DEVELOPER_ID_CERT_P12 }}
+          CERT_PASSWORD: ${{ secrets.DEVELOPER_ID_CERT_PASSWORD }}
+        run: |
+          KEYCHAIN_PATH="${RUNNER_TEMP}/crateloom-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          CERT_PATH="${RUNNER_TEMP}/developer-id.p12"
+
+          printf '%s' "${CERT_P12_BASE64}" | base64 --decode > "${CERT_PATH}"
+          security create-keychain -p "${KEYCHAIN_PASSWORD}" "${KEYCHAIN_PATH}"
+          security set-keychain-settings -lut 21600 "${KEYCHAIN_PATH}"
+          security unlock-keychain -p "${KEYCHAIN_PASSWORD}" "${KEYCHAIN_PATH}"
+          security import "${CERT_PATH}" -P "${CERT_PASSWORD}" -A -t cert -f pkcs12 -k "${KEYCHAIN_PATH}"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "${KEYCHAIN_PASSWORD}" "${KEYCHAIN_PATH}"
+          security list-keychains -d user -s "${KEYCHAIN_PATH}" login.keychain-db
+          rm -f "${CERT_PATH}"
+          echo "SIGNING_KEYCHAIN_PATH=${KEYCHAIN_PATH}" >> "${GITHUB_ENV}"
+
+      - name: Build, package, and verify versioned DMG
+        env:
+          DEVELOPER_ID_APPLICATION: ${{ secrets.DEVELOPER_ID_APPLICATION }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          ./scripts/package-dmg.sh --version "${{ steps.meta.outputs.version }}"
+
+      - name: Clean up temporary signing keychain
+        if: ${{ always() && env.SIGNING_KEYCHAIN_PATH != '' }}
+        run: |
+          security delete-keychain "${SIGNING_KEYCHAIN_PATH}" || true
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v3.0.6
+        with:
+          files: |
+            ${{ steps.meta.outputs.dmg_path }}
+            dist/SHA256SUMS.txt
+          generate_release_notes: true
+          prerelease: ${{ steps.meta.outputs.prerelease }}
+          make_latest: ${{ steps.meta.outputs.make_latest }}
