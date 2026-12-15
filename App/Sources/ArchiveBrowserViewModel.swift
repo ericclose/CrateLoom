@@ -82,11 +82,11 @@ final class ArchiveBrowserViewModel {
     }
 
     var canGoBack: Bool {
-        navigator.canGoBack
+        sessionStack.isNested || navigator.canGoBack
     }
 
     var canGoForward: Bool {
-        navigator.canGoForward
+        !sessionStack.isNested && navigator.canGoForward
     }
 
     var navigationTitle: String {
@@ -160,12 +160,16 @@ final class ArchiveBrowserViewModel {
     }
 
     func goBack() async {
+        if sessionStack.isNested {
+            await popNestedArchiveLayer()
+            return
+        }
         guard let target = navigator.previewBack() else { return }
         await navigateHistory(to: target, isBack: true)
     }
 
     func goForward() async {
-        guard let target = navigator.previewForward() else { return }
+        guard !sessionStack.isNested, let target = navigator.previewForward() else { return }
         await navigateHistory(to: target, isBack: false)
     }
 
@@ -219,7 +223,7 @@ final class ArchiveBrowserViewModel {
     }
 
     func navigateToArchiveDirectory(_ directoryPath: String) {
-        navigator.navigateToArchiveDirectory(directoryPath)
+        navigator.navigateToArchiveDirectory(directoryPath, recordHistory: !sessionStack.isNested)
     }
 
     func navigateToBreadcrumb(_ item: UnifiedBreadcrumbItem) async {
@@ -228,7 +232,7 @@ final class ArchiveBrowserViewModel {
             await openLocalDirectory(url)
         case .archive(let archiveURL, let directoryPath):
             if contents?.url.standardizedFileURL == archiveURL.standardizedFileURL {
-                navigator.navigateToArchiveDirectory(directoryPath)
+                navigator.navigateToArchiveDirectory(directoryPath, recordHistory: !sessionStack.isNested)
             } else if sessionStack.layers.contains(where: { $0.session.archiveURL.standardizedFileURL == archiveURL.standardizedFileURL }) {
                 guard !isBusy else {
                     errorMessage = "Another operation is currently in progress. Please wait for it to finish."
@@ -245,7 +249,7 @@ final class ArchiveBrowserViewModel {
             } else {
                 await openArchive(at: archiveURL)
                 if contents?.url.standardizedFileURL == archiveURL.standardizedFileURL {
-                    navigator.navigateToArchiveDirectory(directoryPath)
+                    navigator.navigateToArchiveDirectory(directoryPath, recordHistory: !sessionStack.isNested)
                 }
             }
         }
@@ -256,7 +260,7 @@ final class ArchiveBrowserViewModel {
         case .atRoot:
             return
         case .movedWithinArchive(let parentDir):
-            navigator.navigateToArchiveDirectory(parentDir)
+            navigator.navigateToArchiveDirectory(parentDir, recordHistory: !sessionStack.isNested)
         case .exitedArchiveToParentDirectory(let parentURL):
             if sessionStack.isNested {
                 await popNestedArchiveLayer()
@@ -275,7 +279,7 @@ final class ArchiveBrowserViewModel {
         }
         guard entry.isNestedArchive, let parentSession = session else { return }
 
-        let parentDir = currentArchiveDirectoryPath
+        let parentDir = ArchiveContents.parentDirectory(of: entry.path) ?? ""
         navigationGeneration &+= 1
         let token = navigationGeneration
         isLoading = true
@@ -707,12 +711,12 @@ final class ArchiveBrowserViewModel {
         navigation: ArchiveNavigationBehavior = .push()
     ) async {
         let isDifferentArchive = session?.archiveURL.standardizedFileURL != candidateSession.archiveURL.standardizedFileURL
+        var displacedLayers: [NestedArchiveLayer] = []
         if isDifferentArchive {
             resetSessionUIState()
-            let displaced = sessionStack.replaceRoot(
+            displacedLayers = sessionStack.replaceRoot(
                 with: NestedArchiveLayer(session: candidateSession, contents: loaded)
             )
-            await NestedArchiveSessionStack.closeAndCleanup(displaced)
             session = candidateSession
         } else {
             sessionStack.updateActiveContents(loaded)
@@ -738,9 +742,14 @@ final class ArchiveBrowserViewModel {
             }
         }
         updateLoadedContents(loaded)
-        RecentArchivesStore.shared.record(loaded.url)
+        if !sessionStack.isNested {
+            RecentArchivesStore.shared.record(loaded.url)
+        }
         selectedEncoding = loaded.filenameEncoding
         isSessionUnlocked = await candidateSession.hasVerifiedPassword
+        if !displacedLayers.isEmpty {
+            await NestedArchiveSessionStack.closeAndCleanup(displacedLayers)
+        }
     }
 
     private func confirmUnappliedEditsBeforeSwitch() async -> Bool {
@@ -763,6 +772,7 @@ final class ArchiveBrowserViewModel {
     }
 
     private func resetSessionUIState() {
+        cancelPasswordPrompt()
         previewURL = nil
         pendingModifiedEdits = []
     }
@@ -772,6 +782,7 @@ final class ArchiveBrowserViewModel {
     }
 
     func closeSession() {
+        navigationGeneration &+= 1
         activeOperationTask?.cancel()
         activeOperationTask = nil
         localListingTask?.cancel()
@@ -820,6 +831,14 @@ final class ArchiveBrowserViewModel {
         let fileSize = Self.readFileSize(at: loaded.url)
         archiveFileSize = fileSize
         overallStatistics = loaded.overallStatistics(archiveFileSize: fileSize)
+    }
+
+    func updateRootLoadedContents(_ loaded: ArchiveContents) {
+        if sessionStack.isNested {
+            sessionStack.updateRootContents(loaded)
+        } else {
+            updateLoadedContents(loaded)
+        }
     }
 
     private static func readFileSize(at url: URL) -> UInt64? {

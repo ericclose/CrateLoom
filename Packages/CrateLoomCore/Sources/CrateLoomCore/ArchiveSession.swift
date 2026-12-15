@@ -279,6 +279,9 @@ public actor ArchiveSession {
         filenameEncoding: FilenameEncoding = .automatic,
         onProgress: (@Sendable (OperationProgress) -> Void)? = nil
     ) async throws -> ArchiveContents {
+        guard !isReadOnlySession else {
+            throw ArchiveEngineError.readOnlyArchive(archiveURL)
+        }
         try requireUnlockedIfEncrypted()
         guard let workspace = editWorkspace,
               let tracked = workspace.trackedEdit(for: entryPath)

@@ -208,6 +208,7 @@ struct ArchiveBrowserView: View {
         }
         .onChange(of: viewModel.goToFolderTrigger) { _, _ in
             goToFolderInput = viewModel.navigator.location.localDirectoryURL?.path
+                ?? viewModel.sessionStack.rootLayer?.session.archiveURL.deletingLastPathComponent().path
                 ?? viewModel.navigator.location.archiveURL?.deletingLastPathComponent().path
                 ?? viewModel.navigator.homeDirectory.path
             goToFolderError = nil

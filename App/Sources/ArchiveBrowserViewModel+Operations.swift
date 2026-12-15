@@ -197,22 +197,33 @@ extension ArchiveBrowserViewModel {
     }
 
     func writeBackEdit(for entryPath: String) {
-        let encoding = selectedEncoding
-        runEditableOperation(
-            label: "Updating Archive…",
-            unlockMode: .unlockCurrent
-        ) { activeSession in
-            let updated = try await activeSession.writeBackEdit(
-                for: entryPath,
-                filenameEncoding: encoding,
-                onProgress: { update in
-                    Task { @MainActor [weak self] in
-                        self?.operationProgress = update
+        guard !isBusy, let targetSession = sessionStack.rootLayer?.session ?? session else { return }
+        let encoding = sessionStack.rootLayer?.contents.filenameEncoding ?? selectedEncoding
+        runBusyOperation(label: "Updating Archive…") { [weak self] in
+            guard let self else { return }
+            do {
+                let updated = try await targetSession.writeBackEdit(
+                    for: entryPath,
+                    filenameEncoding: encoding,
+                    onProgress: { update in
+                        Task { @MainActor [weak self] in
+                            self?.operationProgress = update
+                        }
                     }
-                }
-            )
-            self.pendingModifiedEdits.removeAll { $0.entryPath == entryPath }
-            return updated
+                )
+                self.pendingModifiedEdits.removeAll { $0.entryPath == entryPath }
+                self.updateRootLoadedContents(updated)
+            } catch ArchiveEngineError.passwordRequired(let lockedURL) {
+                self.passwordPrompt = PasswordPromptState(
+                    archiveURL: lockedURL,
+                    mode: .unlockCurrent,
+                    errorMessage: nil
+                )
+            } catch is CancellationError {
+                // Cleanly cancelled
+            } catch {
+                self.errorMessage = error.localizedDescription
+            }
         }
     }
 
@@ -238,9 +249,7 @@ extension ArchiveBrowserViewModel {
         for path in paths {
             do {
                 let updated = try await targetSession.writeBackEdit(for: path, filenameEncoding: encoding)
-                if !sessionStack.isNested {
-                    updateLoadedContents(updated)
-                }
+                updateRootLoadedContents(updated)
                 pendingModifiedEdits.removeAll { $0.entryPath == path }
             } catch {
                 errorMessage = error.localizedDescription
@@ -361,7 +370,9 @@ extension ArchiveBrowserViewModel {
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
-        panel.directoryURL = initialDirectory ?? contents?.url.deletingLastPathComponent()
+        panel.directoryURL = initialDirectory
+            ?? sessionStack.rootLayer?.session.archiveURL.deletingLastPathComponent()
+            ?? contents?.url.deletingLastPathComponent()
         panel.prompt = prompt
         return panel.runModal() == .OK ? panel.url : nil
     }

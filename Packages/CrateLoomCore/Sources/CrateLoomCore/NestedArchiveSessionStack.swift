@@ -58,6 +58,12 @@ public struct NestedArchiveSessionStack: Sendable {
         layers[layers.count - 1].contents = contents
     }
 
+    /// Updates `contents` on the outermost (root) layer without disturbing deeper nested layers.
+    public mutating func updateRootContents(_ contents: ArchiveContents) {
+        guard !layers.isEmpty else { return }
+        layers[0].contents = contents
+    }
+
     /// Pushes a read-only Nested Archive layer onto the stack.
     public mutating func push(_ layer: NestedArchiveLayer) {
         layers.append(layer)
@@ -98,8 +104,7 @@ public struct NestedArchiveSessionStack: Sendable {
     ) -> [UnifiedBreadcrumbItem] {
         guard let root = layers.first else { return [] }
         let rootArchiveURL = root.session.archiveURL.standardizedFileURL
-        let rootNavigator = UnifiedBrowserNavigator(homeDirectory: homeDirectory)
-        var tempNav = rootNavigator
+        var tempNav = UnifiedBrowserNavigator(homeDirectory: homeDirectory)
         tempNav.enterLocalDirectory(rootArchiveURL.deletingLastPathComponent(), recordHistory: false)
         var items = tempNav.breadcrumbItems()
 
