@@ -478,6 +478,12 @@ struct CrateLoomApp: App {
                 }
                 .keyboardShortcut("f", modifiers: .command)
             }
+            CommandGroup(after: .sidebar) {
+                Button("Toggle Inspector") {
+                    BrowserWindowController.shared.frontBrowserViewModel()?.toggleInspector()
+                }
+                .keyboardShortcut("i", modifiers: [.command, .option])
+            }
             CommandMenu("Go") {
                 Button("Back") {
                     guard !(NSApp.keyWindow?.firstResponder is NSTextView) else { return }

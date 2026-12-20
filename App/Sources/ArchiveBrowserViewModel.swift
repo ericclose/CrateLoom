@@ -35,6 +35,7 @@ final class ArchiveBrowserViewModel {
     private(set) var searchFocusTrigger: UInt64 = 0
     private(set) var goToFolderTrigger: UInt64 = 0
     private(set) var showHiddenFiles = false
+    var isInspectorPresented = false
 
     func focusSearchField() {
         searchFocusTrigger &+= 1
@@ -47,6 +48,12 @@ final class ArchiveBrowserViewModel {
     func toggleHiddenFiles() {
         showHiddenFiles.toggle()
         refreshLocalDirectory()
+    }
+
+    func toggleInspector() {
+        withAnimation(.easeInOut(duration: 0.18)) {
+            isInspectorPresented.toggle()
+        }
     }
 
     var session: ArchiveSession?

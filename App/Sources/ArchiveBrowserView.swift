@@ -63,12 +63,34 @@ struct ArchiveBrowserView: View {
         selectedLocalItems.filter(\.isRegularFile)
     }
 
+    private var selectedArchiveEntries: [ArchiveEntry] {
+        cachedArchiveEntries.filter { archiveSelection.contains($0.id) }
+    }
+
     var body: some View {
         NavigationSplitView {
             BrowserSidebarView(viewModel: viewModel, recentArchives: recentArchives)
                 .navigationSplitViewColumnWidth(min: 170, ideal: 200, max: 260)
         } detail: {
             detailContentView
+        }
+        .inspector(isPresented: $viewModel.isInspectorPresented) {
+            BrowserInspectorPane(
+                viewModel: viewModel,
+                localItems: cachedLocalItems,
+                selectedLocalItems: selectedLocalItems,
+                selectedArchiveEntries: selectedArchiveEntries,
+                onCompress: { presentCompressionSheet(for: $0) },
+                onExtractLocal: { urls, promptForDestination, strategy in
+                    ExtractionWindowController.shared.present(
+                        archiveURLs: urls,
+                        promptForDestination: promptForDestination,
+                        strategy: strategy
+                    )
+                },
+                onClearArchiveSearch: { searchText = "" }
+            )
+            .inspectorColumnWidth(min: 240, ideal: 276, max: 340)
         }
         .navigationTitle(viewModel.navigationTitle)
         .searchable(
@@ -123,6 +145,15 @@ struct ArchiveBrowserView: View {
                     Label("Open Archive", systemImage: "folder.badge.plus")
                 }
                 .help("Open an Archive file (⌘O)")
+            }
+
+            ToolbarItem(placement: .automatic) {
+                Button {
+                    viewModel.toggleInspector()
+                } label: {
+                    Label("Inspector", systemImage: "sidebar.trailing")
+                }
+                .help("Toggle Inspector (⌥⌘I)")
             }
         }
         .alert("Operation Failed", isPresented: Binding(

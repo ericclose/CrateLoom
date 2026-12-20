@@ -103,6 +103,22 @@
         }
       }
     },
+    "%lld Entries selected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Entries selected"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已选择 %lld 个条目"
+          }
+        }
+      }
+    },
     "%lld Entries verified": {
       "extractionState": "manual",
       "localizations": {
@@ -303,6 +319,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "7-Zip (.7z)"
+          }
+        }
+      }
+    },
+    "Actions": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actions"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷操作"
           }
         }
       }
@@ -541,6 +573,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "压缩包设置"
+          }
+        }
+      }
+    },
+    "Archives": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archives"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "压缩包"
           }
         }
       }
@@ -1479,6 +1527,22 @@
         }
       }
     },
+    "Details": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Details"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "详细信息"
+          }
+        }
+      }
+    },
     "Disabled": {
       "extractionState": "manual",
       "localizations": {
@@ -2397,6 +2461,22 @@
         }
       }
     },
+    "Files": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件"
+          }
+        }
+      }
+    },
     "Filter Folder": {
       "extractionState": "manual",
       "localizations": {
@@ -2529,6 +2609,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "文件夹不存在：%@"
+          }
+        }
+      }
+    },
+    "Folders": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folders"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件夹"
           }
         }
       }
@@ -2788,6 +2884,22 @@
         }
       }
     },
+    "Inspector": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inspector"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查器"
+          }
+        }
+      }
+    },
     "Item Details": {
       "extractionState": "manual",
       "localizations": {
@@ -2801,6 +2913,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "项目详情"
+          }
+        }
+      }
+    },
+    "Items": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Items"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "项目数"
           }
         }
       }
@@ -3196,6 +3324,22 @@
         }
       }
     },
+    "No Selection": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Selection"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未选择项目"
+          }
+        }
+      }
+    },
     "No files or folders were selected.": {
       "extractionState": "manual",
       "localizations": {
@@ -3485,6 +3629,22 @@
         }
       }
     },
+    "Original Size": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original Size"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原始大小"
+          }
+        }
+      }
+    },
     "Original: %@": {
       "extractionState": "manual",
       "localizations": {
@@ -3604,6 +3764,22 @@
         }
       }
     },
+    "Path": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Path"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "路径"
+          }
+        }
+      }
+    },
     "Path is not a folder or supported Archive: %@": {
       "extractionState": "manual",
       "localizations": {
@@ -3702,6 +3878,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "空闲时自动退出"
+          }
+        }
+      }
+    },
+    "Ratio": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ratio"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "压缩率"
           }
         }
       }
@@ -4535,6 +4727,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "显示/隐藏隐藏文件"
+          }
+        }
+      }
+    },
+    "Toggle Inspector": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toggle Inspector"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换检查器"
+          }
+        }
+      }
+    },
+    "Toggle Inspector (⌥⌘I)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toggle Inspector (⌥⌘I)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换检查器 (⌥⌘I)"
+          }
+        }
+      }
+    },
+    "Total Size": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Total Size"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "总大小"
           }
         }
       }
