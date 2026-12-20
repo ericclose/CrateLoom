@@ -69,16 +69,19 @@ enum SevenZipListingParser {
 
     static func normalizePath(_ rawPath: String) -> String {
         var path = rawPath.replacingOccurrences(of: "\\", with: "/")
-        while path.hasPrefix("./") {
-            path.removeFirst(2)
-        }
-        while path.hasPrefix("/") {
-            path.removeFirst()
+        while true {
+            if path.hasPrefix("./") {
+                path.removeFirst(2)
+            } else if path.hasPrefix("/") {
+                path.removeFirst()
+            } else {
+                break
+            }
         }
         while path.hasSuffix("/") {
             path.removeLast()
         }
-        return path
+        return path == "." ? "" : path
     }
 
     private static func parseDate(_ raw: String) -> Date? {
