@@ -332,6 +332,7 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
         ])
         PreviewCache.purgeStaleCaches()
         EditWorkspace.purgeStaleWorkspaces()
+        ArchiveDragPromiseDeliverer.purgeStaleStagingDirectories()
         NSApplication.shared.servicesProvider = self
         NSUpdateDynamicServices()
         AppIdleQuitCoordinator.shared.startObserving()

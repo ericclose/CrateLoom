@@ -158,7 +158,7 @@ public struct ArchiveEntry: Sendable, Equatable, Identifiable {
         )
     }
 
-    var containsEncryptedDescendant: Bool {
+    public var containsEncryptedDescendant: Bool {
         if isEncrypted { return true }
         return children?.contains(where: \.containsEncryptedDescendant) ?? false
     }

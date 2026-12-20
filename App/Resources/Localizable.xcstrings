@@ -745,6 +745,23 @@
         }
       }
     },
+    "Cannot drag \"%@\" out of a locked encrypted Archive. Unlock the Archive first.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cannot drag \"%@\" out of a locked encrypted Archive. Unlock the Archive first."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法从已锁定的加密归档中拖出“%@”，请先解锁归档。"
+          }
+        }
+      }
+    },
     "Checksum": {
       "extractionState": "manual",
       "localizations": {

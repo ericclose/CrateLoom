@@ -309,37 +309,22 @@ extension ArchiveBrowserViewModel {
         }
     }
 
-    func makeDragItemProvider(for entry: ArchiveEntry) -> NSItemProvider {
-        let provider = NSItemProvider()
-        guard let activeSession = session else { return provider }
+    func makeFilePromiseProvider(
+        for entry: ArchiveEntry,
+        delegate: NSFilePromiseProviderDelegate
+    ) -> ArchiveFilePromiseProvider? {
+        guard let activeSession = session else { return nil }
+        return ArchiveFilePromiseProvider(entry: entry, session: activeSession, delegate: delegate)
+    }
 
-        provider.suggestedName = entry.name
-        let typeIdentifier = entry.isDirectory ? UTType.folder.identifier : UTType.data.identifier
-        provider.registerFileRepresentation(
-            forTypeIdentifier: typeIdentifier,
-            fileOptions: [],
-            visibility: .all
-        ) { completion in
-            let dragDir = FileManager.default.temporaryDirectory
-                .appendingPathComponent("CrateLoom-Drag-\(UUID().uuidString)", isDirectory: true)
-            let task = Task {
-                do {
-                    let extracted = try await activeSession.extractEntries([entry], to: dragDir)
-                    if let url = extracted.first {
-                        completion(url, false, nil)
-                    } else {
-                        completion(nil, false, ArchiveEngineError.entryNotFound(entry.path))
-                    }
-                } catch {
-                    try? FileManager.default.removeItem(at: dragDir)
-                    completion(nil, false, error)
-                }
-            }
-            let progress = Progress(totalUnitCount: 1)
-            progress.cancellationHandler = { task.cancel() }
-            return progress
+    func reportDragOutError(entry: ArchiveEntry, error: Error) {
+        if case ArchiveEngineError.passwordRequired = error {
+            self.errorMessage = String(
+                localized: "Cannot drag \"\(entry.name)\" out of a locked encrypted Archive. Unlock the Archive first."
+            )
+        } else if !(error is CancellationError) {
+            self.errorMessage = error.localizedDescription
         }
-        return provider
     }
 
     func updateOperationProgress(_ update: OperationProgress) {
