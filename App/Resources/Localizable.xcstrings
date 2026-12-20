@@ -2782,6 +2782,22 @@
         }
       }
     },
+    "Go to Parent Folder": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go to Parent Folder"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "返回上级文件夹"
+          }
+        }
+      }
+    },
     "Go to Parent Folder (⌘↑)": {
       "extractionState": "manual",
       "localizations": {

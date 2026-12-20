@@ -221,15 +221,7 @@ private struct QuickLookArchiveCardView: View {
             }
             .padding(24)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(QuickLookTheme.cardBackground)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(QuickLookTheme.cardBorder, lineWidth: 1)
-            )
-            .shadow(color: Color.black.opacity(0.035), radius: 5, x: 0, y: 2)
+            .cardChrome()
             .padding(18)
         }
     }
@@ -332,7 +324,7 @@ private struct QuickLookArchiveCardView: View {
                                         Image(systemName: "lock.fill")
                                             .font(.caption2)
                                             .foregroundStyle(.orange)
-                                            .accessibilityHidden(true)
+                                            .accessibilityLabel(Text("Encrypted"))
                                     }
 
                                     Spacer(minLength: 8)
@@ -411,6 +403,7 @@ private struct QuickLookArchiveCardView: View {
         HStack(spacing: 3) {
             Image(systemName: systemImage)
                 .font(.system(size: 9, weight: .semibold))
+                .accessibilityHidden(true)
             Text(text)
                 .font(.caption2.weight(.medium))
         }
@@ -418,6 +411,7 @@ private struct QuickLookArchiveCardView: View {
         .padding(.vertical, 2)
         .background(color.opacity(0.14), in: Capsule())
         .foregroundStyle(color)
+        .accessibilityElement(children: .combine)
     }
 
     private func compressedSummary(for summary: ArchiveQuickLookSummary) -> String {
