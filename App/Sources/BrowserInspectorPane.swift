@@ -1,5 +1,6 @@
 import AppKit
 import CrateLoomCore
+import os
 import QuickLookThumbnailing
 import SwiftUI
 
@@ -112,6 +113,7 @@ struct BrowserInspectorPane: View {
                                 color: format.isEditable ? .secondary : .orange
                             )
                         }
+                        .accessibilityElement(children: .combine)
                     }
                     Divider()
                     inspectorPathRow(item.url.path)
@@ -425,6 +427,7 @@ struct BrowserInspectorPane: View {
                             color: entry.isEncrypted ? .orange : .secondary
                         )
                     }
+                    .accessibilityElement(children: .combine)
                     Divider()
                     inspectorPathRow(entry.path)
                 }
@@ -450,6 +453,7 @@ struct BrowserInspectorPane: View {
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(BrandPrimaryButtonStyle())
+                        .disabled(viewModel.isBusy)
 
                         Button {
                             Task { await viewModel.previewEntry(entry) }
@@ -588,6 +592,7 @@ struct BrowserInspectorPane: View {
                 .lineLimit(2)
                 .truncationMode(.middle)
         }
+        .accessibilityElement(children: .combine)
     }
 
     private func inspectorPathRow(_ path: String) -> some View {
@@ -619,10 +624,56 @@ struct BrowserInspectorPane: View {
 }
 
 /// Asynchronously generates a native macOS thumbnail via `QuickLookThumbnailing` for a local file,
-/// falling back gracefully to the cached system file icon without blocking the main thread.
+/// cancelling superseded requests cleanly and falling back to the cached system file icon.
 private struct LocalThumbnailView: View {
     let item: LocalFileItem
+    @Environment(\.displayScale) private var displayScale
     @State private var thumbnailImage: NSImage?
+
+    private final class ThumbnailRequestBox: @unchecked Sendable {
+        private struct State {
+            var completed = false
+            var result: CGImage?
+            var continuation: CheckedContinuation<CGImage?, Never>?
+        }
+
+        let request: QLThumbnailGenerator.Request
+        private let lock = OSAllocatedUnfairLock<State>(initialState: State())
+
+        init(request: QLThumbnailGenerator.Request) {
+            self.request = request
+        }
+
+        func install(_ continuation: CheckedContinuation<CGImage?, Never>) {
+            let immediateResult: (Bool, CGImage?) = lock.withLock { state in
+                if state.completed {
+                    return (true, state.result)
+                }
+                state.continuation = continuation
+                return (false, nil)
+            }
+            if immediateResult.0 {
+                continuation.resume(returning: immediateResult.1)
+            }
+        }
+
+        func finish(with image: CGImage?) {
+            let continuation: CheckedContinuation<CGImage?, Never>? = lock.withLock { state in
+                guard !state.completed else { return nil }
+                state.completed = true
+                state.result = image
+                let stored = state.continuation
+                state.continuation = nil
+                return stored
+            }
+            continuation?.resume(returning: image)
+        }
+
+        func cancel() {
+            QLThumbnailGenerator.shared.cancel(request)
+            finish(with: nil)
+        }
+    }
 
     var body: some View {
         Group {
@@ -642,17 +693,23 @@ private struct LocalThumbnailView: View {
         .task(id: item.url) {
             thumbnailImage = nil
             guard !item.isDirectory && !item.isArchive else { return }
-            let scale = NSScreen.main?.backingScaleFactor ?? 2.0
+            let scale = max(1.0, displayScale)
             let request = QLThumbnailGenerator.Request(
                 fileAt: item.url,
                 size: CGSize(width: 200, height: 140),
                 scale: scale,
                 representationTypes: .thumbnail
             )
-            let cgImage: CGImage? = await withCheckedContinuation { continuation in
-                QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { rep, _ in
-                    continuation.resume(returning: rep?.cgImage)
+            let box = ThumbnailRequestBox(request: request)
+            let cgImage: CGImage? = await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    box.install(continuation)
+                    QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { rep, _ in
+                        box.finish(with: rep?.cgImage)
+                    }
                 }
+            } onCancel: {
+                box.cancel()
             }
             guard !Task.isCancelled, let cgImage else { return }
             thumbnailImage = NSImage(

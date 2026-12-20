@@ -148,9 +148,10 @@ struct ArchiveBrowserView: View {
             }
 
             ToolbarItem(placement: .automatic) {
-                Button {
-                    viewModel.toggleInspector()
-                } label: {
+                Toggle(isOn: Binding(
+                    get: { viewModel.isInspectorPresented },
+                    set: { _ in viewModel.toggleInspector() }
+                )) {
                     Label("Inspector", systemImage: "sidebar.trailing")
                 }
                 .help("Toggle Inspector (⌥⌘I)")
