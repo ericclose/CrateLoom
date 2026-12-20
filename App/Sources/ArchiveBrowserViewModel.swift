@@ -607,7 +607,7 @@ final class ArchiveBrowserViewModel {
         case .openArchive, .openNestedArchive, .unlockCurrent:
             break
         case .unlockAndPreview(let entry):
-            await previewEntry(entry)
+            await previewEntry(entry, forceLargeFile: true)
         case .unlockAndOpenNestedArchive(let entry):
             await openNestedArchive(entry)
         case .unlockAndExtractAll(let destination, let strategy):
@@ -679,7 +679,7 @@ final class ArchiveBrowserViewModel {
             return
         }
 
-        // Pre-extraction gate: never extract unsupported binary/disk-image formats (Scheme A),
+        // Pre-extraction gate: avoid extracting unsupported binary/disk-image formats,
         // and prompt before extracting previewable files larger than 4 GiB.
         switch PreviewEligibility.evaluate(entry: entry) {
         case .unsupportedBinaryOrImage:

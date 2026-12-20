@@ -55,6 +55,12 @@ public enum PreviewEligibility {
         .threeDContent,
     ]
 
+    private static let previewableExtensionlessNames: Set<String> = [
+        "readme", "license", "licence", "makefile", "dockerfile", "changelog",
+        "authors", "notice", "copying", "todo", "podfile", "gemfile", "rakefile",
+        "brewfile", "procfile", "justfile", "caddyfile", "jenkinsfile", "vagrantfile",
+    ]
+
     public static func evaluate(
         entry: ArchiveEntry,
         thresholdBytes: UInt64 = defaultLargeFileThresholdBytes
@@ -73,14 +79,13 @@ public enum PreviewEligibility {
     }
 
     private static func isPreviewableExtension(_ ext: String, fileName: String) -> Bool {
-        guard !ext.isEmpty else { return false }
+        if ext.isEmpty {
+            return previewableExtensionlessNames.contains(fileName.lowercased())
+        }
         if nonPreviewableExtensions.contains(ext) {
             return false
         }
         if explicitlyPreviewableExtensions.contains(ext) {
-            return true
-        }
-        if ArchiveFormat.detect(from: URL(fileURLWithPath: fileName)) != nil {
             return true
         }
         if let utType = UTType(filenameExtension: ext) {
@@ -151,7 +156,10 @@ public struct PreviewCache: Sendable {
         directoryByteSize(rootDirectory)
     }
 
-    public static func purgeStaleCaches(in rootDirectory: URL = defaultRootDirectory) {
+    public static func purgeStaleCaches(
+        in rootDirectory: URL = defaultRootDirectory,
+        excluding protectedDirectories: Set<URL> = []
+    ) {
         let fm = FileManager.default
         guard let children = try? fm.contentsOfDirectory(
             at: rootDirectory,
@@ -159,7 +167,8 @@ public struct PreviewCache: Sendable {
         ) else {
             return
         }
-        for child in children {
+        let protectedPaths = Set(protectedDirectories.map { $0.standardizedFileURL.path })
+        for child in children where !protectedPaths.contains(child.standardizedFileURL.path) {
             removeDirectoryForcefully(child)
         }
     }

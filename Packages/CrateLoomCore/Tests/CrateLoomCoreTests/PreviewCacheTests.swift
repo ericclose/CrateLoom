@@ -148,11 +148,13 @@ struct PreviewCacheTests {
         #expect(PreviewEligibility.evaluate(entry: makeEntry("libfoo.dylib", size: 200_000)) == .unsupportedBinaryOrImage(fileExtension: "dylib"))
         #expect(PreviewEligibility.evaluate(entry: makeEntry("noextension", size: 100)) == .unsupportedBinaryOrImage(fileExtension: ""))
 
-        // Previewable formats <= 4 GiB are allowed immediately
+        // Previewable formats <= 4 GiB are allowed immediately (including common extensionless text files)
         #expect(PreviewEligibility.evaluate(entry: makeEntry("Super_Flasher_COS.bat", size: 6_000)) == .allowed)
         #expect(PreviewEligibility.evaluate(entry: makeEntry("notes.md", size: 2048)) == .allowed)
+        #expect(PreviewEligibility.evaluate(entry: makeEntry("README", size: 512)) == .allowed)
         #expect(PreviewEligibility.evaluate(entry: makeEntry("photo.png", size: 4 * 1024 * 1024 * 1024)) == .allowed)
-        #expect(PreviewEligibility.evaluate(entry: makeEntry("nested.zip", size: 10_000)) == .allowed)
+        // Nested archive files are not blindly extracted for content preview (double-click opens as Nested Archive)
+        #expect(PreviewEligibility.evaluate(entry: makeEntry("nested.tar.zst", size: 500_000_000)) == .unsupportedBinaryOrImage(fileExtension: "zst"))
 
         // Previewable formats > 4 GiB require explicit confirmation
         let fiveGiB: UInt64 = 5 * 1024 * 1024 * 1024

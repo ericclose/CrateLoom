@@ -136,8 +136,14 @@ struct FinderIntegrationSettingsView: View {
                                 )
                                 Spacer(minLength: 0)
                                 Button("Clear Preview Cache") {
-                                    PreviewCache.purgeStaleCaches()
-                                    refreshPreviewCacheSize()
+                                    let protected = BrowserWindowController.shared.protectedPreviewCacheDirectories()
+                                    Task.detached(priority: .utility) {
+                                        PreviewCache.purgeStaleCaches(excluding: protected)
+                                        let bytes = PreviewCache.totalGlobalCachedBytes()
+                                        await MainActor.run {
+                                            previewCacheBytes = bytes
+                                        }
+                                    }
                                 }
                                 .controlSize(.small)
                                 .disabled(previewCacheBytes == 0)

@@ -170,6 +170,28 @@ final class BrowserWindowController {
         entries.values.filter { $0.viewModel.isBusy || $0.viewModel.isLoading }.count
     }
 
+    /// Directories inside `PreviewCache` currently backing open Nested Archive layers or active previews.
+    func protectedPreviewCacheDirectories() -> Set<URL> {
+        let cacheRoot = PreviewCache.defaultRootDirectory.standardizedFileURL.path + "/"
+        var protected = Set<URL>()
+        for entry in entries.values {
+            for layer in entry.viewModel.sessionStack.layers {
+                let archivePath = layer.session.archiveURL.standardizedFileURL.path
+                if archivePath.hasPrefix(cacheRoot) {
+                    let relative = String(archivePath.dropFirst(cacheRoot.count))
+                    if let sessionFolder = relative.split(separator: "/").first {
+                        protected.insert(
+                            PreviewCache.defaultRootDirectory
+                                .appendingPathComponent(String(sessionFolder), isDirectory: true)
+                                .standardizedFileURL
+                        )
+                    }
+                }
+            }
+        }
+        return protected
+    }
+
     func openOrFocusMainWindow() {
         if let existing = entries.values.first(where: { $0.window.isVisible }) {
             NSApplication.shared.activate(ignoringOtherApps: true)
