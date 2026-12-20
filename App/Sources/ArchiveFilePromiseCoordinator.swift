@@ -35,8 +35,7 @@ final class ArchiveFilePromiseProvider: NSFilePromiseProvider {
 /// background `OperationQueue`, reporting locked-Entry or extraction errors back to the main actor.
 final class ArchiveFilePromiseCoordinator: NSObject, NSFilePromiseProviderDelegate, @unchecked Sendable {
     private let workQueue: OperationQueue
-    private let lock = NSLock()
-    private var errorHandler: (@MainActor @Sendable (ArchiveEntry, Error) -> Void)?
+    private let errorHandler: Locked<(@MainActor @Sendable (ArchiveEntry, Error) -> Void)?>
 
     init(onError: (@MainActor @Sendable (ArchiveEntry, Error) -> Void)? = nil) {
         let queue = OperationQueue()
@@ -44,20 +43,16 @@ final class ArchiveFilePromiseCoordinator: NSObject, NSFilePromiseProviderDelega
         queue.qualityOfService = .userInitiated
         queue.maxConcurrentOperationCount = 2
         self.workQueue = queue
-        self.errorHandler = onError
+        self.errorHandler = Locked(onError)
         super.init()
     }
 
     func setErrorHandler(_ handler: (@MainActor @Sendable (ArchiveEntry, Error) -> Void)?) {
-        lock.lock()
-        errorHandler = handler
-        lock.unlock()
+        errorHandler.value = handler
     }
 
     private func currentErrorHandler() -> (@MainActor @Sendable (ArchiveEntry, Error) -> Void)? {
-        lock.lock()
-        defer { lock.unlock() }
-        return errorHandler
+        errorHandler.value
     }
 
     func operationQueue(for filePromiseProvider: NSFilePromiseProvider) -> OperationQueue {
@@ -91,7 +86,7 @@ final class ArchiveFilePromiseCoordinator: NSObject, NSFilePromiseProviderDelega
         // Already running on `workQueue` (off the main thread); wait synchronously inside this background
         // operation so `OperationQueue.maxConcurrentOperationCount` naturally bounds concurrent extractions.
         let semaphore = DispatchSemaphore(value: 0)
-        let resultBox = LockedErrorBox()
+        let resultBox = Locked<Error?>(nil)
 
         Task.detached(priority: .userInitiated) {
             do {
@@ -101,14 +96,14 @@ final class ArchiveFilePromiseCoordinator: NSObject, NSFilePromiseProviderDelega
                     to: url
                 )
             } catch {
-                resultBox.set(error)
+                resultBox.value = error
             }
             semaphore.signal()
         }
 
         semaphore.wait()
 
-        if let error = resultBox.get() {
+        if let error = resultBox.value {
             if let notifyError {
                 Task { @MainActor in
                     notifyError(entry, error)
@@ -118,22 +113,5 @@ final class ArchiveFilePromiseCoordinator: NSObject, NSFilePromiseProviderDelega
         } else {
             completionHandler(nil)
         }
-    }
-}
-
-private final class LockedErrorBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var error: Error?
-
-    func set(_ newError: Error) {
-        lock.lock()
-        error = newError
-        lock.unlock()
-    }
-
-    func get() -> Error? {
-        lock.lock()
-        defer { lock.unlock() }
-        return error
     }
 }

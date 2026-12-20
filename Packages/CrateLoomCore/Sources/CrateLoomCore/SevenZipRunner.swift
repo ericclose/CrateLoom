@@ -41,8 +41,8 @@ enum SevenZipRunner {
         }
         try Task.checkCancellation()
 
-        let firstBox = LockedProcessBox()
-        let secondBox = LockedProcessBox()
+        let firstBox = Locked<ProcessSlot>(.init())
+        let secondBox = Locked<ProcessSlot>(.init())
 
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
@@ -65,9 +65,9 @@ enum SevenZipRunner {
                 second.standardOutput = secondStdoutPipe
                 second.standardError = secondStderrPipe
 
-                let firstStderrBox = LockedDataBox()
-                let secondStdoutBox = LockedDataBox()
-                let secondStderrBox = LockedDataBox()
+                let firstStderrBox = Locked(Data())
+                let secondStdoutBox = Locked(Data())
+                let secondStderrBox = Locked(Data())
 
                 let readGroup = DispatchGroup()
                 if let onFirstStderrChunk {
@@ -79,7 +79,7 @@ enum SevenZipRunner {
                             readGroup.leave()
                             return
                         }
-                        firstStderrBox.append(chunk)
+                        firstStderrBox.withLock { $0.append(chunk) }
                         onFirstStderrChunk(String(decoding: chunk, as: UTF8.self))
                     }
                 } else {
@@ -95,7 +95,7 @@ enum SevenZipRunner {
                         readGroup.leave()
                         return
                     }
-                    secondStdoutBox.append(chunk)
+                    secondStdoutBox.withLock { $0.append(chunk) }
                     if let onOutputChunk {
                         onOutputChunk(String(decoding: chunk, as: UTF8.self))
                     }
@@ -108,7 +108,7 @@ enum SevenZipRunner {
                 second.terminationHandler = { _ in processGroup.leave() }
 
                 do {
-                    if firstBox.setAndCheckCancelled(first) || secondBox.setAndCheckCancelled(second) {
+                    if setProcessAndCheckCancelled(first, in: firstBox) || setProcessAndCheckCancelled(second, in: secondBox) {
                         firstStderrPipe.fileHandleForReading.readabilityHandler = nil
                         secondStdoutPipe.fileHandleForReading.readabilityHandler = nil
                         try? bridgePipe.fileHandleForWriting.close()
@@ -122,9 +122,9 @@ enum SevenZipRunner {
                     pauseController?.register(second)
                     try? bridgePipe.fileHandleForWriting.close()
                     try? bridgePipe.fileHandleForReading.close()
-                    if firstBox.isCancelled {
-                        firstBox.cancelAndTerminate()
-                        secondBox.cancelAndTerminate()
+                    if firstBox.value.cancelled {
+                        cancelAndTerminate(firstBox)
+                        cancelAndTerminate(secondBox)
                     }
                 } catch {
                     pauseController?.unregister(first)
@@ -151,24 +151,24 @@ enum SevenZipRunner {
                     pauseController?.unregister(first)
                     pauseController?.unregister(second)
                     readGroup.notify(queue: .global(qos: .userInitiated)) {
-                        if firstBox.isCancelled || secondBox.isCancelled {
+                        if firstBox.value.cancelled || secondBox.value.cancelled {
                             continuation.resume(throwing: CancellationError())
                             return
                         }
                         let exitCode = first.terminationStatus != 0 ? first.terminationStatus : second.terminationStatus
-                        var combinedStderr = firstStderrBox.get()
-                        combinedStderr.append(secondStderrBox.get())
+                        var combinedStderr = firstStderrBox.value
+                        combinedStderr.append(secondStderrBox.value)
                         continuation.resume(returning: SevenZipProcessResult(
                             exitCode: exitCode,
-                            stdout: secondStdoutBox.get(),
+                            stdout: secondStdoutBox.value,
                             stderr: combinedStderr
                         ))
                     }
                 }
             }
         } onCancel: {
-            firstBox.cancelAndTerminate()
-            secondBox.cancelAndTerminate()
+            cancelAndTerminate(firstBox)
+            cancelAndTerminate(secondBox)
         }
     }
 
@@ -189,7 +189,7 @@ enum SevenZipRunner {
         }
         try Task.checkCancellation()
 
-        let processBox = LockedProcessBox()
+        let processBox = Locked<ProcessSlot>(.init())
 
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
@@ -203,8 +203,8 @@ enum SevenZipRunner {
                 process.standardOutput = stdoutPipe
                 process.standardError = stderrPipe
 
-                let stdoutBox = LockedDataBox()
-                let stderrBox = LockedDataBox()
+                let stdoutBox = Locked(Data())
+                let stderrBox = Locked(Data())
                 let readGroup = DispatchGroup()
 
                 readGroup.enter()
@@ -215,7 +215,7 @@ enum SevenZipRunner {
                         readGroup.leave()
                         return
                     }
-                    stdoutBox.append(chunk)
+                    stdoutBox.withLock { $0.append(chunk) }
                     if let onOutputChunk {
                         onOutputChunk(String(decoding: chunk, as: UTF8.self))
                     }
@@ -230,7 +230,7 @@ enum SevenZipRunner {
                             readGroup.leave()
                             return
                         }
-                        stderrBox.append(chunk)
+                        stderrBox.withLock { $0.append(chunk) }
                         onStderrChunk(String(decoding: chunk, as: UTF8.self))
                     }
                 } else {
@@ -240,13 +240,13 @@ enum SevenZipRunner {
                 process.terminationHandler = { proc in
                     pauseController?.unregister(proc)
                     readGroup.notify(queue: .global(qos: .userInitiated)) {
-                        if processBox.isCancelled {
+                        if processBox.value.cancelled {
                             continuation.resume(throwing: CancellationError())
                         } else {
                             continuation.resume(returning: SevenZipProcessResult(
                                 exitCode: proc.terminationStatus,
-                                stdout: stdoutBox.get(),
-                                stderr: stderrBox.get()
+                                stdout: stdoutBox.value,
+                                stderr: stderrBox.value
                             ))
                         }
                     }
@@ -260,15 +260,15 @@ enum SevenZipRunner {
                 }
 
                 do {
-                    if processBox.setAndCheckCancelled(process) {
+                    if setProcessAndCheckCancelled(process, in: processBox) {
                         teardownPipes()
                         continuation.resume(throwing: CancellationError())
                         return
                     }
                     try process.run()
                     pauseController?.register(process)
-                    // Handle cancellation that raced between setAndCheckCancelled and process.run()
-                    if processBox.isCancelled, process.isRunning {
+                    // Handle cancellation that raced between setProcessAndCheckCancelled and process.run()
+                    if processBox.value.cancelled, process.isRunning {
                         let pid = process.processIdentifier
                         if pid > 0 { kill(pid, SIGCONT) }
                         process.terminate()
@@ -280,72 +280,42 @@ enum SevenZipRunner {
                 }
             }
         } onCancel: {
-            processBox.cancelAndTerminate()
+            cancelAndTerminate(processBox)
         }
     }
 
-    private static func drain(pipe: Pipe, into box: LockedDataBox, group: DispatchGroup) {
-        group.enter()
-        DispatchQueue.global(qos: .userInitiated).async {
-            box.set(pipe.fileHandleForReading.readDataToEndOfFile())
-            group.leave()
+    private struct ProcessSlot {
+        var process: Process?
+        var cancelled = false
+    }
+
+    private static func setProcessAndCheckCancelled(_ process: Process, in box: Locked<ProcessSlot>) -> Bool {
+        box.withLock { slot in
+            if slot.cancelled { return true }
+            slot.process = process
+            return false
         }
     }
-}
 
-private final class LockedDataBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var data = Data()
-
-    func set(_ newData: Data) {
-        lock.lock()
-        data = newData
-        lock.unlock()
-    }
-
-    func append(_ chunk: Data) {
-        lock.lock()
-        data.append(chunk)
-        lock.unlock()
-    }
-
-    func get() -> Data {
-        lock.lock()
-        defer { lock.unlock() }
-        return data
-    }
-}
-
-private final class LockedProcessBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var process: Process?
-    private var cancelled = false
-
-    var isCancelled: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return cancelled
-    }
-
-    func setAndCheckCancelled(_ process: Process) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        if cancelled { return true }
-        self.process = process
-        return false
-    }
-
-    func cancelAndTerminate() {
-        lock.lock()
-        cancelled = true
-        let running = process
-        lock.unlock()
+    private static func cancelAndTerminate(_ box: Locked<ProcessSlot>) {
+        let running: Process? = box.withLock { slot in
+            slot.cancelled = true
+            return slot.process
+        }
         if let running, running.isRunning {
             let pid = running.processIdentifier
             if pid > 0 {
                 kill(pid, SIGCONT)
             }
             running.terminate()
+        }
+    }
+
+    private static func drain(pipe: Pipe, into box: Locked<Data>, group: DispatchGroup) {
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            box.value = pipe.fileHandleForReading.readDataToEndOfFile()
+            group.leave()
         }
     }
 }

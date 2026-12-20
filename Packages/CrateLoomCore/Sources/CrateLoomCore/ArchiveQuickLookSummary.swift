@@ -258,10 +258,14 @@ enum InProcessZipReader {
     private static let maxTailScanBytes = 65_557 // 22-byte EOCD + 65535-byte max comment
     private static let maxCentralDirBytes: UInt64 = 64 * 1024 * 1024 // 64 MB safety cap
 
-    static func readContents(
-        at url: URL,
-        filenameEncoding: FilenameEncoding = .automatic
-    ) -> ArchiveContents? {
+    struct CentralDirectorySlice {
+        let entryCount: UInt64
+        let centralDirOffset: UInt64
+        let centralDirSize: UInt64
+        let data: Data
+    }
+
+    static func readCentralDirectory(at url: URL) -> CentralDirectorySlice? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
 
@@ -326,6 +330,46 @@ enum InProcessZipReader {
               let cdData = try? handle.read(upToCount: Int(centralDirSize)),
               cdData.count == Int(centralDirSize)
         else { return nil }
+
+        return CentralDirectorySlice(
+            entryCount: entryCount,
+            centralDirOffset: centralDirOffset,
+            centralDirSize: centralDirSize,
+            data: cdData
+        )
+    }
+
+    static func readCentralDirectoryRawNames(at url: URL) -> [Data]? {
+        guard let cd = readCentralDirectory(at: url) else { return nil }
+        let cdData = cd.data
+        var results: [Data] = []
+        results.reserveCapacity(Int(min(cd.entryCount, 100_000)))
+        var cursor = 0
+
+        while cursor + 46 <= cdData.count {
+            guard readUInt32LE(cdData, at: cursor) == centralDirSignature else { break }
+            let nameLen = Int(readUInt16LE(cdData, at: cursor + 28))
+            let extraLen = Int(readUInt16LE(cdData, at: cursor + 30))
+            let commentLen = Int(readUInt16LE(cdData, at: cursor + 32))
+
+            let nameStart = cursor + 46
+            let nameEnd = nameStart + nameLen
+            guard nameEnd <= cdData.count else { break }
+
+            results.append(cdData.subdata(in: nameStart..<nameEnd))
+            cursor = nameEnd + extraLen + commentLen
+        }
+
+        return results
+    }
+
+    static func readContents(
+        at url: URL,
+        filenameEncoding: FilenameEncoding = .automatic
+    ) -> ArchiveContents? {
+        guard let cd = readCentralDirectory(at: url) else { return nil }
+        let entryCount = cd.entryCount
+        let cdData = cd.data
 
         var flatEntries: [ArchiveEntry] = []
         flatEntries.reserveCapacity(Int(min(entryCount, 100_000)))

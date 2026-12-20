@@ -73,23 +73,6 @@ public struct FileChecksumResult: Sendable, Equatable, Identifiable {
     }
 }
 
-private final class AtomicCancellationFlag: @unchecked Sendable {
-    private let lock = NSLock()
-    private var cancelled = false
-
-    func cancel() {
-        lock.lock()
-        cancelled = true
-        lock.unlock()
-    }
-
-    var isCancelled: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return cancelled
-    }
-}
-
 public extension ArchiveEngine {
     func testArchive(
         at url: URL,
@@ -179,7 +162,7 @@ public extension ArchiveEngine {
         algorithm: ChecksumAlgorithm = .all,
         onProgress: (@Sendable (OperationProgress) -> Void)? = nil
     ) async throws -> [FileChecksumResult] {
-        let cancelFlag = AtomicCancellationFlag()
+        let cancelFlag = Locked(false)
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 DispatchQueue.global(qos: .userInitiated).async {
@@ -197,14 +180,14 @@ public extension ArchiveEngine {
                 }
             }
         } onCancel: {
-            cancelFlag.cancel()
+            cancelFlag.value = true
         }
     }
 
     private static func computeChecksumsSync(
         for urls: [URL],
         algorithm: ChecksumAlgorithm,
-        cancelFlag: AtomicCancellationFlag,
+        cancelFlag: Locked<Bool>,
         onProgress: (@Sendable (OperationProgress) -> Void)?
     ) throws -> [FileChecksumResult] {
         let fm = FileManager.default
@@ -226,7 +209,7 @@ public extension ArchiveEngine {
         let chunkSize = 256 * 1024
 
         for fileURL in targetFiles {
-            if cancelFlag.isCancelled { throw CancellationError() }
+            if cancelFlag.value { throw CancellationError() }
             let handle = try FileHandle(forReadingFrom: fileURL)
             defer { try? handle.close() }
 
@@ -237,7 +220,7 @@ public extension ArchiveEngine {
             let entryName = fileURL.lastPathComponent
 
             while true {
-                if cancelFlag.isCancelled { throw CancellationError() }
+                if cancelFlag.value { throw CancellationError() }
                 let data = try handle.read(upToCount: chunkSize) ?? Data()
                 if data.isEmpty { break }
 

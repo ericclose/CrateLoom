@@ -465,7 +465,7 @@ public struct ArchiveEngine: Sendable {
         // stream in-process and abort decompression the instant `entryPath` is extracted
         // instead of decompressing the entire archive to EOF via `7zz x -so | 7zz x -si`.
         if format.isCompressedTar {
-            let cancelledBox = LockedBoolBox()
+            let cancelledBox = Locked(false)
             let extractedURL: URL? = try await withTaskCancellationHandler {
                 try await Task.detached(priority: .userInitiated) {
                     try InProcessTarReader.extractSingleEntryStreaming(
@@ -473,12 +473,12 @@ public struct ArchiveEngine: Sendable {
                         from: archiveURL,
                         format: format,
                         to: destinationDirectory,
-                        isCancelled: { cancelledBox.get() || Task.isCancelled },
+                        isCancelled: { cancelledBox.value || Task.isCancelled },
                         onProgress: onProgress
                     )
                 }.value
             } onCancel: {
-                cancelledBox.set(true)
+                cancelledBox.value = true
             }
             if let extractedURL {
                 return extractedURL
@@ -992,22 +992,5 @@ final class ZstdProgressTracker: @unchecked Sendable {
         guard clamped != lastPercentage else { return nil }
         lastPercentage = clamped
         return CompressionProgress(percentage: clamped, currentEntry: entryName)
-    }
-}
-
-private final class LockedBoolBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value = false
-
-    func get() -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return value
-    }
-
-    func set(_ newValue: Bool) {
-        lock.lock()
-        value = newValue
-        lock.unlock()
     }
 }

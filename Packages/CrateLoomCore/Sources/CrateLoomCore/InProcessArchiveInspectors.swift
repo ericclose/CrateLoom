@@ -89,6 +89,286 @@ enum InProcessTarReader {
         }
     }
 
+    /// Shared TAR header, checksum, base-256 size, PAX (`x`), and GNU LongName (`L`) decoder
+    /// used by full buffered listing, streaming Quick Look listing, and single-Entry streaming extraction.
+    private struct TarHeaderDecoder {
+        enum DecodedHeader {
+            case endOfArchive
+            case invalidChecksum
+            case invalidSize
+            case extensionRecord(kind: UInt8, payloadSize: UInt64)
+            case skipRecord(payloadSize: UInt64)
+            case entry(entry: ArchiveEntry?, skipSize: UInt64)
+        }
+
+        private var pendingLongName: String?
+        private var pendingPaxPath: String?
+        private var pendingPaxSize: UInt64?
+
+        mutating func applyExtensionPayload(kind: UInt8, data: Data) {
+            if kind == 0x4C { // 'L' — GNU LongName
+                let trimmed = InProcessTarReader.trimTrailingNULs(data)
+                let decoded = String(data: trimmed, encoding: .utf8)
+                    ?? String(data: trimmed, encoding: .isoLatin1)
+                    ?? ""
+                if !decoded.isEmpty {
+                    pendingLongName = decoded
+                }
+            } else if kind == 0x78 { // 'x' — PAX Extended Header
+                let pax = InProcessTarReader.parsePaxRecords(data)
+                if let paxPath = pax["path"], !paxPath.isEmpty {
+                    pendingPaxPath = paxPath
+                }
+                if let paxSizeString = pax["size"], let paxSize = UInt64(paxSizeString) {
+                    pendingPaxSize = paxSize
+                }
+            }
+        }
+
+        mutating func decodeHeader(_ header: Data) -> DecodedHeader {
+            if InProcessTarReader.isAllZero(header) {
+                return .endOfArchive
+            }
+            guard InProcessTarReader.verifyChecksum(header) else {
+                return .invalidChecksum
+            }
+            guard let headerSize = InProcessTarReader.parseSize(header, range: 124..<136) else {
+                return .invalidSize
+            }
+
+            let typeflag = header[156]
+            if typeflag == 0x4C || typeflag == 0x78 { // 'L' GNU LongName, 'x' PAX Extended Header
+                return .extensionRecord(kind: typeflag, payloadSize: headerSize)
+            }
+            if typeflag == 0x67 || typeflag == 0x4B || typeflag == 0x56 { // 'g' PAX global, 'K' GNU LongLink, 'V' volume
+                return .skipRecord(payloadSize: headerSize)
+            }
+
+            let mtime = InProcessTarReader.parseSize(header, range: 136..<148)
+                .flatMap { $0 > 0 ? Date(timeIntervalSince1970: TimeInterval($0)) : nil }
+            let effectiveSize = pendingPaxSize ?? headerSize
+            let rawPath: String
+            if let paxPath = pendingPaxPath {
+                rawPath = paxPath
+            } else if let longName = pendingLongName {
+                rawPath = longName
+            } else {
+                let name = InProcessTarReader.readCString(header, range: 0..<100)
+                // Only POSIX ustar ("ustar\0") stores a path prefix at 345..<500; GNU tar ("ustar ") uses those bytes for atime/ctime/sparse.
+                let prefix = InProcessTarReader.isPosixUstar(header)
+                    ? InProcessTarReader.readCString(header, range: 345..<500)
+                    : ""
+                rawPath = prefix.isEmpty ? name : "\(prefix)/\(name)"
+            }
+
+            pendingLongName = nil
+            pendingPaxPath = nil
+            pendingPaxSize = nil
+
+            let isDirectory = (typeflag == 0x35) || rawPath.hasSuffix("/") // '5' == directory
+            let cleanPath = InProcessTarReader.normalizeTarPath(rawPath)
+            let entry: ArchiveEntry? = cleanPath.isEmpty ? nil : ArchiveEntry(
+                path: cleanPath,
+                name: (cleanPath as NSString).lastPathComponent,
+                isDirectory: isDirectory,
+                uncompressedSize: isDirectory ? 0 : effectiveSize,
+                compressedSize: nil,
+                modifiedDate: mtime,
+                isEncrypted: false
+            )
+            return .entry(entry: entry, skipSize: isDirectory ? 0 : effectiveSize)
+        }
+    }
+
+    /// Shared chunk-driven TAR stream state machine used by both Quick Look streaming
+    /// (`readStreamingContents`) and single-Entry streaming extraction (`extractSingleEntryStreaming`).
+    private struct TarStreamParser {
+        enum EntryAction {
+            case skip
+            case streamPayload
+            case stop
+        }
+
+        private enum State {
+            case readingHeader
+            case readingMetadata(kind: UInt8, remaining: Int, padding: UInt64, buffer: Data)
+            case skippingBytes(remaining: UInt64)
+            case streamingPayload(remaining: UInt64, padding: UInt64)
+        }
+
+        private var state: State = .readingHeader
+        private var headerBuffer = Data()
+        private var decoder = TarHeaderDecoder()
+
+        private(set) var sawValidHeader = false
+        private(set) var sawZeroBlock = false
+        private(set) var parseFailed = false
+        private(set) var hitScanLimit = false
+        private var scannedCount = 0
+
+        init() {
+            headerBuffer.reserveCapacity(InProcessTarReader.blockSize)
+        }
+
+        mutating func consume(
+            chunk: Data,
+            shouldStop: () -> Bool = { false },
+            onEntry: (ArchiveEntry?) -> EntryAction,
+            onPayloadSlice: (Data.SubSequence) -> Bool = { _ in true },
+            onPayloadComplete: () -> Bool = { true }
+        ) -> Bool {
+            var offset = 0
+            let chunkCount = chunk.count
+
+            while offset < chunkCount {
+                if shouldStop() { return false }
+
+                switch state {
+                case .skippingBytes(let remaining):
+                    let avail = UInt64(chunkCount - offset)
+                    if avail >= remaining {
+                        offset += Int(remaining)
+                        state = .readingHeader
+                    } else {
+                        offset = chunkCount
+                        state = .skippingBytes(remaining: remaining - avail)
+                    }
+
+                case .streamingPayload(let remaining, let padding):
+                    let avail = UInt64(chunkCount - offset)
+                    let take = Int(min(remaining, avail))
+                    if take > 0 {
+                        guard onPayloadSlice(chunk[offset..<(offset + take)]) else { return false }
+                        offset += take
+                    }
+                    let newRemaining = remaining - UInt64(take)
+                    if newRemaining == 0 {
+                        guard onPayloadComplete() else {
+                            state = .readingHeader
+                            return false
+                        }
+                        state = padding > 0 ? .skippingBytes(remaining: padding) : .readingHeader
+                    } else {
+                        state = .streamingPayload(remaining: newRemaining, padding: padding)
+                    }
+
+                case .readingMetadata(let kindByte, let remaining, let padding, var buffer):
+                    let take = min(remaining, chunkCount - offset)
+                    if take > 0 {
+                        buffer.append(chunk[offset..<(offset + take)])
+                        offset += take
+                    }
+                    let newRemaining = remaining - take
+                    if newRemaining == 0 {
+                        decoder.applyExtensionPayload(kind: kindByte, data: buffer)
+                        state = padding > 0 ? .skippingBytes(remaining: padding) : .readingHeader
+                    } else {
+                        state = .readingMetadata(kind: kindByte, remaining: newRemaining, padding: padding, buffer: buffer)
+                    }
+
+                case .readingHeader:
+                    let needed = InProcessTarReader.blockSize - headerBuffer.count
+                    let take = min(needed, chunkCount - offset)
+                    headerBuffer.append(chunk[offset..<(offset + take)])
+                    offset += take
+
+                    guard headerBuffer.count == InProcessTarReader.blockSize else { continue }
+                    let header = headerBuffer
+                    headerBuffer.removeAll(keepingCapacity: true)
+
+                    switch decoder.decodeHeader(header) {
+                    case .endOfArchive:
+                        sawZeroBlock = true
+                        return false
+
+                    case .invalidChecksum, .invalidSize:
+                        if !sawValidHeader { parseFailed = true }
+                        return false
+
+                    case .extensionRecord(let kindByte, let payloadSize):
+                        sawValidHeader = true
+                        scannedCount += 1
+                        if scannedCount > InProcessTarReader.maxScannedEntries {
+                            hitScanLimit = true
+                            return false
+                        }
+                        guard let padded = InProcessTarReader.paddedByteCount(for: payloadSize) else { return false }
+                        if payloadSize <= UInt64(InProcessTarReader.maxMetadataPayloadBytes) {
+                            if payloadSize == 0 {
+                                state = .readingHeader
+                            } else {
+                                var buf = Data()
+                                buf.reserveCapacity(Int(payloadSize))
+                                state = .readingMetadata(
+                                    kind: kindByte,
+                                    remaining: Int(payloadSize),
+                                    padding: padded - payloadSize,
+                                    buffer: buf
+                                )
+                            }
+                        } else if padded > 0 {
+                            state = .skippingBytes(remaining: padded)
+                        }
+
+                    case .skipRecord(let payloadSize):
+                        sawValidHeader = true
+                        scannedCount += 1
+                        if scannedCount > InProcessTarReader.maxScannedEntries {
+                            hitScanLimit = true
+                            return false
+                        }
+                        guard let padded = InProcessTarReader.paddedByteCount(for: payloadSize) else { return false }
+                        if padded > 0 {
+                            state = .skippingBytes(remaining: padded)
+                        }
+
+                    case .entry(let entry, let skipSize):
+                        sawValidHeader = true
+                        scannedCount += 1
+                        if scannedCount > InProcessTarReader.maxScannedEntries {
+                            hitScanLimit = true
+                            return false
+                        }
+                        guard let padded = InProcessTarReader.paddedByteCount(for: skipSize) else { return false }
+                        switch onEntry(entry) {
+                        case .stop:
+                            return false
+                        case .streamPayload:
+                            if skipSize == 0 {
+                                guard onPayloadComplete() else { return false }
+                            } else {
+                                state = .streamingPayload(remaining: skipSize, padding: padded - skipSize)
+                            }
+                        case .skip:
+                            if padded > 0 {
+                                state = .skippingBytes(remaining: padded)
+                            }
+                        }
+                    }
+                }
+            }
+            return true
+        }
+    }
+
+    private static func compressionKind(for format: ArchiveFormat) -> InProcessStreamingDecompressor.CompressionKind? {
+        switch format {
+        case .tarGz: return .gzip
+        case .tarBz2: return .bzip2
+        case .tarXz: return .xz
+        case .tarZst: return .zstd
+        default: return nil
+        }
+    }
+
+    private static func paddedByteCount(for payloadSize: UInt64) -> UInt64? {
+        guard payloadSize > 0 else { return 0 }
+        let remainder = payloadSize % UInt64(blockSize)
+        let padding = remainder == 0 ? 0 : (UInt64(blockSize) - remainder)
+        let (padded, overflow) = payloadSize.addingReportingOverflow(padding)
+        return overflow ? nil : padded
+    }
+
     static func readContents(
         at url: URL,
         filenameEncoding: FilenameEncoding = .automatic
@@ -105,10 +385,8 @@ enum InProcessTarReader {
         guard (try? handle.seek(toOffset: 0)) != nil else { return nil }
 
         var reader = BufferedFileReader(handle: handle, fileSize: fileSize)
+        var decoder = TarHeaderDecoder()
         var flatEntries: [ArchiveEntry] = []
-        var pendingLongName: String?
-        var pendingPaxPath: String?
-        var pendingPaxSize: UInt64?
         var sawValidHeader = false
         var sawZeroBlock = false
         var scannedCount = 0
@@ -118,119 +396,59 @@ enum InProcessTarReader {
                 break
             }
 
-            if isAllZero(header) {
-                // End-of-archive marker (standard TAR ends with two 512-byte zero blocks).
+            switch decoder.decodeHeader(header) {
+            case .endOfArchive:
                 sawZeroBlock = true
                 break
-            }
 
-            guard verifyChecksum(header) else {
-                // If we haven't seen any valid TAR header, this isn't a valid TAR file.
+            case .invalidChecksum:
                 return sawValidHeader
                     ? ArchiveContents(url: url, format: .tar, filenameEncoding: filenameEncoding, rootEntries: EntryTreeBuilder.build(from: flatEntries))
                     : nil
-            }
-            sawValidHeader = true
-            scannedCount += 1
 
-            guard let headerSize = parseSize(header, range: 124..<136) else { return nil }
-            let typeflag = header[156]
-            let mtime = parseSize(header, range: 136..<148).flatMap { $0 > 0 ? Date(timeIntervalSince1970: TimeInterval($0)) : nil }
+            case .invalidSize:
+                return nil
 
-            // Handle metadata extension headers first.
-            if typeflag == 0x4C { // 'L' — GNU LongName
+            case .extensionRecord(let kind, let payloadSize):
+                sawValidHeader = true
+                scannedCount += 1
                 let payloadStart = reader.offset
-                if headerSize <= UInt64(maxMetadataPayloadBytes),
-                   let payload = reader.readExact(Int(headerSize))
+                if payloadSize <= UInt64(maxMetadataPayloadBytes),
+                   let payload = reader.readExact(Int(payloadSize))
                 {
-                    let trimmed = trimTrailingNULs(payload)
-                    let decoded = String(data: trimmed, encoding: .utf8)
-                        ?? String(data: trimmed, encoding: .isoLatin1)
-                        ?? ""
-                    if !decoded.isEmpty {
-                        pendingLongName = decoded
-                    }
+                    decoder.applyExtensionPayload(kind: kind, data: payload)
                 }
-                guard let nextOffset = advancePastPayload(from: payloadStart, payloadSize: headerSize, fileSize: fileSize),
+                guard let nextOffset = advancePastPayload(from: payloadStart, payloadSize: payloadSize, fileSize: fileSize),
+                      reader.seek(to: nextOffset)
+                else {
+                    break
+                }
+                continue
+
+            case .skipRecord(let payloadSize):
+                sawValidHeader = true
+                scannedCount += 1
+                guard let nextOffset = advancePastPayload(from: reader.offset, payloadSize: payloadSize, fileSize: fileSize),
+                      reader.seek(to: nextOffset)
+                else {
+                    break
+                }
+                continue
+
+            case .entry(let entry, let skipSize):
+                sawValidHeader = true
+                scannedCount += 1
+                if let entry {
+                    flatEntries.append(entry)
+                }
+                guard let nextOffset = advancePastPayload(from: reader.offset, payloadSize: skipSize, fileSize: fileSize),
                       reader.seek(to: nextOffset)
                 else {
                     break
                 }
                 continue
             }
-
-            if typeflag == 0x78 { // 'x' — PAX Extended Header for next entry
-                let payloadStart = reader.offset
-                if headerSize <= UInt64(maxMetadataPayloadBytes),
-                   let payload = reader.readExact(Int(headerSize))
-                {
-                    let pax = parsePaxRecords(payload)
-                    if let paxPath = pax["path"], !paxPath.isEmpty {
-                        pendingPaxPath = paxPath
-                    }
-                    if let paxSizeString = pax["size"], let paxSize = UInt64(paxSizeString) {
-                        pendingPaxSize = paxSize
-                    }
-                }
-                guard let nextOffset = advancePastPayload(from: payloadStart, payloadSize: headerSize, fileSize: fileSize),
-                      reader.seek(to: nextOffset)
-                else {
-                    break
-                }
-                continue
-            }
-
-            if typeflag == 0x67 || typeflag == 0x4B || typeflag == 0x56 { // 'g' PAX global, 'K' GNU LongLink, 'V' volume
-                guard let nextOffset = advancePastPayload(from: reader.offset, payloadSize: headerSize, fileSize: fileSize),
-                      reader.seek(to: nextOffset)
-                else {
-                    break
-                }
-                continue
-            }
-
-            let effectiveSize = pendingPaxSize ?? headerSize
-            let rawPath: String
-            if let paxPath = pendingPaxPath {
-                rawPath = paxPath
-            } else if let longName = pendingLongName {
-                rawPath = longName
-            } else {
-                let name = readCString(header, range: 0..<100)
-                // Only POSIX ustar ("ustar\0") stores a path prefix at 345..<500; GNU tar ("ustar ") uses those bytes for atime/ctime/sparse.
-                let prefix = isPosixUstar(header) ? readCString(header, range: 345..<500) : ""
-                rawPath = prefix.isEmpty ? name : "\(prefix)/\(name)"
-            }
-
-            pendingLongName = nil
-            pendingPaxPath = nil
-            pendingPaxSize = nil
-
-            let isDirectory = (typeflag == 0x35) || rawPath.hasSuffix("/") // '5' == directory
-            let cleanPath = normalizeTarPath(rawPath)
-
-            if !cleanPath.isEmpty {
-                let name = (cleanPath as NSString).lastPathComponent
-                flatEntries.append(
-                    ArchiveEntry(
-                        path: cleanPath,
-                        name: name,
-                        isDirectory: isDirectory,
-                        uncompressedSize: isDirectory ? 0 : effectiveSize,
-                        compressedSize: nil,
-                        modifiedDate: mtime,
-                        isEncrypted: false
-                    )
-                )
-            }
-
-            // Advance past payload data (using effectiveSize in case PAX overrode an 8GB+ size).
-            let skipSize = isDirectory ? 0 : effectiveSize
-            guard let nextOffset = advancePastPayload(from: reader.offset, payloadSize: skipSize, fileSize: fileSize),
-                  reader.seek(to: nextOffset)
-            else {
-                break
-            }
+            break
         }
 
         guard sawValidHeader || (sawZeroBlock && fileSize % UInt64(blockSize) == 0) else {
@@ -246,7 +464,7 @@ enum InProcessTarReader {
     }
 
     /// Streams compressed TAR Archives (`.tar.gz`, `.tar.bz2`, `.tar.xz`, `.tar.zst`)
-    /// in 64 KB chunks with an early-stop budget (`maxEntries` or `timeBudgetSeconds`)
+    /// with an early-stop budget (`maxEntries` or `timeBudgetSeconds`)
     /// so arbitrarily large compressed TAR files never stall Finder Quick Look.
     static func readStreamingContents(
         at url: URL,
@@ -254,215 +472,42 @@ enum InProcessTarReader {
         maxEntries: Int = ArchiveQuickLookSummaryBuilder.defaultMaxEntries,
         timeBudgetSeconds: TimeInterval = 1.5
     ) -> (contents: ArchiveContents, isPartial: Bool)? {
-        let kind: InProcessStreamingDecompressor.CompressionKind
-        switch format {
-        case .tarGz: kind = .gzip
-        case .tarBz2: kind = .bzip2
-        case .tarXz: kind = .xz
-        case .tarZst: kind = .zstd
-        default: return nil
-        }
-
-        enum StreamState {
-            case readingHeader
-            case readingMetadata(kind: UInt8, remaining: Int, padding: Int, buffer: Data)
-            case skippingBytes(remaining: UInt64)
-        }
+        guard let kind = compressionKind(for: format) else { return nil }
 
         let startTime = Date()
         let entryStopThreshold = max(1, maxEntries)
-        var state: StreamState = .readingHeader
-        var headerBuffer = Data()
-        headerBuffer.reserveCapacity(blockSize)
-
+        var parser = TarStreamParser()
         var flatEntries: [ArchiveEntry] = []
-        var pendingLongName: String?
-        var pendingPaxPath: String?
-        var pendingPaxSize: UInt64?
-        var sawValidHeader = false
-        var sawZeroBlock = false
         var isPartial = false
-        var parseFailed = false
-        var scannedCount = 0
 
         let ok = InProcessStreamingDecompressor.streamDecompress(url: url, kind: kind) { chunk in
-            var offset = 0
-            let chunkCount = chunk.count
-
-            while offset < chunkCount {
-                if Date().timeIntervalSince(startTime) >= timeBudgetSeconds {
-                    isPartial = true
-                    return false
-                }
-
-                switch state {
-                case .skippingBytes(let remaining):
-                    let avail = UInt64(chunkCount - offset)
-                    if avail >= remaining {
-                        offset += Int(remaining)
-                        state = .readingHeader
-                    } else {
-                        offset = chunkCount
-                        state = .skippingBytes(remaining: remaining - avail)
-                    }
-
-                case .readingMetadata(let kindByte, let remaining, let padding, var buffer):
-                    let take = min(remaining, chunkCount - offset)
-                    if take > 0 {
-                        buffer.append(chunk[offset..<(offset + take)])
-                        offset += take
-                    }
-                    let newRemaining = remaining - take
-                    if newRemaining == 0 {
-                        if kindByte == 0x4C { // 'L' GNU LongName
-                            let trimmed = trimTrailingNULs(buffer)
-                            let decoded = String(data: trimmed, encoding: .utf8)
-                                ?? String(data: trimmed, encoding: .isoLatin1)
-                                ?? ""
-                            if !decoded.isEmpty {
-                                pendingLongName = decoded
-                            }
-                        } else if kindByte == 0x78 { // 'x' PAX Extended Header
-                            let pax = parsePaxRecords(buffer)
-                            if let paxPath = pax["path"], !paxPath.isEmpty {
-                                pendingPaxPath = paxPath
-                            }
-                            if let paxSizeString = pax["size"], let paxSize = UInt64(paxSizeString) {
-                                pendingPaxSize = paxSize
-                            }
-                        }
-                        if padding > 0 {
-                            state = .skippingBytes(remaining: UInt64(padding))
-                        } else {
-                            state = .readingHeader
-                        }
-                    } else {
-                        state = .readingMetadata(kind: kindByte, remaining: newRemaining, padding: padding, buffer: buffer)
-                    }
-
-                case .readingHeader:
-                    let needed = blockSize - headerBuffer.count
-                    let take = min(needed, chunkCount - offset)
-                    headerBuffer.append(chunk[offset..<(offset + take)])
-                    offset += take
-
-                    guard headerBuffer.count == blockSize else { continue }
-                    let header = headerBuffer
-                    headerBuffer.removeAll(keepingCapacity: true)
-
-                    if isAllZero(header) {
-                        sawZeroBlock = true
-                        return false
-                    }
-
-                    guard verifyChecksum(header) else {
-                        if !sawValidHeader {
-                            parseFailed = true
-                        }
-                        return false
-                    }
-                    guard let headerSize = parseSize(header, range: 124..<136) else {
-                        if !sawValidHeader {
-                            parseFailed = true
-                        }
-                        return false
-                    }
-                    sawValidHeader = true
-                    scannedCount += 1
-                    if scannedCount > maxScannedEntries {
+            parser.consume(
+                chunk: chunk,
+                shouldStop: {
+                    if Date().timeIntervalSince(startTime) >= timeBudgetSeconds {
                         isPartial = true
-                        return false
+                        return true
                     }
-                    let typeflag = header[156]
-                    let mtime = parseSize(header, range: 136..<148).flatMap { $0 > 0 ? Date(timeIntervalSince1970: TimeInterval($0)) : nil }
-
-                    let remainder = headerSize % UInt64(blockSize)
-                    let padding = remainder == 0 ? 0 : (UInt64(blockSize) - remainder)
-                    let (paddedSize, paddedOverflow) = headerSize.addingReportingOverflow(padding)
-                    guard !paddedOverflow else {
-                        return false
-                    }
-
-                    if typeflag == 0x4C || typeflag == 0x78 { // 'L' or 'x'
-                        if headerSize <= UInt64(maxMetadataPayloadBytes) {
-                            if headerSize == 0 {
-                                state = .readingHeader
-                            } else {
-                                var buf = Data()
-                                buf.reserveCapacity(Int(headerSize))
-                                state = .readingMetadata(
-                                    kind: typeflag,
-                                    remaining: Int(headerSize),
-                                    padding: Int(padding),
-                                    buffer: buf
-                                )
-                            }
-                        } else if paddedSize > 0 {
-                            state = .skippingBytes(remaining: paddedSize)
-                        }
-                        continue
-                    }
-
-                    if typeflag == 0x67 || typeflag == 0x4B || typeflag == 0x56 {
-                        if paddedSize > 0 {
-                            state = .skippingBytes(remaining: paddedSize)
-                        }
-                        continue
-                    }
-
-                    let effectiveSize = pendingPaxSize ?? headerSize
-                    let rawPath: String
-                    if let paxPath = pendingPaxPath {
-                        rawPath = paxPath
-                    } else if let longName = pendingLongName {
-                        rawPath = longName
-                    } else {
-                        let name = readCString(header, range: 0..<100)
-                        let prefix = isPosixUstar(header) ? readCString(header, range: 345..<500) : ""
-                        rawPath = prefix.isEmpty ? name : "\(prefix)/\(name)"
-                    }
-
-                    pendingLongName = nil
-                    pendingPaxPath = nil
-                    pendingPaxSize = nil
-
-                    let isDirectory = (typeflag == 0x35) || rawPath.hasSuffix("/")
-                    let cleanPath = normalizeTarPath(rawPath)
-
-                    if !cleanPath.isEmpty {
+                    return false
+                },
+                onEntry: { entry in
+                    if let entry {
                         if flatEntries.count >= entryStopThreshold {
-                            // We have already collected `maxEntries` entries and discovered at least one more.
+                            // Already collected `maxEntries` entries and discovered at least one more.
                             isPartial = true
-                            return false
+                            return .stop
                         }
-                        let name = (cleanPath as NSString).lastPathComponent
-                        flatEntries.append(
-                            ArchiveEntry(
-                                path: cleanPath,
-                                name: name,
-                                isDirectory: isDirectory,
-                                uncompressedSize: isDirectory ? 0 : effectiveSize,
-                                compressedSize: nil,
-                                modifiedDate: mtime,
-                                isEncrypted: false
-                            )
-                        )
+                        flatEntries.append(entry)
                     }
-
-                    let skipSize = isDirectory ? 0 : effectiveSize
-                    let skipRem = skipSize % UInt64(blockSize)
-                    let skipPad = skipRem == 0 ? 0 : (UInt64(blockSize) - skipRem)
-                    let (skipTotal, skipOverflow) = skipSize.addingReportingOverflow(skipPad)
-                    guard !skipOverflow else { return false }
-                    if skipTotal > 0 {
-                        state = .skippingBytes(remaining: skipTotal)
-                    }
+                    return .skip
                 }
-            }
-            return true
+            )
         }
 
-        guard ok, !parseFailed, (sawValidHeader || sawZeroBlock) else {
+        if parser.hitScanLimit {
+            isPartial = true
+        }
+        guard ok, !parser.parseFailed, (parser.sawValidHeader || parser.sawZeroBlock) else {
             return nil
         }
 
@@ -491,14 +536,7 @@ enum InProcessTarReader {
         isCancelled: () -> Bool = { false },
         onProgress: ((OperationProgress) -> Void)? = nil
     ) throws -> URL? {
-        let kind: InProcessStreamingDecompressor.CompressionKind
-        switch format {
-        case .tarGz: kind = .gzip
-        case .tarBz2: kind = .bzip2
-        case .tarXz: kind = .xz
-        case .tarZst: kind = .zstd
-        default: return nil
-        }
+        guard let kind = compressionKind(for: format) else { return nil }
 
         let targetPath = normalizeTarPath(entryPath)
         guard !targetPath.isEmpty else { return nil }
@@ -507,35 +545,22 @@ enum InProcessTarReader {
         let destURL = destinationDirectory.appendingPathComponent(targetPath).standardizedFileURL
         guard destURL.path.hasPrefix(rootPrefix) else { return nil }
 
-        enum ExtractState {
-            case readingHeader
-            case readingMetadata(kind: UInt8, remaining: Int, padding: Int, buffer: Data)
-            case skippingBytes(remaining: UInt64)
-            case extractingTarget(remaining: UInt64, handle: FileHandle)
-        }
-
-        var state: ExtractState = .readingHeader
-        var headerBuffer = Data()
-        headerBuffer.reserveCapacity(blockSize)
-
-        var pendingLongName: String?
-        var pendingPaxPath: String?
-        var pendingPaxSize: UInt64?
+        var parser = TarStreamParser()
+        var activeHandle: FileHandle?
         var extracted = false
         var wasCancelled = false
         var writeError: Error?
         var lastReportedPct = -1
 
-        func cleanupActiveHandle() {
-            if case .extractingTarget(_, let handle) = state {
+        defer {
+            if let handle = activeHandle {
                 try? handle.close()
-                state = .readingHeader
+                activeHandle = nil
             }
             if !extracted {
                 try? FileManager.default.removeItem(at: destURL)
             }
         }
-        defer { cleanupActiveHandle() }
 
         let ok = InProcessStreamingDecompressor.streamDecompress(
             url: archiveURL,
@@ -553,186 +578,57 @@ enum InProcessTarReader {
                 wasCancelled = true
                 return false
             }
-
-            var offset = 0
-            let chunkCount = chunk.count
-
-            while offset < chunkCount {
-                if isCancelled() {
-                    wasCancelled = true
+            return parser.consume(
+                chunk: chunk,
+                shouldStop: {
+                    if isCancelled() {
+                        wasCancelled = true
+                        return true
+                    }
                     return false
-                }
-
-                switch state {
-                case .skippingBytes(let remaining):
-                    let avail = UInt64(chunkCount - offset)
-                    if avail >= remaining {
-                        offset += Int(remaining)
-                        state = .readingHeader
-                    } else {
-                        offset = chunkCount
-                        state = .skippingBytes(remaining: remaining - avail)
+                },
+                onEntry: { entry in
+                    guard let entry, !entry.isDirectory, entry.path == targetPath else {
+                        return .skip
                     }
-
-                case .extractingTarget(let remaining, let handle):
-                    let avail = UInt64(chunkCount - offset)
-                    let take = Int(min(remaining, avail))
-                    if take > 0 {
-                        do {
-                            try handle.write(contentsOf: chunk[offset..<(offset + take)])
-                        } catch {
-                            writeError = error
-                            return false
+                    do {
+                        try FileManager.default.createDirectory(
+                            at: destURL.deletingLastPathComponent(),
+                            withIntermediateDirectories: true
+                        )
+                        if FileManager.default.fileExists(atPath: destURL.path) {
+                            try FileManager.default.removeItem(at: destURL)
                         }
-                        offset += take
+                        FileManager.default.createFile(atPath: destURL.path, contents: nil)
+                        if entry.uncompressedSize > 0 {
+                            activeHandle = try FileHandle(forWritingTo: destURL)
+                        }
+                        return .streamPayload
+                    } catch {
+                        writeError = error
+                        return .stop
                     }
-                    let newRemaining = remaining - UInt64(take)
-                    if newRemaining == 0 {
+                },
+                onPayloadSlice: { slice in
+                    guard let handle = activeHandle else { return false }
+                    do {
+                        try handle.write(contentsOf: slice)
+                        return true
+                    } catch {
+                        writeError = error
+                        return false
+                    }
+                },
+                onPayloadComplete: {
+                    if let handle = activeHandle {
                         try? handle.close()
-                        state = .readingHeader
-                        extracted = true
-                        onProgress?(OperationProgress(percentage: 100, currentEntry: targetPath))
-                        return false // STOP DECOMPRESSION IMMEDIATELY!
-                    } else {
-                        state = .extractingTarget(remaining: newRemaining, handle: handle)
+                        activeHandle = nil
                     }
-
-                case .readingMetadata(let kindByte, let remaining, let padding, var buffer):
-                    let take = min(remaining, chunkCount - offset)
-                    if take > 0 {
-                        buffer.append(chunk[offset..<(offset + take)])
-                        offset += take
-                    }
-                    let newRemaining = remaining - take
-                    if newRemaining == 0 {
-                        if kindByte == 0x4C {
-                            let trimmed = trimTrailingNULs(buffer)
-                            let decoded = String(data: trimmed, encoding: .utf8)
-                                ?? String(data: trimmed, encoding: .isoLatin1)
-                                ?? ""
-                            if !decoded.isEmpty {
-                                pendingLongName = decoded
-                            }
-                        } else if kindByte == 0x78 {
-                            let pax = parsePaxRecords(buffer)
-                            if let paxPath = pax["path"], !paxPath.isEmpty {
-                                pendingPaxPath = paxPath
-                            }
-                            if let paxSizeString = pax["size"], let paxSize = UInt64(paxSizeString) {
-                                pendingPaxSize = paxSize
-                            }
-                        }
-                        state = padding > 0 ? .skippingBytes(remaining: UInt64(padding)) : .readingHeader
-                    } else {
-                        state = .readingMetadata(kind: kindByte, remaining: newRemaining, padding: padding, buffer: buffer)
-                    }
-
-                case .readingHeader:
-                    let needed = blockSize - headerBuffer.count
-                    let take = min(needed, chunkCount - offset)
-                    headerBuffer.append(chunk[offset..<(offset + take)])
-                    offset += take
-
-                    guard headerBuffer.count == blockSize else { continue }
-                    let header = headerBuffer
-                    headerBuffer.removeAll(keepingCapacity: true)
-
-                    if isAllZero(header) {
-                        return false
-                    }
-                    guard verifyChecksum(header),
-                          let headerSize = parseSize(header, range: 124..<136)
-                    else {
-                        return false
-                    }
-
-                    let typeflag = header[156]
-                    let remainder = headerSize % UInt64(blockSize)
-                    let padding = remainder == 0 ? 0 : (UInt64(blockSize) - remainder)
-                    let (paddedSize, paddedOverflow) = headerSize.addingReportingOverflow(padding)
-                    guard !paddedOverflow else { return false }
-
-                    if typeflag == 0x4C || typeflag == 0x78 {
-                        if headerSize <= UInt64(maxMetadataPayloadBytes) {
-                            if headerSize == 0 {
-                                state = .readingHeader
-                            } else {
-                                var buf = Data()
-                                buf.reserveCapacity(Int(headerSize))
-                                state = .readingMetadata(
-                                    kind: typeflag,
-                                    remaining: Int(headerSize),
-                                    padding: Int(padding),
-                                    buffer: buf
-                                )
-                            }
-                        } else if paddedSize > 0 {
-                            state = .skippingBytes(remaining: paddedSize)
-                        }
-                        continue
-                    }
-
-                    if typeflag == 0x67 || typeflag == 0x4B || typeflag == 0x56 {
-                        if paddedSize > 0 {
-                            state = .skippingBytes(remaining: paddedSize)
-                        }
-                        continue
-                    }
-
-                    let effectiveSize = pendingPaxSize ?? headerSize
-                    let rawPath: String
-                    if let paxPath = pendingPaxPath {
-                        rawPath = paxPath
-                    } else if let longName = pendingLongName {
-                        rawPath = longName
-                    } else {
-                        let name = readCString(header, range: 0..<100)
-                        let prefix = isPosixUstar(header) ? readCString(header, range: 345..<500) : ""
-                        rawPath = prefix.isEmpty ? name : "\(prefix)/\(name)"
-                    }
-
-                    pendingLongName = nil
-                    pendingPaxPath = nil
-                    pendingPaxSize = nil
-
-                    let isDirectory = (typeflag == 0x35) || rawPath.hasSuffix("/")
-                    let cleanPath = normalizeTarPath(rawPath)
-
-                    if !isDirectory && cleanPath == targetPath {
-                        do {
-                            try FileManager.default.createDirectory(
-                                at: destURL.deletingLastPathComponent(),
-                                withIntermediateDirectories: true
-                            )
-                            if FileManager.default.fileExists(atPath: destURL.path) {
-                                try FileManager.default.removeItem(at: destURL)
-                            }
-                            FileManager.default.createFile(atPath: destURL.path, contents: nil)
-                            if effectiveSize == 0 {
-                                extracted = true
-                                onProgress?(OperationProgress(percentage: 100, currentEntry: targetPath))
-                                return false
-                            }
-                            let handle = try FileHandle(forWritingTo: destURL)
-                            state = .extractingTarget(remaining: effectiveSize, handle: handle)
-                            continue
-                        } catch {
-                            writeError = error
-                            return false
-                        }
-                    }
-
-                    let skipSize = isDirectory ? 0 : effectiveSize
-                    let skipRem = skipSize % UInt64(blockSize)
-                    let skipPad = skipRem == 0 ? 0 : (UInt64(blockSize) - skipRem)
-                    let (skipTotal, skipOverflow) = skipSize.addingReportingOverflow(skipPad)
-                    guard !skipOverflow else { return false }
-                    if skipTotal > 0 {
-                        state = .skippingBytes(remaining: skipTotal)
-                    }
+                    extracted = true
+                    onProgress?(OperationProgress(percentage: 100, currentEntry: targetPath))
+                    return false // STOP DECOMPRESSION IMMEDIATELY!
                 }
-            }
-            return true
+            )
         }
 
         if wasCancelled {
