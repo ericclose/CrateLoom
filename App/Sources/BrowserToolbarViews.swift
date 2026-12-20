@@ -41,6 +41,14 @@ struct LocalBrowserToolbarContent: View {
         .help("Extract selected Archive(s)")
 
         Button {
+            ArchiveConversionWindowController.shared.present(archiveURLs: selectedArchives.map(\.url))
+        } label: {
+            Label("Convert…", systemImage: "arrow.triangle.2.circlepath")
+        }
+        .disabled(!areAllSelectedArchives)
+        .help("Convert selected Archive(s) to another format")
+
+        Button {
             IntegrityTestWindowController.shared.present(archiveURLs: selectedArchives.map(\.url))
         } label: {
             Label("Test", systemImage: "checkmark.shield")

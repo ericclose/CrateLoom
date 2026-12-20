@@ -108,6 +108,7 @@ final class AppIdleQuitCoordinator {
         var openCount = BrowserWindowController.shared.openWindowCount(excluding: closingWindow)
 
         let standaloneWindows: [NSWindow?] = [
+            ArchiveConversionWindowController.shared.window,
             ChecksumWindowController.shared.window,
             CompressionWindowController.shared.window,
             ExtractionWindowController.shared.window,
@@ -335,6 +336,7 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
         PreviewCache.purgeStaleCaches()
         EditWorkspace.purgeStaleWorkspaces()
         ArchiveDragPromiseDeliverer.purgeStaleStagingDirectories()
+        ArchiveEngine.purgeStaleConversionStagingDirectories()
         NSApplication.shared.servicesProvider = self
         NSUpdateDynamicServices()
         AppIdleQuitCoordinator.shared.startObserving()

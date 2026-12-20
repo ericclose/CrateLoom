@@ -207,6 +207,10 @@ struct BrowserLocalTableView: View {
                 }
             }
 
+            Button("Convert…") {
+                ArchiveConversionWindowController.shared.present(archiveURLs: targetItems.map(\.url))
+            }
+
             Button("Test Integrity") {
                 IntegrityTestWindowController.shared.present(archiveURLs: targetItems.map(\.url))
             }
