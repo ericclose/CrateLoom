@@ -243,6 +243,7 @@ public enum ArchiveEngineError: Error, Equatable, LocalizedError {
     case invalidEntryName(String)
     case passwordRequired(URL)
     case wrongPassword(URL)
+    case unsafeExtractionPath(entryPath: String, reason: String)
     case processFailed(exitCode: Int32, stderr: String)
 
     public var errorDescription: String? {
@@ -271,6 +272,15 @@ public enum ArchiveEngineError: Error, Equatable, LocalizedError {
             return "Password required to open \(url.lastPathComponent)."
         case .wrongPassword(let url):
             return "Incorrect password for \(url.lastPathComponent)."
+        case .unsafeExtractionPath(let entryPath, let reason):
+            return String(
+                format: NSLocalizedString(
+                    "Security error: Archive entry \"%@\" escapes the extraction destination (%@). Extraction aborted.",
+                    comment: "Zip-Slip / unsafe link extraction security error"
+                ),
+                entryPath,
+                reason
+            )
         case .processFailed(let exitCode, let stderr):
             return "7zz exited with code \(exitCode): \(stderr)"
         }
@@ -520,8 +530,38 @@ public struct ArchiveEngine: Sendable {
         if combined.contains("Wrong password") || combined.contains("Cannot open encrypted archive") {
             return passwordProvided ? .wrongPassword(archiveURL) : .passwordRequired(archiveURL)
         }
+        if let unsafe = Self.parseDangerousLinkError(from: combined) {
+            return unsafe
+        }
         let message = stderr.isEmpty ? stdout : stderr
         return .processFailed(exitCode: result.exitCode, stderr: message)
+    }
+
+    private static func parseDangerousLinkError(from output: String) -> ArchiveEngineError? {
+        for rawLine in output.split(whereSeparator: \.isNewline) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            let markers = [
+                "Dangerous link path was ignored :",
+                "Dangerous symbolic link :",
+                "Dangerous link path :"
+            ]
+            for marker in markers {
+                if let range = line.range(of: marker) {
+                    let remainder = line[range.upperBound...].trimmingCharacters(in: .whitespaces)
+                    let parts = remainder.components(separatedBy: " : ")
+                    let entryPath = parts.first?.trimmingCharacters(in: .whitespaces) ?? remainder
+                    let target = parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespaces) : ""
+                    let reason = target.isEmpty
+                        ? "dangerous link target"
+                        : "link target \"\(target)\" escapes destination"
+                    return .unsafeExtractionPath(
+                        entryPath: entryPath.isEmpty ? "unknown" : entryPath,
+                        reason: reason
+                    )
+                }
+            }
+        }
+        return nil
     }
 
     public func compress(

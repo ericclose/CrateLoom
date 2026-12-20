@@ -8,6 +8,8 @@ public enum ExtractionStrategy: Sendable, Equatable {
 }
 
 extension ArchiveEngine {
+    private static let smartExtractionNoiseNames: Set<String> = [".DS_Store", "__MACOSX"]
+
     public func extractAll(
         from archiveURL: URL,
         to destinationDirectory: URL,
@@ -32,11 +34,16 @@ extension ArchiveEngine {
 
             let resolver = ConflictResolver(handler: onConflict)
 
+            // Ignore top-level macOS metadata noise (.DS_Store, __MACOSX) when Smart Extraction
+            // determines whether the Archive has a single top-level Entry or needs an enclosing folder.
+            let meaningfulTopLevel = stagedTopLevel.filter { !Self.smartExtractionNoiseNames.contains($0.lastPathComponent) }
+            let smartCandidates = meaningfulTopLevel.isEmpty ? stagedTopLevel : meaningfulTopLevel
+
             // Smart Extraction wraps only multi-root Archives; Forced-Folder Extraction always wraps in a named folder.
-            let shouldWrapInFolder = strategy == .forcedFolder || stagedTopLevel.count > 1
+            let shouldWrapInFolder = strategy == .forcedFolder || smartCandidates.count > 1
             if !shouldWrapInFolder {
                 var placed: [URL] = []
-                for entryURL in stagedTopLevel {
+                for entryURL in smartCandidates {
                     try Task.checkCancellation()
                     if let finalURL = try await placeStagedEntry(entryURL, into: destinationDirectory, resolver: resolver) {
                         placed.append(finalURL)
@@ -132,7 +139,96 @@ extension ArchiveEngine {
         )
 
         try Task.checkCancellation()
+        try Self.validateExtractedLinks(in: payloadDir)
+        try Task.checkCancellation()
         return try await place(stagingRoot, payloadDir)
+    }
+
+    /// Validates every extracted symbolic link and hardlink inside `payloadDir` before any item is moved
+    /// into the final destination. Throws `ArchiveEngineError.unsafeExtractionPath` if any resolved link
+    /// target escapes `payloadDir` (Zip-Slip / external hardlink protection).
+    static func validateExtractedLinks(in payloadDir: URL) throws {
+        let fm = FileManager.default
+        let canonicalRoot = payloadDir.resolvingSymlinksInPath().standardizedFileURL.path
+        let rootPrefix = canonicalRoot.hasSuffix("/") ? canonicalRoot : canonicalRoot + "/"
+
+        func isWithinRoot(_ path: String) -> Bool {
+            path == canonicalRoot || path.hasPrefix(rootPrefix)
+        }
+
+        func relativeEntryPath(for itemURL: URL) -> String {
+            let itemPath = itemURL.standardizedFileURL.path
+            let rawPrefix = payloadDir.standardizedFileURL.path
+            let prefix = rawPrefix.hasSuffix("/") ? rawPrefix : rawPrefix + "/"
+            if itemPath.hasPrefix(prefix) {
+                return String(itemPath.dropFirst(prefix.count))
+            }
+            let canonicalItem = itemURL.resolvingSymlinksInPath().standardizedFileURL.path
+            if canonicalItem.hasPrefix(rootPrefix) {
+                return String(canonicalItem.dropFirst(rootPrefix.count))
+            }
+            return itemURL.lastPathComponent
+        }
+
+        struct InodeKey: Hashable {
+            let dev: dev_t
+            let ino: ino_t
+        }
+        var hardlinkTracker: [InodeKey: (nlink: UInt64, seen: UInt64, firstEntry: String)] = [:]
+
+        guard let enumerator = fm.enumerator(
+            at: payloadDir,
+            includingPropertiesForKeys: [.isSymbolicLinkKey, .isRegularFileKey],
+            options: []
+        ) else {
+            return
+        }
+
+        for case let itemURL as URL in enumerator {
+            var st = stat()
+            guard lstat(itemURL.path, &st) == 0 else { continue }
+            let fileType = st.st_mode & S_IFMT
+
+            if fileType == S_IFLNK {
+                let entryPath = relativeEntryPath(for: itemURL)
+                let linkTarget = try fm.destinationOfSymbolicLink(atPath: itemURL.path)
+
+                let lexicalResolved: String
+                if linkTarget.hasPrefix("/") {
+                    lexicalResolved = URL(fileURLWithPath: linkTarget).standardizedFileURL.path
+                } else {
+                    let canonicalParent = itemURL.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
+                    lexicalResolved = URL(fileURLWithPath: linkTarget, relativeTo: canonicalParent).standardizedFileURL.path
+                }
+                let realResolved = URL(fileURLWithPath: lexicalResolved).resolvingSymlinksInPath().standardizedFileURL.path
+
+                if !isWithinRoot(lexicalResolved) || !isWithinRoot(realResolved) {
+                    throw ArchiveEngineError.unsafeExtractionPath(
+                        entryPath: entryPath,
+                        reason: "symlink target \"\(linkTarget)\" escapes destination"
+                    )
+                }
+            } else if fileType == S_IFREG && st.st_nlink > 1 {
+                let key = InodeKey(dev: st.st_dev, ino: st.st_ino)
+                if var existing = hardlinkTracker[key] {
+                    existing.seen += 1
+                    hardlinkTracker[key] = existing
+                } else {
+                    hardlinkTracker[key] = (
+                        nlink: UInt64(st.st_nlink),
+                        seen: 1,
+                        firstEntry: relativeEntryPath(for: itemURL)
+                    )
+                }
+            }
+        }
+
+        for info in hardlinkTracker.values where info.seen < info.nlink {
+            throw ArchiveEngineError.unsafeExtractionPath(
+                entryPath: info.firstEntry,
+                reason: "hardlink references a file outside the extraction destination"
+            )
+        }
     }
 
     private func runExtraction(
@@ -215,10 +311,19 @@ extension ArchiveEngine {
 
         var isDir: ObjCBool = false
         fm.fileExists(atPath: targetURL.path, isDirectory: &isDir)
+        let existingAttrs = try? fm.attributesOfItem(atPath: targetURL.path)
+        let incomingAttrs = try? fm.attributesOfItem(atPath: stagedURL.path)
+        var incomingIsDir: ObjCBool = false
+        fm.fileExists(atPath: stagedURL.path, isDirectory: &incomingIsDir)
+
         let conflict = FileConflict(
             name: targetURL.lastPathComponent,
             destinationPath: targetURL.path,
-            isDirectory: isDir.boolValue
+            isDirectory: isDir.boolValue,
+            existingSize: isDir.boolValue ? nil : (existingAttrs?[.size] as? NSNumber)?.uint64Value,
+            existingModifiedDate: existingAttrs?[.modificationDate] as? Date,
+            incomingSize: incomingIsDir.boolValue ? nil : (incomingAttrs?[.size] as? NSNumber)?.uint64Value,
+            incomingModifiedDate: incomingAttrs?[.modificationDate] as? Date
         )
 
         switch await resolver.resolve(conflict) {
@@ -226,6 +331,13 @@ extension ArchiveEngine {
             try fm.removeItem(at: targetURL)
             try fm.moveItem(at: stagedURL, to: targetURL)
             return targetURL
+        case .overwriteIfNewer:
+            if conflict.isIncomingNewer {
+                try fm.removeItem(at: targetURL)
+                try fm.moveItem(at: stagedURL, to: targetURL)
+                return targetURL
+            }
+            return nil
         case .keepBoth:
             let uniqueURL = ConflictNameGenerator.uniqueURL(for: targetURL)
             try fm.moveItem(at: stagedURL, to: uniqueURL)

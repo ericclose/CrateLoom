@@ -2170,6 +2170,23 @@
         }
       }
     },
+    "Existing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Existing"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "现有文件"
+          }
+        }
+      }
+    },
     "Extract": {
       "extractionState": "manual",
       "localizations": {
@@ -2914,6 +2931,23 @@
         }
       }
     },
+    "Incoming": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incoming"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新文件"
+          }
+        }
+      }
+    },
     "Incorrect password. Please try again.": {
       "extractionState": "manual",
       "localizations": {
@@ -3336,6 +3370,23 @@
         }
       }
     },
+    "Newer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Newer"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "较新"
+          }
+        }
+      }
+    },
     "No Entries in this Archive match \"%@\".": {
       "extractionState": "manual",
       "localizations": {
@@ -3738,6 +3789,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "原始大小：%@"
+          }
+        }
+      }
+    },
+    "Overwrite if Newer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Overwrite if Newer"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅覆盖较旧文件"
           }
         }
       }
@@ -4294,6 +4362,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "搜索压缩包"
+          }
+        }
+      }
+    },
+    "Security error: Archive entry \"%@\" escapes the extraction destination (%@). Extraction aborted.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Security error: Archive entry \"%@\" escapes the extraction destination (%@). Extraction aborted."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安全错误：归档条目“%@”越界指向解压目标之外（%@），已中止解压。"
           }
         }
       }

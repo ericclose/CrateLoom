@@ -43,16 +43,31 @@ extension ArchiveEngine {
                 if existingPaths.contains(candidateArchivePath) {
                     var isDir: ObjCBool = false
                     fm.fileExists(atPath: source.path, isDirectory: &isDir)
+                    let existingEntry = currentContents.entry(for: candidateArchivePath)
+                    let incomingAttrs = try? fm.attributesOfItem(atPath: source.path)
                     let conflict = FileConflict(
                         name: baseName,
                         destinationPath: candidateArchivePath,
-                        isDirectory: isDir.boolValue
+                        isDirectory: existingEntry?.isDirectory ?? isDir.boolValue,
+                        existingSize: existingEntry?.isDirectory == true ? nil : existingEntry?.uncompressedSize,
+                        existingModifiedDate: existingEntry?.modifiedDate,
+                        incomingSize: isDir.boolValue ? nil : (incomingAttrs?[.size] as? NSNumber)?.uint64Value,
+                        incomingModifiedDate: incomingAttrs?[.modificationDate] as? Date
                     )
                     switch await resolver.resolve(conflict) {
                     case .replace:
                         finalName = baseName
                         if !pathsToDeleteBeforeAdd.contains(candidateArchivePath) {
                             pathsToDeleteBeforeAdd.append(candidateArchivePath)
+                        }
+                    case .overwriteIfNewer:
+                        if conflict.isIncomingNewer {
+                            finalName = baseName
+                            if !pathsToDeleteBeforeAdd.contains(candidateArchivePath) {
+                                pathsToDeleteBeforeAdd.append(candidateArchivePath)
+                            }
+                        } else {
+                            continue
                         }
                     case .keepBoth:
                         finalName = Self.uniqueEntryName(

@@ -2,6 +2,7 @@ import Foundation
 
 public enum ConflictAction: String, Sendable, Equatable {
     case replace
+    case overwriteIfNewer
     case keepBoth
     case skip
 }
@@ -21,11 +22,35 @@ public struct FileConflict: Sendable, Equatable, Identifiable {
     public let name: String
     public let destinationPath: String
     public let isDirectory: Bool
+    public let existingSize: UInt64?
+    public let existingModifiedDate: Date?
+    public let incomingSize: UInt64?
+    public let incomingModifiedDate: Date?
 
-    public init(name: String, destinationPath: String, isDirectory: Bool) {
+    public init(
+        name: String,
+        destinationPath: String,
+        isDirectory: Bool,
+        existingSize: UInt64? = nil,
+        existingModifiedDate: Date? = nil,
+        incomingSize: UInt64? = nil,
+        incomingModifiedDate: Date? = nil
+    ) {
         self.name = name
         self.destinationPath = destinationPath
         self.isDirectory = isDirectory
+        self.existingSize = existingSize
+        self.existingModifiedDate = existingModifiedDate
+        self.incomingSize = incomingSize
+        self.incomingModifiedDate = incomingModifiedDate
+    }
+
+    /// Returns `true` when the incoming item's modification date is strictly newer than the existing item's.
+    public var isIncomingNewer: Bool {
+        guard let incoming = incomingModifiedDate, let existing = existingModifiedDate else {
+            return false
+        }
+        return incoming > existing
     }
 }
 
