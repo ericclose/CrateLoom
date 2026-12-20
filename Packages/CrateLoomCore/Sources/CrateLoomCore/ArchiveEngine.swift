@@ -29,7 +29,7 @@ public enum ArchiveFormat: String, Sendable, Equatable, CaseIterable {
         self == .zip || self == .sevenZip
     }
 
-    var isCompressedTar: Bool {
+    public var isCompressedTar: Bool {
         switch self {
         case .tarGz, .tarBz2, .tarXz, .tarZst:
             return true
@@ -398,7 +398,8 @@ public struct ArchiveEngine: Sendable {
         _ entryPath: String,
         from archiveURL: URL,
         to destinationDirectory: URL,
-        password: String? = nil
+        password: String? = nil,
+        onProgress: (@Sendable (OperationProgress) -> Void)? = nil
     ) async throws -> URL {
         guard let format = ArchiveFormat.detect(from: archiveURL) else {
             throw ArchiveEngineError.unsupportedFormat(archiveURL)
@@ -406,6 +407,30 @@ public struct ArchiveEngine: Sendable {
 
         let fm = FileManager.default
         try fm.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
+
+        // Fast path for compressed TARs (.tar.gz, .tar.bz2, .tar.xz, .tar.zst):
+        // stream in-process and abort decompression the instant `entryPath` is extracted
+        // instead of decompressing the entire archive to EOF via `7zz x -so | 7zz x -si`.
+        if format.isCompressedTar {
+            let cancelledBox = LockedBoolBox()
+            let extractedURL: URL? = try await withTaskCancellationHandler {
+                try await Task.detached(priority: .userInitiated) {
+                    try InProcessTarReader.extractSingleEntryStreaming(
+                        entryPath,
+                        from: archiveURL,
+                        format: format,
+                        to: destinationDirectory,
+                        isCancelled: { cancelledBox.get() || Task.isCancelled },
+                        onProgress: onProgress
+                    )
+                }.value
+            } onCancel: {
+                cancelledBox.set(true)
+            }
+            if let extractedURL {
+                return extractedURL
+            }
+        }
 
         let passwordArg = "-p\(password ?? "")"
         let result: SevenZipProcessResult
@@ -735,5 +760,22 @@ final class SevenZipProgressTracker: @unchecked Sendable {
         }
 
         return updated ? CompressionProgress(percentage: lastPercentage, currentEntry: lastEntry) : nil
+    }
+}
+
+private final class LockedBoolBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+
+    func get() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
+    }
+
+    func set(_ newValue: Bool) {
+        lock.lock()
+        value = newValue
+        lock.unlock()
     }
 }

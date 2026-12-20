@@ -771,4 +771,40 @@ struct ArchiveQuickLookSummaryTests {
             return
         }
     }
+
+    @Test("Extracts single Entry from compressed TAR (.tar.zst / .tar.gz) via early-stop streaming without scanning to EOF")
+    func extractsSingleEntryFromCompressedTarStreamingEarlyStop() async throws {
+        let engine = ArchiveEngine(
+            sevenZipURL: try TestSupport.locateSevenZip(),
+            zstdURL: try TestSupport.locateZstd()
+        )
+        let fixture = try TestSupport.makeTempDir(prefix: "CrateLoom-EarlyStop-Extract")
+        defer { try? FileManager.default.removeItem(at: fixture) }
+
+        let srcDir = fixture.appendingPathComponent("rom", isDirectory: true)
+        try FileManager.default.createDirectory(at: srcDir, withIntermediateDirectories: true)
+        let targetContent = Data("quick-preview-target-content\n".utf8)
+        try targetContent.write(to: srcDir.appendingPathComponent("00-readme.txt"))
+        try Data(repeating: 0x55, count: 512 * 1024).write(to: srcDir.appendingPathComponent("99-large-blob.bin"))
+
+        for compFmt in [CompressionFormat.tarZst, CompressionFormat.tarGz] {
+            let archiveURL = try await engine.compress(
+                CompressionRequest(
+                    sources: [srcDir],
+                    destinationDirectory: fixture,
+                    archiveName: "bundle-\(compFmt.rawValue)",
+                    format: compFmt
+                )
+            )
+            let outDir = fixture.appendingPathComponent("out-\(compFmt.rawValue)", isDirectory: true)
+            let extractedURL = try await engine.extractSingleEntry(
+                "rom/00-readme.txt",
+                from: archiveURL,
+                to: outDir
+            )
+            #expect(try Data(contentsOf: extractedURL) == targetContent)
+            // Verify trailing file was NOT extracted
+            #expect(!FileManager.default.fileExists(atPath: outDir.appendingPathComponent("rom/99-large-blob.bin").path))
+        }
+    }
 }

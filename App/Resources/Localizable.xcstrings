@@ -3830,6 +3830,38 @@
         }
       }
     },
+    "Preparing Quick Look preview…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing Quick Look preview…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在准备快速预览…"
+          }
+        }
+      }
+    },
+    "Preparing Quick Look…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing Quick Look…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在准备快速预览…"
+          }
+        }
+      }
+    },
     "Preparing…": {
       "extractionState": "manual",
       "localizations": {

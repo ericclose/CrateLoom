@@ -8,6 +8,7 @@ struct CompressionRequestSheet: View {
     let onCreated: ([URL]) -> Void
 
     @State private var isExclusionRulesExpanded = false
+    @State private var isExclusionHeaderHovered = false
 
     private var sourceSummary: String {
         if viewModel.request.sources.count == 1, let first = viewModel.request.sources.first {
@@ -188,50 +189,79 @@ struct CompressionRequestSheet: View {
 
                 Divider()
 
-                DisclosureGroup(isExpanded: $isExclusionRulesExpanded) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
-                            GridRow {
-                                exclusionPresetToggle(.git)
-                                exclusionPresetToggle(.nodeModules)
-                            }
-                            GridRow {
-                                exclusionPresetToggle(.buildArtifacts)
-                                exclusionPresetToggle(.pythonCache)
-                            }
+                VStack(alignment: .leading, spacing: 0) {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            isExclusionRulesExpanded.toggle()
                         }
-
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Custom glob patterns")
-                                .font(.caption)
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
-                            TextField(
-                                "Custom glob patterns",
-                                text: $viewModel.customExclusionInput,
-                                prompt: Text("*.log, *.tmp, coverage"),
-                                axis: .vertical
-                            )
-                            .labelsHidden()
-                            .textFieldStyle(.roundedBorder)
-                            .lineLimit(2...4)
-                            .disabled(viewModel.isCompressing)
-                            Text("Separate patterns with commas or new lines (Option+Return). Applies to this Compression Request only.")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .rotationEffect(.degrees(isExclusionRulesExpanded ? 90 : 0))
+                                .frame(width: 12)
+                            Text("Exclusion Rules")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.primary)
+                            let count = viewModel.activeExclusionRules.count
+                            if count > 0 {
+                                StatusPillBadge(
+                                    String(localized: "\(count) active"),
+                                    color: CrateLoomTheme.brandPrimary
+                                )
+                            }
+                            Spacer(minLength: 0)
                         }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(isExclusionHeaderHovered ? CrateLoomTheme.subtleSurface : Color.clear)
+                        )
+                        .contentShape(Rectangle())
                     }
-                    .padding(.top, 8)
-                } label: {
-                    HStack(spacing: 8) {
-                        Text("Exclusion Rules")
-                            .font(.subheadline.weight(.medium))
-                        let count = viewModel.activeExclusionRules.count
-                        if count > 0 {
-                            StatusPillBadge(
-                                String(localized: "\(count) active"),
-                                color: CrateLoomTheme.brandPrimary
-                            )
+                    .buttonStyle(.plain)
+                    .onHover { hovering in
+                        isExclusionHeaderHovered = hovering
+                    }
+
+                    if isExclusionRulesExpanded {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
+                                GridRow {
+                                    exclusionPresetToggle(.git)
+                                    exclusionPresetToggle(.nodeModules)
+                                }
+                                GridRow {
+                                    exclusionPresetToggle(.buildArtifacts)
+                                    exclusionPresetToggle(.pythonCache)
+                                }
+                            }
+
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Custom glob patterns")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                TextField(
+                                    "Custom glob patterns",
+                                    text: $viewModel.customExclusionInput,
+                                    prompt: Text("*.log, *.tmp, coverage"),
+                                    axis: .vertical
+                                )
+                                .labelsHidden()
+                                .textFieldStyle(.roundedBorder)
+                                .lineLimit(2...4)
+                                .disabled(viewModel.isCompressing)
+                                Text("Separate patterns with commas or new lines (Option+Return). Applies to this Compression Request only.")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
+                        .padding(.top, 10)
+                        .padding(.horizontal, 8)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
                     }
                 }
             }

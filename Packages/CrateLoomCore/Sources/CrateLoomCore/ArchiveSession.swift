@@ -68,7 +68,15 @@ public actor ArchiveSession {
         verifiedPassword = password
     }
 
-    public func extractForPreview(entry: ArchiveEntry) async throws -> URL {
+    public func cachedPreviewURL(for entry: ArchiveEntry) -> URL? {
+        guard !entry.isDirectory else { return nil }
+        return previewCache?.existingFileURL(for: entry.path)
+    }
+
+    public func extractForPreview(
+        entry: ArchiveEntry,
+        onProgress: (@Sendable (OperationProgress) -> Void)? = nil
+    ) async throws -> URL {
         guard !entry.isDirectory else {
             throw ArchiveEngineError.cannotPreviewDirectory(entry.path)
         }
@@ -86,7 +94,8 @@ public actor ArchiveSession {
             entry.path,
             from: archiveURL,
             to: cacheDir,
-            password: verifiedPassword
+            password: verifiedPassword,
+            onProgress: onProgress
         )
         cache.markReadOnly(extractedURL)
         return extractedURL

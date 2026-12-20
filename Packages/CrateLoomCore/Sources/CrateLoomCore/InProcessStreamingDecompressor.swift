@@ -24,25 +24,40 @@ enum InProcessStreamingDecompressor {
     private static let maxSevenZipHeaderBytes = 32 * 1024 * 1024
 
     /// Streams decompressed 64 KB chunks from `url` to `onChunk`.
-    /// Returning `false` from `onChunk` stops decompression immediately (early-stop budget).
+    /// Returning `false` from `onChunk` stops decompression immediately (early-stop budget or target entry extracted).
+    /// Optional `onBytesRead` reports `(compressedBytesRead, totalCompressedBytes)` after each input read.
     /// Returns `true` if decompression initialized and processed without fatal decoder error.
     static func streamDecompress(
         url: URL,
         kind: CompressionKind,
+        onBytesRead: ((UInt64, UInt64) -> Void)? = nil,
         onChunk: (Data) -> Bool
     ) -> Bool {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
         defer { try? handle.close() }
 
+        let totalBytes: UInt64 = (try? handle.seekToEnd()) ?? 0
+        _ = try? handle.seek(toOffset: 0)
+        var bytesRead: UInt64 = 0
+
+        let readNextChunk: () -> Data = {
+            let chunk = (try? handle.read(upToCount: chunkBytes)) ?? Data()
+            if !chunk.isEmpty {
+                bytesRead += UInt64(chunk.count)
+                onBytesRead?(bytesRead, totalBytes)
+            }
+            return chunk
+        }
+
         switch kind {
         case .gzip:
-            return streamGzip(handle: handle, onChunk: onChunk)
+            return streamGzip(readNextChunk: readNextChunk, onChunk: onChunk)
         case .bzip2:
-            return streamBzip2(handle: handle, onChunk: onChunk)
+            return streamBzip2(readNextChunk: readNextChunk, onChunk: onChunk)
         case .xz:
-            return streamXz(handle: handle, onChunk: onChunk)
+            return streamXz(readNextChunk: readNextChunk, onChunk: onChunk)
         case .zstd:
-            return streamZstd(handle: handle, onChunk: onChunk)
+            return streamZstd(readNextChunk: readNextChunk, onChunk: onChunk)
         }
     }
 
@@ -148,7 +163,7 @@ enum InProcessStreamingDecompressor {
         }
     }
 
-    private static func streamGzip(handle: FileHandle, onChunk: (Data) -> Bool) -> Bool {
+    private static func streamGzip(readNextChunk: () -> Data, onChunk: (Data) -> Bool) -> Bool {
         guard let api = ZlibAPI.shared else { return false }
 
         // Verified arm64 macOS ABI: sizeof(z_stream) == 112
@@ -171,7 +186,7 @@ enum InProcessStreamingDecompressor {
         var decoderFailed = false
 
         while !finished && !stoppedEarly && !decoderFailed {
-            let inputData = (try? handle.read(upToCount: chunkBytes)) ?? Data()
+            let inputData = readNextChunk()
             if inputData.isEmpty {
                 break
             }
@@ -253,7 +268,7 @@ enum InProcessStreamingDecompressor {
         }
     }
 
-    private static func streamBzip2(handle: FileHandle, onChunk: (Data) -> Bool) -> Bool {
+    private static func streamBzip2(readNextChunk: () -> Data, onChunk: (Data) -> Bool) -> Bool {
         guard let api = Bzip2API.shared else { return false }
 
         // Verified arm64 macOS ABI: sizeof(bz_stream) == 80
@@ -273,7 +288,7 @@ enum InProcessStreamingDecompressor {
         var decoderFailed = false
 
         while !finished && !stoppedEarly && !decoderFailed {
-            let inputData = (try? handle.read(upToCount: chunkBytes)) ?? Data()
+            let inputData = readNextChunk()
             if inputData.isEmpty {
                 break
             }
@@ -365,7 +380,7 @@ enum InProcessStreamingDecompressor {
         }
     }
 
-    private static func streamXz(handle: FileHandle, onChunk: (Data) -> Bool) -> Bool {
+    private static func streamXz(readNextChunk: () -> Data, onChunk: (Data) -> Bool) -> Bool {
         guard let api = LzmaAPI.shared else { return false }
 
         // Verified arm64 macOS ABI: sizeof(lzma_stream) == 136
@@ -384,7 +399,7 @@ enum InProcessStreamingDecompressor {
         var stoppedEarly = false
 
         while !stoppedEarly {
-            let inputData = (try? handle.read(upToCount: chunkBytes)) ?? Data()
+            let inputData = readNextChunk()
             let action: Int32 = inputData.isEmpty ? 3 : 0 // LZMA_FINISH : LZMA_RUN
             if !inputData.isEmpty {
                 sawInput = true
@@ -546,7 +561,7 @@ enum InProcessStreamingDecompressor {
         }
     }
 
-    private static func streamZstd(handle: FileHandle, onChunk: (Data) -> Bool) -> Bool {
+    private static func streamZstd(readNextChunk: () -> Data, onChunk: (Data) -> Bool) -> Bool {
         guard let api = ZstdAPI.shared,
               let dstream = api.createDStream()
         else { return false }
@@ -567,7 +582,9 @@ enum InProcessStreamingDecompressor {
         var sawInput = false
         var stoppedEarly = false
 
-        while !stoppedEarly, let inputData = try? handle.read(upToCount: chunkBytes), !inputData.isEmpty {
+        while !stoppedEarly {
+            let inputData = readNextChunk()
+            if inputData.isEmpty { break }
             sawInput = true
             let stepOK = inputData.withUnsafeBytes { inRaw -> Bool in
                 guard let inBase = inRaw.baseAddress else { return false }

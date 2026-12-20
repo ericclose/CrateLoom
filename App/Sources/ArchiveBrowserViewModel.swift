@@ -668,19 +668,49 @@ final class ArchiveBrowserViewModel {
     }
 
     func previewEntry(_ entry: ArchiveEntry) async {
-        guard !entry.isDirectory, let activeSession = session else { return }
+        guard !entry.isDirectory, !isBusy, let activeSession = session else { return }
         errorMessage = nil
 
-        do {
-            previewURL = try await activeSession.extractForPreview(entry: entry)
-        } catch ArchiveEngineError.passwordRequired(let lockedURL) {
-            passwordPrompt = PasswordPromptState(
-                archiveURL: lockedURL,
-                mode: .unlockAndPreview(entry: entry),
-                errorMessage: nil
-            )
-        } catch {
-            errorMessage = error.localizedDescription
+        // Fast path: already extracted into PreviewCache -> open immediately without showing busy bar.
+        if let cached = await activeSession.cachedPreviewURL(for: entry) {
+            previewURL = cached
+            return
+        }
+
+        let expectedBytes: UInt64
+        if contents?.format.isCompressedTar == true {
+            expectedBytes = archiveFileSize ?? entry.uncompressedSize
+        } else {
+            expectedBytes = entry.uncompressedSize > 0 ? entry.uncompressedSize : (archiveFileSize ?? 0)
+        }
+
+        runBusyOperation(
+            label: String(localized: "Preparing Quick Look…"),
+            expectedBytes: expectedBytes
+        ) { [weak self] in
+            guard let self else { return }
+            do {
+                let extractedURL = try await activeSession.extractForPreview(
+                    entry: entry,
+                    onProgress: { update in
+                        Task { @MainActor [weak self] in
+                            self?.updateOperationProgress(update)
+                        }
+                    }
+                )
+                guard !Task.isCancelled else { return }
+                self.previewURL = extractedURL
+            } catch ArchiveEngineError.passwordRequired(let lockedURL) {
+                self.passwordPrompt = PasswordPromptState(
+                    archiveURL: lockedURL,
+                    mode: .unlockAndPreview(entry: entry),
+                    errorMessage: nil
+                )
+            } catch is CancellationError {
+                // Cleanly cancelled by user
+            } catch {
+                self.errorMessage = error.localizedDescription
+            }
         }
     }
 
