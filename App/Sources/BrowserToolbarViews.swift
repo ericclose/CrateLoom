@@ -92,24 +92,22 @@ struct ArchiveBrowserToolbarContent: View {
 
     var body: some View {
         if !contents.isEditable {
-            Label("Read-Only", systemImage: "lock.fill")
-                .font(.caption)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(.orange.opacity(0.18), in: Capsule())
-                .foregroundStyle(.orange)
-                .help("Read-Only Archive: browsing and extraction only")
+            StatusPillBadge(
+                String(localized: "Read-Only"),
+                systemImage: "lock.fill",
+                color: .orange
+            )
+            .help("Read-Only Archive: browsing and extraction only")
         }
 
         if contents.hasEncryptedEntries {
             if viewModel.isSessionUnlocked {
-                Label("Unlocked", systemImage: "lock.open.fill")
-                    .font(.caption)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(.green.opacity(0.18), in: Capsule())
-                    .foregroundStyle(.green)
-                    .help("Unlocked for this Archive Session (cleared when window closes)")
+                StatusPillBadge(
+                    String(localized: "Unlocked"),
+                    systemImage: "lock.open.fill",
+                    color: .green
+                )
+                .help("Unlocked for this Archive Session (cleared when window closes)")
             } else {
                 Button {
                     viewModel.requestUnlockForCurrentArchive()
@@ -194,11 +192,11 @@ struct ArchiveBrowserToolbarContent: View {
             }
         }
 
-        Text(contents.format.rawValue.uppercased())
-            .font(.caption.monospaced())
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(.quaternary, in: Capsule())
+        StatusPillBadge(
+            contents.format.rawValue.uppercased(),
+            color: CrateLoomTheme.brandPrimary,
+            isMonospaced: true
+        )
 
         if contents.format == .zip {
             Picker("Encoding", selection: Binding(

@@ -156,22 +156,12 @@ struct ArchiveBrowserView: View {
         .overlay {
             if isDropTargeted {
                 let isEditableOpen = viewModel.contents?.isEditable == true
-                RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [8, 4]))
-                    .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
-                    .overlay {
-                        Label(
-                            isEditableOpen
-                                ? String(localized: "Drop to Add to Archive")
-                                : String(localized: "Drop to Open Archive or Compress"),
-                            systemImage: isEditableOpen ? "plus.rectangle.on.folder" : "arrow.down.doc"
-                        )
-                        .font(.headline)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .background(.regularMaterial, in: Capsule())
-                    }
-                    .padding(12)
+                ModernDropOverlay(
+                    title: isEditableOpen
+                        ? String(localized: "Drop to Add to Archive")
+                        : String(localized: "Drop to Open Archive or Compress"),
+                    systemImage: isEditableOpen ? "plus.rectangle.on.folder" : "arrow.down.doc"
+                )
             }
         }
         .alert("New Folder", isPresented: $isShowingNewFolderAlert) {
@@ -335,7 +325,7 @@ struct ArchiveBrowserView: View {
                 HStack(spacing: 12) {
                     Image(systemName: "pencil.circle.fill")
                         .font(.title3)
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(CrateLoomTheme.brandPrimary)
                     Text("\"\(modified.localURL.lastPathComponent)\" was modified in an external app.")
                         .font(.subheadline)
                         .lineLimit(1)
@@ -351,12 +341,13 @@ struct ArchiveBrowserView: View {
                         viewModel.writeBackEdit(for: modified.entryPath)
                     }
                     .buttonStyle(.borderedProminent)
+                    .tint(CrateLoomTheme.brandPrimary)
                     .controlSize(.small)
                     .disabled(viewModel.isBusy)
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
-                .background(.blue.opacity(0.1))
+                .background(CrateLoomTheme.brandTint)
                 Divider()
             }
 

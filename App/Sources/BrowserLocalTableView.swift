@@ -19,53 +19,57 @@ struct BrowserLocalTableView: View {
 
     var body: some View {
         if let error = viewModel.localDirectoryError {
-            ContentUnavailableView {
-                Label("Unable to Read Folder", systemImage: "folder.badge.questionmark")
-            } description: {
-                Text(error)
-            } actions: {
+            ModernEmptyStateView(
+                systemImage: "folder.badge.questionmark",
+                title: "Unable to Read Folder",
+                subtitle: error
+            ) {
                 Button("Go to Home") {
                     Task {
                         await viewModel.openLocalDirectory(viewModel.navigator.homeDirectory)
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(BrandPrimaryButtonStyle())
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if viewModel.localItems.isEmpty {
-            ContentUnavailableView {
-                Label("Empty Folder", systemImage: "folder")
-            } description: {
-                Text("This folder has no visible files or Archives.")
-            } actions: {
+            ModernEmptyStateView(
+                systemImage: "folder",
+                title: "Empty Folder",
+                subtitle: String(localized: "This folder has no visible files or Archives.")
+            ) {
                 if viewModel.canStepUp {
                     Button("Go Up") {
                         Task {
                             await viewModel.stepUp()
                         }
                     }
+                    .buttonStyle(.bordered)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if displayedItems.isEmpty {
-            ContentUnavailableView {
-                Label("No Matching Items", systemImage: "magnifyingglass")
-            } description: {
-                Text("No items in this folder match \"\(trimmedSearchQuery)\".")
-            } actions: {
+            ModernEmptyStateView(
+                systemImage: "magnifyingglass",
+                title: "No Matching Items",
+                subtitle: String(localized: "No items in this folder match \"\(trimmedSearchQuery)\".")
+            ) {
                 Button("Clear Filter", action: onClearFilter)
+                    .buttonStyle(.bordered)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             Table(of: LocalFileItem.self, selection: $selection, sortOrder: $sortOrder) {
                 TableColumn("Name", value: \.name) { item in
-                    HStack(spacing: 6) {
-                        Image(systemName: localIconName(for: item))
-                            .foregroundStyle(localIconColor(for: item))
+                    HStack(spacing: 8) {
+                        SystemFileIconView(
+                            image: SystemFileIconCache.shared.icon(for: item),
+                            isArchive: item.isArchive,
+                            size: 18
+                        )
                         Text(item.name)
+                            .font(.body)
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
+                    .padding(.vertical, 2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     .onTapGesture(count: 2) {
@@ -75,18 +79,21 @@ struct BrowserLocalTableView: View {
                 .width(min: 240, ideal: 340)
 
                 TableColumn("Size", value: \.sortableSize) { item in
-                    if let size = item.fileSize {
-                        Text(AppFormatters.formatBytes(size))
-                            .monospacedDigit()
-                    } else {
-                        Text("—").foregroundStyle(.secondary)
+                    Group {
+                        if let size = item.fileSize {
+                            Text(AppFormatters.formatBytes(size))
+                                .monospacedDigit()
+                        } else {
+                            Text("—").foregroundStyle(.tertiary)
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .width(min: 80, ideal: 100)
 
                 TableColumn("Kind", value: \.kindDescription) { item in
                     Text(item.kindDescription)
-                        .foregroundStyle(item.isArchive ? .primary : .secondary)
+                        .foregroundStyle(item.isArchive ? CrateLoomTheme.brandPrimary : .secondary)
                         .lineLimit(1)
                 }
                 .width(min: 100, ideal: 130)
@@ -95,8 +102,9 @@ struct BrowserLocalTableView: View {
                     if let date = item.modifiedDate {
                         Text(date.formatted(date: .abbreviated, time: .shortened))
                             .monospacedDigit()
+                            .foregroundStyle(.secondary)
                     } else {
-                        Text("—").foregroundStyle(.secondary)
+                        Text("—").foregroundStyle(.tertiary)
                     }
                 }
                 .width(min: 140, ideal: 170)
@@ -222,18 +230,6 @@ struct BrowserLocalTableView: View {
         Button("Move to Trash…", role: .destructive) {
             onRequestTrash(targetItems)
         }
-    }
-
-    private func localIconName(for item: LocalFileItem) -> String {
-        if item.isDirectory { return "folder.fill" }
-        if item.isArchive { return "archivebox.fill" }
-        return "doc"
-    }
-
-    private func localIconColor(for item: LocalFileItem) -> Color {
-        if item.isDirectory { return .blue }
-        if item.isArchive { return .accentColor }
-        return .secondary
     }
 
     private func openSingleSelectedLocalItem() -> KeyPress.Result {

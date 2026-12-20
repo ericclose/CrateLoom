@@ -21,10 +21,10 @@ struct BrowserArchiveTableView: View {
             if isSearching {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(CrateLoomTheme.brandPrimary)
                     Text("\(visibleEntries.count) matches across Archive for \"\(trimmedSearchQuery)\"")
-                        .font(.caption)
+                        .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -34,58 +34,58 @@ struct BrowserArchiveTableView: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 6)
-                .background(.quaternary.opacity(0.4))
+                .background(CrateLoomTheme.brandTint)
                 Divider()
             }
 
             if visibleEntries.isEmpty {
                 if isSearching {
-                    ContentUnavailableView {
-                        Label("No Matching Entries", systemImage: "magnifyingglass")
-                    } description: {
-                        Text("No Entries in this Archive match \"\(trimmedSearchQuery)\".")
-                    } actions: {
+                    ModernEmptyStateView(
+                        systemImage: "magnifyingglass",
+                        title: "No Matching Entries",
+                        subtitle: String(localized: "No Entries in this Archive match \"\(trimmedSearchQuery)\".")
+                    ) {
                         Button("Clear Search", action: onClearSearch)
+                            .buttonStyle(.bordered)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     let isRoot = currentDir.isEmpty
-                    ContentUnavailableView {
-                        Label(
-                            isRoot ? "Empty Archive" : "Empty Folder",
-                            systemImage: isRoot ? "archivebox" : "folder"
-                        )
-                    } description: {
-                        Text(contents.isEditable
-                             ? (isRoot
-                                ? "Drop files here or use Add Files to add Entries to this Archive."
-                                : "Drop files here or use Add Files to add Entries to this folder.")
-                             : (isRoot
-                                ? "This Archive contains no Entries."
-                                : "This folder contains no Entries."))
-                    } actions: {
+                    ModernEmptyStateView(
+                        systemImage: isRoot ? "archivebox" : "folder",
+                        title: isRoot ? "Empty Archive" : "Empty Folder",
+                        subtitle: contents.isEditable
+                            ? (isRoot
+                               ? String(localized: "Drop files here or use Add Files to add Entries to this Archive.")
+                               : String(localized: "Drop files here or use Add Files to add Entries to this folder."))
+                            : (isRoot
+                               ? String(localized: "This Archive contains no Entries.")
+                               : String(localized: "This folder contains no Entries."))
+                    ) {
                         Button("Go Up") {
                             Task {
                                 await viewModel.stepUp()
                             }
                         }
+                        .buttonStyle(.bordered)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
                 Table(of: ArchiveEntry.self, selection: $selection, sortOrder: $sortOrder) {
                     TableColumn("Name", value: \.name) { entry in
-                        HStack(spacing: 6) {
-                            Label(
-                                entry.name,
-                                systemImage: entry.isDirectory ? "folder.fill" : "doc"
+                        HStack(spacing: 8) {
+                            SystemFileIconView(
+                                image: SystemFileIconCache.shared.icon(for: entry),
+                                isArchive: entry.isNestedArchive,
+                                size: 18
                             )
-                            .lineLimit(1)
-                            .truncationMode(.middle)
+                            Text(entry.name)
+                                .font(.body)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
                             if entry.isEncrypted {
                                 Image(systemName: "lock.fill")
                                     .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.orange)
                                     .help("Encrypted Entry")
                             }
                             if isSearching {
@@ -96,6 +96,7 @@ struct BrowserArchiveTableView: View {
                                     .truncationMode(.middle)
                             }
                         }
+                        .padding(.vertical, 2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                         .onTapGesture(count: 2) {
@@ -111,19 +112,24 @@ struct BrowserArchiveTableView: View {
                     TableColumn("Size", value: \.uncompressedSize) { entry in
                         Text(entry.isDirectory ? "—" : AppFormatters.formatBytes(entry.uncompressedSize))
                             .monospacedDigit()
-                            .foregroundStyle(entry.isDirectory ? .secondary : .primary)
+                            .foregroundStyle(entry.isDirectory ? .tertiary : .primary)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
                     }
                     .width(min: 80, ideal: 100)
 
                     TableColumn("Compressed", value: \.sortableCompressedSize) { entry in
-                        if entry.isDirectory {
-                            Text("—").foregroundStyle(.secondary)
-                        } else if let compressed = entry.compressedSize {
-                            Text(AppFormatters.formatBytes(compressed))
-                                .monospacedDigit()
-                        } else {
-                            Text("—").foregroundStyle(.secondary)
+                        Group {
+                            if entry.isDirectory {
+                                Text("—").foregroundStyle(.tertiary)
+                            } else if let compressed = entry.compressedSize {
+                                Text(AppFormatters.formatBytes(compressed))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                Text("—").foregroundStyle(.tertiary)
+                            }
                         }
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                     }
                     .width(min: 80, ideal: 100)
 
@@ -131,8 +137,9 @@ struct BrowserArchiveTableView: View {
                         if let date = entry.modifiedDate {
                             Text(date.formatted(date: .abbreviated, time: .shortened))
                                 .monospacedDigit()
+                                .foregroundStyle(.secondary)
                         } else {
-                            Text("—").foregroundStyle(.secondary)
+                            Text("—").foregroundStyle(.tertiary)
                         }
                     }
                     .width(min: 140, ideal: 170)

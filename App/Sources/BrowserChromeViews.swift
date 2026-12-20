@@ -1,3 +1,4 @@
+import AppKit
 import CrateLoomCore
 import SwiftUI
 
@@ -14,7 +15,7 @@ struct LocalStatusBar: View {
         let archiveCount = items.filter(\.isArchive).count
         let folderCount = items.filter(\.isDirectory).count
 
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             if !selectedItems.isEmpty {
                 Text("\(selectedItems.count) of \(items.count) selected")
                     .font(.caption.monospacedDigit())
@@ -41,10 +42,11 @@ struct LocalStatusBar: View {
 
             Spacer()
 
-            Text("Local Folder")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+            StatusPillBadge(
+                String(localized: "Local Folder"),
+                systemImage: "folder",
+                color: .secondary
+            )
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
@@ -61,7 +63,7 @@ struct ArchiveStatusBar: View {
     var body: some View {
         let activeStats = selection.isEmpty ? overallStatistics : contents.selectionStatistics(for: selection)
 
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Text(entrySummary(overall: overallStatistics))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
@@ -83,12 +85,30 @@ struct ArchiveStatusBar: View {
 
             Spacer()
 
-            Divider().frame(height: 12)
+            HStack(spacing: 6) {
+                StatusPillBadge(
+                    contents.format.rawValue.uppercased(),
+                    color: CrateLoomTheme.brandPrimary,
+                    isMonospaced: true
+                )
 
-            Text(statusBadge)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+                if contents.hasEncryptedEntries {
+                    StatusPillBadge(
+                        isSessionUnlocked
+                            ? String(localized: "Unlocked")
+                            : String(localized: "Encrypted"),
+                        systemImage: isSessionUnlocked ? "lock.open.fill" : "lock.fill",
+                        color: isSessionUnlocked ? .green : .orange
+                    )
+                }
+
+                StatusPillBadge(
+                    contents.isEditable
+                        ? String(localized: "Editable")
+                        : String(localized: "Read-Only"),
+                    color: contents.isEditable ? .secondary : .orange
+                )
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
@@ -112,15 +132,6 @@ struct ArchiveStatusBar: View {
         }
         return String(localized: "Compressed: \(sizeText)")
     }
-
-    private var statusBadge: String {
-        var parts = [contents.format.rawValue.uppercased()]
-        if contents.hasEncryptedEntries {
-            parts.append(isSessionUnlocked ? String(localized: "Encrypted (Unlocked)") : String(localized: "Encrypted"))
-        }
-        parts.append(contents.isEditable ? String(localized: "Editable") : String(localized: "Read-Only"))
-        return parts.joined(separator: " · ")
-    }
 }
 
 struct UnifiedBreadcrumbBar: View {
@@ -134,31 +145,26 @@ struct UnifiedBreadcrumbBar: View {
     let onNavigateUp: () -> Void
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             HStack(spacing: 2) {
-                Button(action: onGoBack) {
-                    Image(systemName: "chevron.left")
-                        .font(.caption.weight(.semibold))
-                }
-                .buttonStyle(.borderless)
-                .disabled(!canGoBack)
-                .help("Back (⌘[)")
-
-                Button(action: onGoForward) {
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                }
-                .buttonStyle(.borderless)
-                .disabled(!canGoForward)
-                .help("Forward (⌘])")
-
-                Button(action: onNavigateUp) {
-                    Image(systemName: "chevron.up")
-                        .font(.caption.weight(.semibold))
-                }
-                .buttonStyle(.borderless)
-                .disabled(!canStepUp)
-                .help("Go to Parent Folder (⌘↑)")
+                BreadcrumbNavButton(
+                    systemImage: "chevron.left",
+                    help: "Back (⌘[)",
+                    isDisabled: !canGoBack,
+                    action: onGoBack
+                )
+                BreadcrumbNavButton(
+                    systemImage: "chevron.right",
+                    help: "Forward (⌘])",
+                    isDisabled: !canGoForward,
+                    action: onGoForward
+                )
+                BreadcrumbNavButton(
+                    systemImage: "chevron.up",
+                    help: "Go to Parent Folder (⌘↑)",
+                    isDisabled: !canStepUp,
+                    action: onNavigateUp
+                )
             }
 
             Divider()
@@ -166,40 +172,35 @@ struct UnifiedBreadcrumbBar: View {
 
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 3) {
                         ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                             if index > 0 {
                                 Image(systemName: "chevron.right")
-                                    .font(.caption2)
+                                    .font(.system(size: 9, weight: .semibold))
                                     .foregroundStyle(.tertiary)
+                                    .padding(.horizontal, 1)
                             }
 
                             let isCurrent = index == items.count - 1
-                            Button {
-                                if !isCurrent {
-                                    onNavigate(item)
+                            BreadcrumbSegmentButton(
+                                item: item,
+                                isCurrent: isCurrent,
+                                onNavigate: {
+                                    if !isCurrent {
+                                        onNavigate(item)
+                                    }
+                                },
+                                onCopyPath: {
+                                    copyPathToPasteboard(Self.copyablePath(for: item))
+                                },
+                                onRevealInFinder: {
+                                    NSWorkspace.shared.activateFileViewerSelecting([Self.revealableURL(for: item)])
                                 }
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: iconName(for: item.kind))
-                                        .font(.caption)
-                                        .foregroundStyle(isCurrent ? .primary : .secondary)
-                                    Text(item.title)
-                                        .font(.caption.weight(isCurrent ? .semibold : .regular))
-                                        .foregroundStyle(isCurrent ? .primary : .secondary)
-                                        .lineLimit(1)
-                                }
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 3)
-                                .background(
-                                    isCurrent ? Color.primary.opacity(0.08) : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: 5)
-                                )
-                            }
-                            .buttonStyle(.plain)
+                            )
                             .id(item.id)
                         }
                     }
+                    .padding(.vertical, 1)
                 }
                 .onChange(of: items.last?.id) { _, newID in
                     guard let newID else { return }
@@ -212,14 +213,126 @@ struct UnifiedBreadcrumbBar: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .background(.bar)
+        .contextMenu {
+            if let currentItem = items.last {
+                Button("Copy Path") {
+                    copyPathToPasteboard(Self.copyablePath(for: currentItem))
+                }
+                Button("Reveal in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([Self.revealableURL(for: currentItem)])
+                }
+            }
+        }
+    }
+
+    static func copyablePath(for item: UnifiedBreadcrumbItem) -> String {
+        switch item.location {
+        case .localDirectory(let url):
+            return url.path
+        case .archive(let archiveURL, let directoryPath):
+            return directoryPath.isEmpty ? archiveURL.path : "\(archiveURL.path)/\(directoryPath)"
+        }
+    }
+
+    static func revealableURL(for item: UnifiedBreadcrumbItem) -> URL {
+        switch item.location {
+        case .localDirectory(let url):
+            return url
+        case .archive(let archiveURL, _):
+            return archiveURL
+        }
+    }
+
+    private func copyPathToPasteboard(_ path: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(path, forType: .string)
+    }
+}
+
+private struct BreadcrumbNavButton: View {
+    let systemImage: String
+    let help: LocalizedStringKey
+    let isDisabled: Bool
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.caption.weight(.semibold))
+                .frame(width: 24, height: 22)
+                .background(
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(isHovered && !isDisabled ? Color.primary.opacity(0.08) : Color.clear)
+                )
+        }
+        .buttonStyle(.plain)
+        .disabled(isDisabled)
+        .foregroundStyle(isDisabled ? .tertiary : .secondary)
+        .onHover { hovering in
+            isHovered = hovering
+        }
+        .help(help)
+    }
+}
+
+private struct BreadcrumbSegmentButton: View {
+    let item: UnifiedBreadcrumbItem
+    let isCurrent: Bool
+    let onNavigate: () -> Void
+    let onCopyPath: () -> Void
+    let onRevealInFinder: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: onNavigate) {
+            HStack(spacing: 4) {
+                Image(systemName: iconName(for: item.kind))
+                    .font(.caption)
+                    .foregroundStyle(iconColor)
+                Text(item.title)
+                    .font(.caption.weight(isCurrent ? .semibold : .regular))
+                    .foregroundStyle(isCurrent ? .primary : .secondary)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3.5)
+            .background(
+                backgroundFill,
+                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+            )
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            isHovered = hovering
+        }
+        .contextMenu {
+            Button("Copy Path", action: onCopyPath)
+            Button("Reveal in Finder", action: onRevealInFinder)
+        }
+    }
+
+    private var iconColor: Color {
+        if item.kind == .archive {
+            return CrateLoomTheme.brandPrimary
+        }
+        return isCurrent ? .primary : .secondary
+    }
+
+    private var backgroundFill: Color {
+        if isCurrent {
+            return item.kind == .archive ? CrateLoomTheme.brandTint : Color.primary.opacity(0.08)
+        }
+        return isHovered ? Color.primary.opacity(0.06) : Color.clear
     }
 
     private func iconName(for kind: UnifiedBreadcrumbItem.Kind) -> String {
         switch kind {
         case .root: return "internaldrive"
-        case .home: return "house"
-        case .folder: return "folder"
-        case .archive: return "archivebox"
+        case .home: return "house.fill"
+        case .folder: return "folder.fill"
+        case .archive: return "archivebox.fill"
         }
     }
 }
