@@ -149,18 +149,21 @@ struct UnifiedBreadcrumbBar: View {
             HStack(spacing: 2) {
                 BreadcrumbNavButton(
                     systemImage: "chevron.left",
+                    accessibilityLabel: "Back",
                     help: "Back (⌘[)",
                     isDisabled: !canGoBack,
                     action: onGoBack
                 )
                 BreadcrumbNavButton(
                     systemImage: "chevron.right",
+                    accessibilityLabel: "Forward",
                     help: "Forward (⌘])",
                     isDisabled: !canGoForward,
                     action: onGoForward
                 )
                 BreadcrumbNavButton(
                     systemImage: "chevron.up",
+                    accessibilityLabel: "Go to Parent Folder",
                     help: "Go to Parent Folder (⌘↑)",
                     isDisabled: !canStepUp,
                     action: onNavigateUp
@@ -252,6 +255,7 @@ struct UnifiedBreadcrumbBar: View {
 
 private struct BreadcrumbNavButton: View {
     let systemImage: String
+    let accessibilityLabel: LocalizedStringKey
     let help: LocalizedStringKey
     let isDisabled: Bool
     let action: () -> Void
@@ -273,6 +277,7 @@ private struct BreadcrumbNavButton: View {
         .onHover { hovering in
             isHovered = hovering
         }
+        .accessibilityLabel(accessibilityLabel)
         .help(help)
     }
 }

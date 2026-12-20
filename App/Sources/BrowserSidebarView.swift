@@ -94,14 +94,9 @@ struct BrowserSidebarView: View {
         List(selection: activeSelection) {
             Section("Locations") {
                 ForEach(sidebarShortcuts) { shortcut in
-                    Label {
-                        Text(shortcut.title)
-                            .lineLimit(1)
-                    } icon: {
-                        Image(systemName: shortcut.systemImage)
-                            .foregroundStyle(CrateLoomTheme.brandPrimary)
-                    }
-                    .tag(SidebarSelection.location(shortcut.url))
+                    Label(shortcut.title, systemImage: shortcut.systemImage)
+                        .lineLimit(1)
+                        .tag(SidebarSelection.location(shortcut.url))
                 }
             }
 

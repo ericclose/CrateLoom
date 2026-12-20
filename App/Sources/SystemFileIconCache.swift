@@ -6,9 +6,10 @@ import UniformTypeIdentifiers
 /// In-memory cache of authentic macOS colored system file icons backed by
 /// `NSWorkspace.shared.icon(for:)` and `NSWorkspace.shared.icon(forFile:)`.
 ///
-/// Regular files and Archive Entries are cached by lowercase extension (`UTType`) for O(1)
-/// lookups during fast scrolling; local folders and macOS packages (`.app`, `.bundle`, etc.)
-/// are cached by path so custom folder icons (Desktop, Downloads, Documents, apps) render authentically.
+/// Regular files and Archive Entries are cached synchronously by lowercase extension (`UTType`)
+/// in O(1) time. Local directories and macOS packages (`.app`, `.bundle`, etc.) immediately return
+/// a fast placeholder on cache miss and resolve their custom filesystem icon asynchronously off
+/// the main thread so `Table` scrolling never stalls on disk or LaunchServices I/O.
 @MainActor
 final class SystemFileIconCache {
     static let shared = SystemFileIconCache()
@@ -31,22 +32,48 @@ final class SystemFileIconCache {
         self.genericDocumentIcon = generic
     }
 
-    /// Returns a cached authentic macOS icon for a local filesystem item.
-    func icon(for item: LocalFileItem) -> NSImage {
-        // Local directories and macOS bundles/packages may have custom icons (Home, Desktop, .app, etc.).
+    /// Returns a fast, non-blocking cached icon for a local filesystem item.
+    /// For local directories and packages whose custom icon is not yet cached, returns
+    /// an immediate `UTType` / folder placeholder; call `resolveCustomIcon(for:)` asynchronously
+    /// to fetch the exact filesystem icon off the main thread.
+    func cachedIcon(for item: LocalFileItem) -> (image: NSImage, needsAsyncResolve: Bool) {
         if item.isDirectory || !item.isRegularFile {
             let key = item.url.standardizedFileURL.path as NSString
             if let cached = pathCache.object(forKey: key) {
-                return cached
+                return (cached, false)
             }
-            let image = NSWorkspace.shared.icon(forFile: item.url.path)
+            let placeholder = item.isDirectory
+                ? folderIcon
+                : iconForExtension(item.url.pathExtension.lowercased())
+            return (placeholder, true)
+        }
+
+        let ext = item.url.pathExtension.lowercased()
+        return (iconForExtension(ext), false)
+    }
+
+    /// Resolves the custom filesystem icon for a local directory or package off the main thread
+    /// and stores it in `pathCache`.
+    func resolveCustomIcon(for url: URL) async -> NSImage {
+        let path = url.standardizedFileURL.path
+        let key = path as NSString
+        if let cached = pathCache.object(forKey: key) {
+            return cached
+        }
+
+        // Fetch on a background utility task so LaunchServices/disk I/O never blocks the main thread.
+        let tiffData: Data? = await Task.detached(priority: .utility) {
+            let raw = NSWorkspace.shared.icon(forFile: path)
+            raw.size = NSSize(width: 32, height: 32)
+            return raw.tiffRepresentation
+        }.value
+
+        if let tiffData, let image = NSImage(data: tiffData) {
             image.size = NSSize(width: 32, height: 32)
             pathCache.setObject(image, forKey: key)
             return image
         }
-
-        let ext = item.url.pathExtension.lowercased()
-        return iconForExtension(ext)
+        return folderIcon
     }
 
     /// Returns a cached authentic macOS icon for an Archive Entry based on its directory flag or filename extension.
@@ -58,18 +85,8 @@ final class SystemFileIconCache {
         return iconForExtension(ext)
     }
 
-    /// Returns a cached authentic macOS icon for a file URL (used in sidebar Recent Archives and breadcrumbs).
-    func icon(forFileURL url: URL, isDirectory: Bool = false) -> NSImage {
-        if isDirectory {
-            let key = url.standardizedFileURL.path as NSString
-            if let cached = pathCache.object(forKey: key) {
-                return cached
-            }
-            let image = NSWorkspace.shared.icon(forFile: url.path)
-            image.size = NSSize(width: 32, height: 32)
-            pathCache.setObject(image, forKey: key)
-            return image
-        }
+    /// Returns a cached authentic macOS icon for a file URL by its extension (used in sidebar Recent Archives).
+    func icon(forFileURL url: URL) -> NSImage {
         let ext = url.pathExtension.lowercased()
         return iconForExtension(ext)
     }
@@ -114,11 +131,38 @@ struct SystemFileIconView: View {
                     .frame(width: 7, height: 7)
                     .overlay(
                         Circle()
-                            .strokeBorder(CrateLoomTheme.cardBackground, lineWidth: 1)
+                            .strokeBorder(Color(nsColor: .controlBackgroundColor), lineWidth: 1)
                     )
                     .offset(x: 1, y: 1)
             }
         }
         .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Local-item icon view that renders an immediate cached placeholder and asynchronously upgrades
+/// custom folder/package icons off the main thread without stalling `Table` scrolling.
+struct LocalSystemFileIconView: View {
+    let item: LocalFileItem
+    let size: CGFloat
+    @State private var resolvedImage: NSImage?
+
+    init(item: LocalFileItem, size: CGFloat = 18) {
+        self.item = item
+        self.size = size
+    }
+
+    var body: some View {
+        let lookup = SystemFileIconCache.shared.cachedIcon(for: item)
+        SystemFileIconView(
+            image: resolvedImage ?? lookup.image,
+            isArchive: item.isArchive,
+            size: size
+        )
+        .task(id: item.url) {
+            guard lookup.needsAsyncResolve else { return }
+            resolvedImage = await SystemFileIconCache.shared.resolveCustomIcon(for: item.url)
+        }
     }
 }

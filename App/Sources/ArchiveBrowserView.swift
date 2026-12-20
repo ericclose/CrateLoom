@@ -114,7 +114,9 @@ struct ArchiveBrowserView: View {
                         onRequestTrash: { pendingTrashItems = selectedLocalItems }
                     )
                 }
+            }
 
+            ToolbarItem(placement: .automatic) {
                 Button {
                     viewModel.presentOpenPanel()
                 } label: {

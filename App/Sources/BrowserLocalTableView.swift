@@ -59,11 +59,7 @@ struct BrowserLocalTableView: View {
             Table(of: LocalFileItem.self, selection: $selection, sortOrder: $sortOrder) {
                 TableColumn("Name", value: \.name) { item in
                     HStack(spacing: 8) {
-                        SystemFileIconView(
-                            image: SystemFileIconCache.shared.icon(for: item),
-                            isArchive: item.isArchive,
-                            size: 18
-                        )
+                        LocalSystemFileIconView(item: item, size: 18)
                         Text(item.name)
                             .font(.body)
                             .lineLimit(1)
@@ -92,8 +88,9 @@ struct BrowserLocalTableView: View {
                 .width(min: 80, ideal: 100)
 
                 TableColumn("Kind", value: \.kindDescription) { item in
+                    let isSelected = selection.contains(item.id)
                     Text(item.kindDescription)
-                        .foregroundStyle(item.isArchive ? CrateLoomTheme.brandPrimary : .secondary)
+                        .foregroundStyle(isSelected ? .primary : (item.isArchive ? CrateLoomTheme.brandPrimary : .secondary))
                         .lineLimit(1)
                 }
                 .width(min: 100, ideal: 130)
