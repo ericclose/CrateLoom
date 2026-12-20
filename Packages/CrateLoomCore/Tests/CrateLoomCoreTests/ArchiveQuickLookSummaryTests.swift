@@ -313,7 +313,7 @@ struct ArchiveQuickLookSummaryTests {
         #expect(lockedFormat == .sevenZip)
         #expect((lockedSize ?? 0) > 0)
 
-        // 2. Content-only encrypted .7z (-mhe=off) -> headers are NOT encrypted, must NOT false-positive
+        // 2. Content-only encrypted .7z (-mhe=off) -> headers are NOT encrypted, lists Entries in-process with isEncrypted == true
         let contentOnlyEncryptedURL = try await engine.compress(
             CompressionRequest(
                 sources: [sampleFile],
@@ -325,15 +325,24 @@ struct ArchiveQuickLookSummaryTests {
         )
         #expect(InProcessSevenZipInspector.isHeaderEncrypted(at: contentOnlyEncryptedURL) == false)
         let contentOnlyState = try await ArchiveQuickLookSummaryBuilder.inspect(archiveURL: contentOnlyEncryptedURL, engine: nil)
-        guard case .openInAppFallback = contentOnlyState else {
-            Issue.record("Expected .openInAppFallback for -mhe=off .7z with engine: nil, got \(contentOnlyState)")
+        guard case .loaded(let contentOnlySummary) = contentOnlyState else {
+            Issue.record("Expected in-process .loaded for -mhe=off .7z with engine: nil, got \(contentOnlyState)")
             return
         }
+        #expect(contentOnlySummary.hasEncryptedEntries == true)
+        #expect(contentOnlySummary.entries.contains { $0.path == "secret.txt" && $0.isEncrypted && $0.uncompressedSize == 50 })
 
-        // 3. Normal unencrypted .7z (often uses compressed kEncodedHeader) -> must NOT false-positive
+        // 3. Normal unencrypted .7z (multi-file nested folder triggering LZMA-compressed kEncodedHeader) -> .loaded in-process
+        let multiDir = fixture.appendingPathComponent("sevenzip-tree", isDirectory: true)
+        let subDir = multiDir.appendingPathComponent("docs", isDirectory: true)
+        try FileManager.default.createDirectory(at: subDir, withIntermediateDirectories: true)
+        for i in 1...12 {
+            try Data("file payload number \(i) for 7z encoded header".utf8)
+                .write(to: subDir.appendingPathComponent("note-\(i).txt"))
+        }
         let normalSevenZipURL = try await engine.compress(
             CompressionRequest(
-                sources: [sampleFile],
+                sources: [multiDir],
                 destinationDirectory: fixture,
                 archiveName: "normal",
                 format: .sevenZip
@@ -341,9 +350,339 @@ struct ArchiveQuickLookSummaryTests {
         )
         #expect(InProcessSevenZipInspector.isHeaderEncrypted(at: normalSevenZipURL) == false)
         let normalState = try await ArchiveQuickLookSummaryBuilder.inspect(archiveURL: normalSevenZipURL, engine: nil)
-        guard case .openInAppFallback = normalState else {
-            Issue.record("Expected .openInAppFallback for unencrypted .7z with engine: nil, got \(normalState)")
+        guard case .loaded(let normalSummary) = normalState else {
+            Issue.record("Expected in-process .loaded for unencrypted .7z with engine: nil, got \(normalState)")
             return
+        }
+        #expect(normalSummary.format == .sevenZip)
+        #expect(normalSummary.hasEncryptedEntries == false)
+        #expect(normalSummary.fileCount == 12)
+        #expect(normalSummary.entries.contains { $0.path == "sevenzip-tree/docs/note-1.txt" })
+        #expect(normalSummary.entries.contains { $0.path == "sevenzip-tree/docs/note-12.txt" })
+    }
+
+    @Test("Inspects ZIP64 Archives in-process with engine: nil including 64-bit sizes")
+    func inspectsZip64InProcessWithEngineNil() async throws {
+        let fixture = try TestSupport.makeTempDir(prefix: "CrateLoom-QL-Zip64")
+        defer { try? FileManager.default.removeItem(at: fixture) }
+
+        func appendLE16(_ data: inout Data, _ value: UInt16) {
+            var le = value.littleEndian
+            withUnsafeBytes(of: &le) { data.append(contentsOf: $0) }
+        }
+        func appendLE32(_ data: inout Data, _ value: UInt32) {
+            var le = value.littleEndian
+            withUnsafeBytes(of: &le) { data.append(contentsOf: $0) }
+        }
+        func appendLE64(_ data: inout Data, _ value: UInt64) {
+            var le = value.littleEndian
+            withUnsafeBytes(of: &le) { data.append(contentsOf: $0) }
+        }
+
+        // Build a synthetic ZIP64 with a 5 GB uncompressed / 1 GB compressed Central Directory entry.
+        var zip = Data()
+        let cdOffset = UInt64(zip.count)
+
+        let entryName = Data("videos/4k-master.mov".utf8)
+        var zip64Extra = Data()
+        appendLE16(&zip64Extra, 0x0001) // ZIP64 Extended Information Extra Field
+        appendLE16(&zip64Extra, 16)     // 8-byte uncompressed + 8-byte compressed
+        appendLE64(&zip64Extra, 5_000_000_000)
+        appendLE64(&zip64Extra, 1_000_000_000)
+
+        var cd = Data()
+        appendLE32(&cd, 0x02014b50) // Central Directory File Header signature
+        appendLE16(&cd, 45)         // version made by
+        appendLE16(&cd, 45)         // version needed (4.5 for ZIP64)
+        appendLE16(&cd, 0x0800)     // UTF-8 flag
+        appendLE16(&cd, 0)          // method: Store
+        appendLE16(&cd, 0)          // mod time
+        appendLE16(&cd, 0)          // mod date
+        appendLE32(&cd, 0)          // CRC-32
+        appendLE32(&cd, 0xFFFF_FFFF) // 32-bit compressed size sentinel
+        appendLE32(&cd, 0xFFFF_FFFF) // 32-bit uncompressed size sentinel
+        appendLE16(&cd, UInt16(entryName.count))
+        appendLE16(&cd, UInt16(zip64Extra.count))
+        appendLE16(&cd, 0)          // comment len
+        appendLE16(&cd, 0)          // disk number
+        appendLE16(&cd, 0)          // internal attrs
+        appendLE32(&cd, 0)          // external attrs
+        appendLE32(&cd, 0)          // local header offset
+        cd.append(entryName)
+        cd.append(zip64Extra)
+
+        let cdSize = UInt64(cd.count)
+        zip.append(cd)
+
+        let zip64EOCDOffset = UInt64(zip.count)
+        appendLE32(&zip, 0x06064b50) // ZIP64 EOCD signature
+        appendLE64(&zip, 44)         // size of remaining ZIP64 EOCD record
+        appendLE16(&zip, 45)
+        appendLE16(&zip, 45)
+        appendLE32(&zip, 0)
+        appendLE32(&zip, 0)
+        appendLE64(&zip, 1)          // entries on this disk
+        appendLE64(&zip, 1)          // total entries
+        appendLE64(&zip, cdSize)
+        appendLE64(&zip, cdOffset)
+
+        // ZIP64 EOCD Locator (20 bytes)
+        appendLE32(&zip, 0x07064b50)
+        appendLE32(&zip, 0)
+        appendLE64(&zip, zip64EOCDOffset)
+        appendLE32(&zip, 1)
+
+        // Classic EOCD (22 bytes) with ZIP64 sentinels
+        appendLE32(&zip, 0x06054b50)
+        appendLE16(&zip, 0)
+        appendLE16(&zip, 0)
+        appendLE16(&zip, 0xFFFF)
+        appendLE16(&zip, 0xFFFF)
+        appendLE32(&zip, 0xFFFF_FFFF)
+        appendLE32(&zip, 0xFFFF_FFFF)
+        appendLE16(&zip, 0)
+
+        let zip64URL = fixture.appendingPathComponent("huge-video.zip")
+        try zip.write(to: zip64URL)
+
+        let state = try await ArchiveQuickLookSummaryBuilder.inspect(archiveURL: zip64URL, engine: nil)
+        guard case .loaded(let summary) = state else {
+            Issue.record("Expected in-process .loaded for ZIP64, got \(state)")
+            return
+        }
+        #expect(summary.fileCount == 1)
+        #expect(summary.uncompressedSize == 5_000_000_000)
+        #expect(summary.entries.contains { $0.path == "videos/4k-master.mov" && $0.uncompressedSize == 5_000_000_000 })
+    }
+
+    @Test("Inspects RAR5 and RAR4 Archives (normal, Header-Encrypted, and malformed) in-process with engine: nil")
+    func inspectsRar5AndRar4InProcessIncludingHeaderEncryption() async throws {
+        let fixture = try TestSupport.makeTempDir(prefix: "CrateLoom-QL-RAR")
+        defer { try? FileManager.default.removeItem(at: fixture) }
+
+        func encodeVInt(_ value: UInt64) -> Data {
+            var v = value
+            var out = Data()
+            repeat {
+                var byte = UInt8(v & 0x7F)
+                v >>= 7
+                if v != 0 { byte |= 0x80 }
+                out.append(byte)
+            } while v != 0
+            return out
+        }
+
+        func makeRar5Block(type: UInt64, flags: UInt64 = 0, dataSize: UInt64? = nil, body: Data = Data()) -> Data {
+            var headerBody = Data()
+            headerBody.append(encodeVInt(type))
+            var effectiveFlags = flags
+            if dataSize != nil { effectiveFlags |= 0x0002 }
+            headerBody.append(encodeVInt(effectiveFlags))
+            if let dataSize {
+                headerBody.append(encodeVInt(dataSize))
+            }
+            headerBody.append(body)
+
+            var block = Data([0, 0, 0, 0]) // CRC32 placeholder
+            block.append(encodeVInt(UInt64(headerBody.count)))
+            block.append(headerBody)
+            return block
+        }
+
+        // 1. Unencrypted RAR5 with 1 directory and 1 file
+        var rar5 = Data([0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00])
+        rar5.append(makeRar5Block(type: 1, body: encodeVInt(0))) // Main header
+
+        var dirBody = Data()
+        dirBody.append(encodeVInt(0x0001)) // fileFlags: directory
+        dirBody.append(encodeVInt(0))      // unpackedSize
+        dirBody.append(encodeVInt(0))      // attributes
+        dirBody.append(encodeVInt(0))      // compressionInfo
+        dirBody.append(encodeVInt(0))      // hostOS
+        let dirName = Data("docs".utf8)
+        dirBody.append(encodeVInt(UInt64(dirName.count)))
+        dirBody.append(dirName)
+        rar5.append(makeRar5Block(type: 2, body: dirBody))
+
+        var fileBody = Data()
+        fileBody.append(encodeVInt(0))     // fileFlags: regular file
+        fileBody.append(encodeVInt(42))    // unpackedSize = 42
+        fileBody.append(encodeVInt(0))     // attributes
+        fileBody.append(encodeVInt(0))     // compressionInfo
+        fileBody.append(encodeVInt(0))     // hostOS
+        let fileName = Data("docs/readme.txt".utf8)
+        fileBody.append(encodeVInt(UInt64(fileName.count)))
+        fileBody.append(fileName)
+        let packedPayload = Data(repeating: 0xAA, count: 16)
+        rar5.append(makeRar5Block(type: 2, dataSize: UInt64(packedPayload.count), body: fileBody))
+        rar5.append(packedPayload)
+        rar5.append(makeRar5Block(type: 5, body: encodeVInt(0))) // End of archive
+
+        let rar5URL = fixture.appendingPathComponent("sample-v5.rar")
+        try rar5.write(to: rar5URL)
+
+        let rar5State = try await ArchiveQuickLookSummaryBuilder.inspect(archiveURL: rar5URL, engine: nil)
+        guard case .loaded(let rar5Summary) = rar5State else {
+            Issue.record("Expected in-process .loaded for RAR5, got \(rar5State)")
+            return
+        }
+        #expect(rar5Summary.format == .rar)
+        #expect(rar5Summary.fileCount == 1)
+        #expect(rar5Summary.folderCount == 1)
+        #expect(rar5Summary.uncompressedSize == 42)
+        #expect(rar5Summary.entries.contains { $0.path == "docs/readme.txt" && $0.uncompressedSize == 42 })
+
+        // 2. Header-Encrypted RAR5 (Archive Encryption Header type == 4)
+        var rar5Encrypted = Data([0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00])
+        rar5Encrypted.append(makeRar5Block(type: 4, body: encodeVInt(0)))
+        let rar5EncURL = fixture.appendingPathComponent("locked-v5.rar")
+        try rar5Encrypted.write(to: rar5EncURL)
+
+        let rar5EncState = try await ArchiveQuickLookSummaryBuilder.inspect(archiveURL: rar5EncURL, engine: nil)
+        guard case .lockedHeaderEncrypted(let encName, let encFormat, _) = rar5EncState else {
+            Issue.record("Expected .lockedHeaderEncrypted for RAR5 type 4, got \(rar5EncState)")
+            return
+        }
+        #expect(encName == "locked-v5.rar")
+        #expect(encFormat == .rar)
+
+        // 3. Unencrypted RAR4
+        func appendLE16(_ data: inout Data, _ value: UInt16) {
+            var le = value.littleEndian
+            withUnsafeBytes(of: &le) { data.append(contentsOf: $0) }
+        }
+        func appendLE32(_ data: inout Data, _ value: UInt32) {
+            var le = value.littleEndian
+            withUnsafeBytes(of: &le) { data.append(contentsOf: $0) }
+        }
+
+        var rar4 = Data([0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x00])
+        // Main header (0x73), 13 bytes
+        appendLE16(&rar4, 0)      // CRC
+        rar4.append(0x73)         // HEAD_TYPE = MAIN
+        appendLE16(&rar4, 0x0000) // flags
+        appendLE16(&rar4, 13)     // head size
+        rar4.append(Data(repeating: 0, count: 6))
+
+        // File header (0x74)
+        let rar4Name = Data("legacy/hello.txt".utf8)
+        let rar4HeadSize = UInt16(32 + rar4Name.count)
+        appendLE16(&rar4, 0)            // CRC
+        rar4.append(0x74)               // HEAD_TYPE = FILE
+        appendLE16(&rar4, 0x8000)       // LONG_BLOCK
+        appendLE16(&rar4, rar4HeadSize) // head size
+        appendLE32(&rar4, 5)            // packSize
+        appendLE32(&rar4, 128)          // unpSize
+        rar4.append(0)                  // hostOS
+        appendLE32(&rar4, 0)            // fileCRC
+        appendLE32(&rar4, 0)            // dosTime
+        rar4.append(29)                 // unpVer
+        rar4.append(0x30)               // method
+        appendLE16(&rar4, UInt16(rar4Name.count))
+        appendLE32(&rar4, 0)            // fileAttrs
+        rar4.append(rar4Name)
+        rar4.append(Data(repeating: 0x01, count: 5)) // packed payload
+
+        // End header (0x7B), 7 bytes
+        appendLE16(&rar4, 0)
+        rar4.append(0x7B)
+        appendLE16(&rar4, 0)
+        appendLE16(&rar4, 7)
+
+        let rar4URL = fixture.appendingPathComponent("sample-v4.rar")
+        try rar4.write(to: rar4URL)
+
+        let rar4State = try await ArchiveQuickLookSummaryBuilder.inspect(archiveURL: rar4URL, engine: nil)
+        guard case .loaded(let rar4Summary) = rar4State else {
+            Issue.record("Expected in-process .loaded for RAR4, got \(rar4State)")
+            return
+        }
+        #expect(rar4Summary.fileCount == 1)
+        #expect(rar4Summary.uncompressedSize == 128)
+        #expect(rar4Summary.entries.contains { $0.path == "legacy/hello.txt" && $0.uncompressedSize == 128 })
+
+        // 4. Header-Encrypted RAR4 (MHD_PASSWORD = 0x0080)
+        var rar4Enc = Data([0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x00])
+        appendLE16(&rar4Enc, 0)
+        rar4Enc.append(0x73)
+        appendLE16(&rar4Enc, 0x0080)
+        appendLE16(&rar4Enc, 13)
+        rar4Enc.append(Data(repeating: 0, count: 6))
+        let rar4EncURL = fixture.appendingPathComponent("locked-v4.rar")
+        try rar4Enc.write(to: rar4EncURL)
+
+        let rar4EncState = try await ArchiveQuickLookSummaryBuilder.inspect(archiveURL: rar4EncURL, engine: nil)
+        guard case .lockedHeaderEncrypted = rar4EncState else {
+            Issue.record("Expected .lockedHeaderEncrypted for RAR4 MHD_PASSWORD, got \(rar4EncState)")
+            return
+        }
+
+        // 5. Malformed RAR falls back gracefully without crashing
+        let badRarURL = fixture.appendingPathComponent("corrupt.rar")
+        try Data([0x52, 0x61, 0x72, 0x21, 0x00, 0x00]).write(to: badRarURL)
+        let badRarState = try await ArchiveQuickLookSummaryBuilder.inspect(archiveURL: badRarURL, engine: nil)
+        guard case .openInAppFallback = badRarState else {
+            Issue.record("Expected .openInAppFallback for corrupt RAR, got \(badRarState)")
+            return
+        }
+    }
+
+    @Test("Inspects .tar.gz, .tar.bz2, .tar.xz, and .tar.zst completely in-process with streaming early-stop budget")
+    func inspectsCompressedTarFormatsInProcessWithStreamingBudget() async throws {
+        let engine = ArchiveEngine(
+            sevenZipURL: try TestSupport.locateSevenZip(),
+            zstdURL: try TestSupport.locateZstd()
+        )
+        let fixture = try TestSupport.makeTempDir(prefix: "CrateLoom-QL-CompressedTar")
+        defer { try? FileManager.default.removeItem(at: fixture) }
+
+        let srcDir = fixture.appendingPathComponent("pkg", isDirectory: true)
+        try FileManager.default.createDirectory(at: srcDir, withIntermediateDirectories: true)
+        for idx in 1...12 {
+            try Data("streaming compressed tar payload #\(idx)\n".utf8)
+                .write(to: srcDir.appendingPathComponent(String(format: "file-%02d.txt", idx)))
+        }
+
+        let formatPairs: [(CompressionFormat, ArchiveFormat)] = [
+            (.tarGz, .tarGz),
+            (.tarBz2, .tarBz2),
+            (.tarXz, .tarXz),
+            (.tarZst, .tarZst),
+        ]
+        for (compressionFormat, expectedFormat) in formatPairs {
+            let archiveURL = try await engine.compress(
+                CompressionRequest(
+                    sources: [srcDir],
+                    destinationDirectory: fixture,
+                    archiveName: "archive-\(expectedFormat.rawValue)",
+                    format: compressionFormat
+                )
+            )
+
+            // Full in-process inspection with engine: nil
+            let state = try await ArchiveQuickLookSummaryBuilder.inspect(archiveURL: archiveURL, engine: nil)
+            guard case .loaded(let summary) = state else {
+                Issue.record("Expected in-process .loaded for \(expectedFormat.rawValue), got \(state)")
+                return
+            }
+            #expect(summary.format == expectedFormat)
+            #expect(summary.fileCount == 12)
+            #expect(summary.isPartialPreview == false)
+            #expect(summary.entries.contains { $0.path == "pkg/file-01.txt" })
+            #expect(summary.entries.contains { $0.path == "pkg/file-12.txt" })
+
+            // Streaming early-stop budget test (maxEntries: 5 -> stops early and marks isPartialPreview == true)
+            let partialState = try await ArchiveQuickLookSummaryBuilder.inspect(
+                archiveURL: archiveURL,
+                engine: nil,
+                maxEntries: 5
+            )
+            guard case .loaded(let partialSummary) = partialState else {
+                Issue.record("Expected partial .loaded for \(expectedFormat.rawValue), got \(partialState)")
+                return
+            }
+            #expect(partialSummary.entries.count == 5)
+            #expect(partialSummary.isPartialPreview == true)
         }
     }
 }

@@ -106,6 +106,10 @@ if [[ "${SIGN_ID}" != "-" ]]; then
   codesign --force --options runtime --timestamp --sign "${SIGN_ID}" \
     --entitlements "${REPO_ROOT}/FinderExtension/Resources/FinderExtension.entitlements" \
     "${APP_DEST}/Contents/PlugIns/CrateLoomFinderExtension.appex"
+  for ql_lib in liblzma.5.dylib libzstd.1.dylib; do
+    codesign --force --options runtime --timestamp --sign "${SIGN_ID}" \
+      "${APP_DEST}/Contents/PlugIns/CrateLoomQuickLook.appex/Contents/Frameworks/${ql_lib}"
+  done
   codesign --force --options runtime --timestamp --sign "${SIGN_ID}" \
     --entitlements "${REPO_ROOT}/QuickLookExtension/Resources/QuickLookExtension.entitlements" \
     "${APP_DEST}/Contents/PlugIns/CrateLoomQuickLook.appex"

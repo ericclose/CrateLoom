@@ -88,6 +88,12 @@ verify_app_bundle() {
   local ql_appex="${app}/Contents/PlugIns/CrateLoomQuickLook.appex"
   [[ -d "${ql_appex}" ]] || { echo "FAIL: Quick Look Extension missing at ${ql_appex}" >&2; exit 1; }
   check_binary_linkage "${ql_appex}/Contents/MacOS/CrateLoomQuickLook"
+  for ql_lib in liblzma.5.dylib libzstd.1.dylib; do
+    local ql_lib_path="${ql_appex}/Contents/Frameworks/${ql_lib}"
+    [[ -f "${ql_lib_path}" ]] || { echo "FAIL: Quick Look embedded ${ql_lib} missing at ${ql_lib_path}" >&2; exit 1; }
+    check_binary_linkage "${ql_lib_path}"
+    codesign --verify --strict "${ql_lib_path}"
+  done
   assert_plist_value "${ql_appex}/Contents/Info.plist" ":CFBundleIdentifier" "com.crateloom.app.quicklook" "Quick Look Extension CFBundleIdentifier"
   assert_plist_value "${ql_appex}/Contents/Info.plist" ":NSExtension:NSExtensionPointIdentifier" "com.apple.quicklook.preview" "Quick Look Extension point"
   local ql_entitlements

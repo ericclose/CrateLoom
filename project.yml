@@ -266,3 +266,8 @@ targets:
         DEVELOPMENT_TEAM: ""
     dependencies:
       - package: CrateLoomCore
+    postBuildScripts:
+      - name: Bundle & Verify Quick Look Frameworks
+        script: |
+          "${SRCROOT}/scripts/bundle-quicklook-frameworks.sh"
+        basedOnDependencyAnalysis: false

@@ -38,6 +38,7 @@ public struct ArchiveQuickLookSummary: Sendable, Equatable {
     public let compressionRatioPercentage: Int?
     public let entries: [QuickLookEntry]
     public let truncatedCount: Int
+    public let isPartialPreview: Bool
 
     public init(
         archiveName: String,
@@ -51,7 +52,8 @@ public struct ArchiveQuickLookSummary: Sendable, Equatable {
         compressedSize: UInt64?,
         compressionRatioPercentage: Int?,
         entries: [QuickLookEntry],
-        truncatedCount: Int
+        truncatedCount: Int,
+        isPartialPreview: Bool = false
     ) {
         self.archiveName = archiveName
         self.format = format
@@ -65,6 +67,7 @@ public struct ArchiveQuickLookSummary: Sendable, Equatable {
         self.compressionRatioPercentage = compressionRatioPercentage
         self.entries = entries
         self.truncatedCount = truncatedCount
+        self.isPartialPreview = isPartialPreview
     }
 }
 
@@ -78,13 +81,12 @@ public enum ArchiveQuickLookPreviewState: Sendable, Equatable {
 /// Pure Quick Look summary builder and Archive inspector shared between core tests and `CrateLoomQuickLook.appex`.
 public enum ArchiveQuickLookSummaryBuilder {
     public static let defaultMaxEntries = 200
-    /// Maximum compressed TAR file size (128 MB) inspected inline during Quick Look to avoid stalling Finder.
-    public static let maxCompressedTarQuickLookBytes: UInt64 = 128 * 1024 * 1024
 
     public static func build(
         from contents: ArchiveContents,
         archiveFileSize: UInt64? = nil,
-        maxEntries: Int = defaultMaxEntries
+        maxEntries: Int = defaultMaxEntries,
+        isPartialPreview: Bool = false
     ) -> ArchiveQuickLookSummary {
         let stats = contents.overallStatistics(archiveFileSize: archiveFileSize)
         let cap = max(0, maxEntries)
@@ -128,7 +130,8 @@ public enum ArchiveQuickLookSummaryBuilder {
             compressedSize: stats.compressedSize,
             compressionRatioPercentage: stats.compressionRatioPercentage,
             entries: displayed,
-            truncatedCount: overflow
+            truncatedCount: overflow,
+            isPartialPreview: isPartialPreview
         )
     }
 
@@ -158,26 +161,53 @@ public enum ArchiveQuickLookSummaryBuilder {
             return .loaded(build(from: contents, archiveFileSize: archiveFileSize, maxEntries: maxEntries))
         }
 
-        // In-process 7z Header Encryption detection (kEncodedHeader + 7zAES) avoids spawning 7zz in Quick Look.
-        if format == .sevenZip,
-           InProcessSevenZipInspector.isHeaderEncrypted(at: archiveURL)
-        {
-            return .lockedHeaderEncrypted(
-                archiveName: archiveURL.lastPathComponent,
-                format: format,
-                archiveFileSize: archiveFileSize
-            )
+        // In-process RAR4 / RAR5 header inspection (Entry listing + Header Encryption detection).
+        if format == .rar {
+            switch InProcessRarReader.inspect(at: archiveURL) {
+            case .loaded(let contents):
+                return .loaded(build(from: contents, archiveFileSize: archiveFileSize, maxEntries: maxEntries))
+            case .headerEncrypted:
+                return .lockedHeaderEncrypted(
+                    archiveName: archiveURL.lastPathComponent,
+                    format: format,
+                    archiveFileSize: archiveFileSize
+                )
+            case .unrecognized:
+                break
+            }
         }
 
+        // In-process 7z inspection (Header Encryption detection + unencrypted kHeader/kEncodedHeader Entry listing).
+        if format == .sevenZip {
+            switch InProcessSevenZipInspector.inspect(at: archiveURL) {
+            case .loaded(let contents):
+                return .loaded(build(from: contents, archiveFileSize: archiveFileSize, maxEntries: maxEntries))
+            case .headerEncrypted:
+                return .lockedHeaderEncrypted(
+                    archiveName: archiveURL.lastPathComponent,
+                    format: format,
+                    archiveFileSize: archiveFileSize
+                )
+            case .unrecognized:
+                break
+            }
+        }
+
+        // In-process streaming compressed TAR inspection (.tar.gz, .tar.bz2, .tar.xz, .tar.zst) with early-stop budget.
         if format.isCompressedTar,
-           let archiveFileSize,
-           archiveFileSize > maxCompressedTarQuickLookBytes
+           let result = InProcessTarReader.readStreamingContents(
+               at: archiveURL,
+               format: format,
+               maxEntries: maxEntries
+           )
         {
-            return .openInAppFallback(
-                archiveName: archiveURL.lastPathComponent,
-                format: format,
-                archiveFileSize: archiveFileSize,
-                reason: "Large compressed TAR Archive — Open in CrateLoom to browse its Entries."
+            return .loaded(
+                build(
+                    from: result.contents,
+                    archiveFileSize: archiveFileSize,
+                    maxEntries: maxEntries,
+                    isPartialPreview: result.isPartial
+                )
             )
         }
 
@@ -218,11 +248,15 @@ public enum ArchiveQuickLookSummaryBuilder {
     }
 }
 
-/// Pure-Swift in-process ZIP Central Directory reader for instant, sandbox-safe Quick Look previews.
+/// Pure-Swift in-process ZIP & ZIP64 Central Directory reader for instant, sandbox-safe Quick Look previews.
 private enum InProcessZipReader {
     private static let eocdSignature: UInt32 = 0x06054b50
+    private static let zip64EOCDLocatorSignature: UInt32 = 0x07064b50
+    private static let zip64EOCDSignature: UInt32 = 0x06064b50
     private static let centralDirSignature: UInt32 = 0x02014b50
+    private static let zip64ExtraHeaderID: UInt16 = 0x0001
     private static let maxTailScanBytes = 65_557 // 22-byte EOCD + 65535-byte max comment
+    private static let maxCentralDirBytes: UInt64 = 64 * 1024 * 1024 // 64 MB safety cap
 
     static func readContents(at url: URL) -> ArchiveContents? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
@@ -239,15 +273,44 @@ private enum InProcessZipReader {
 
         guard let eocdIndex = findEOCD(in: tailData) else { return nil }
 
-        let entryCount = Int(readUInt16LE(tailData, at: eocdIndex + 10))
-        let centralDirSize = UInt64(readUInt32LE(tailData, at: eocdIndex + 12))
-        let centralDirOffset = UInt64(readUInt32LE(tailData, at: eocdIndex + 16))
+        var entryCount = UInt64(readUInt16LE(tailData, at: eocdIndex + 10))
+        var centralDirSize = UInt64(readUInt32LE(tailData, at: eocdIndex + 12))
+        var centralDirOffset = UInt64(readUInt32LE(tailData, at: eocdIndex + 16))
 
-        // Bail out to 7zz for ZIP64 archives (0xFFFF / 0xFFFFFFFF sentinels).
+        // Resolve ZIP64 End of Central Directory when any 32-bit/16-bit sentinel is set.
         if entryCount == 0xFFFF || centralDirSize == 0xFFFF_FFFF || centralDirOffset == 0xFFFF_FFFF {
-            return nil
+            let eocdAbsOffset = scanStart + UInt64(eocdIndex)
+            guard eocdAbsOffset >= 20,
+                  (try? handle.seek(toOffset: eocdAbsOffset - 20)) != nil,
+                  let locator = try? handle.read(upToCount: 20),
+                  locator.count == 20,
+                  readUInt32LE(locator, at: 0) == zip64EOCDLocatorSignature
+            else {
+                return nil
+            }
+            let zip64EOCDOffset = readUInt64LE(locator, at: 8)
+            guard zip64EOCDOffset + 56 <= fileSize,
+                  (try? handle.seek(toOffset: zip64EOCDOffset)) != nil,
+                  let zip64EOCD = try? handle.read(upToCount: 56),
+                  zip64EOCD.count == 56,
+                  readUInt32LE(zip64EOCD, at: 0) == zip64EOCDSignature
+            else {
+                return nil
+            }
+            if entryCount == 0xFFFF {
+                entryCount = readUInt64LE(zip64EOCD, at: 32)
+            }
+            if centralDirSize == 0xFFFF_FFFF {
+                centralDirSize = readUInt64LE(zip64EOCD, at: 40)
+            }
+            if centralDirOffset == 0xFFFF_FFFF {
+                centralDirOffset = readUInt64LE(zip64EOCD, at: 48)
+            }
         }
-        guard centralDirOffset + centralDirSize <= fileSize else { return nil }
+
+        guard centralDirSize <= maxCentralDirBytes else { return nil }
+        let (cdEnd, cdOverflow) = centralDirOffset.addingReportingOverflow(centralDirSize)
+        guard !cdOverflow, cdEnd <= fileSize else { return nil }
 
         guard (try? handle.seek(toOffset: centralDirOffset)) != nil,
               let cdData = try? handle.read(upToCount: Int(centralDirSize)),
@@ -255,7 +318,7 @@ private enum InProcessZipReader {
         else { return nil }
 
         var flatEntries: [ArchiveEntry] = []
-        flatEntries.reserveCapacity(entryCount)
+        flatEntries.reserveCapacity(Int(min(entryCount, 100_000)))
         var cursor = 0
 
         while cursor + 46 <= cdData.count {
@@ -264,16 +327,30 @@ private enum InProcessZipReader {
             let flags = readUInt16LE(cdData, at: cursor + 8)
             let isEncrypted = (flags & 0x0001) != 0
             let isUTF8 = (flags & 0x0800) != 0
-            let compressedSize = UInt64(readUInt32LE(cdData, at: cursor + 20))
-            let uncompressedSize = UInt64(readUInt32LE(cdData, at: cursor + 24))
+            let rawCompressed = readUInt32LE(cdData, at: cursor + 20)
+            let rawUncompressed = readUInt32LE(cdData, at: cursor + 24)
+            var compressedSize = UInt64(rawCompressed)
+            var uncompressedSize = UInt64(rawUncompressed)
             let nameLen = Int(readUInt16LE(cdData, at: cursor + 28))
             let extraLen = Int(readUInt16LE(cdData, at: cursor + 30))
             let commentLen = Int(readUInt16LE(cdData, at: cursor + 32))
             let externalAttrs = readUInt32LE(cdData, at: cursor + 38)
 
             let nameStart = cursor + 46
-            let nextRecord = nameStart + nameLen + extraLen + commentLen
+            let extraStart = nameStart + nameLen
+            let nextRecord = extraStart + extraLen + commentLen
             guard nextRecord <= cdData.count else { return nil }
+
+            if rawUncompressed == 0xFFFF_FFFF || rawCompressed == 0xFFFF_FFFF {
+                parseZip64ExtraField(
+                    in: cdData,
+                    range: extraStart..<(extraStart + extraLen),
+                    needsUncompressed: rawUncompressed == 0xFFFF_FFFF,
+                    needsCompressed: rawCompressed == 0xFFFF_FFFF,
+                    uncompressedSize: &uncompressedSize,
+                    compressedSize: &compressedSize
+                )
+            }
 
             let nameBytes = cdData.subdata(in: nameStart..<(nameStart + nameLen))
             let decodedPath: String
@@ -314,6 +391,37 @@ private enum InProcessZipReader {
         )
     }
 
+    private static func parseZip64ExtraField(
+        in data: Data,
+        range: Range<Int>,
+        needsUncompressed: Bool,
+        needsCompressed: Bool,
+        uncompressedSize: inout UInt64,
+        compressedSize: inout UInt64
+    ) {
+        var offset = range.lowerBound
+        while offset + 4 <= range.upperBound {
+            let headerID = readUInt16LE(data, at: offset)
+            let fieldSize = Int(readUInt16LE(data, at: offset + 2))
+            let payloadStart = offset + 4
+            let payloadEnd = payloadStart + fieldSize
+            guard payloadEnd <= range.upperBound else { break }
+
+            if headerID == zip64ExtraHeaderID {
+                var pos = payloadStart
+                if needsUncompressed, pos + 8 <= payloadEnd {
+                    uncompressedSize = readUInt64LE(data, at: pos)
+                    pos += 8
+                }
+                if needsCompressed, pos + 8 <= payloadEnd {
+                    compressedSize = readUInt64LE(data, at: pos)
+                }
+                return
+            }
+            offset = payloadEnd
+        }
+    }
+
     private static func findEOCD(in data: Data) -> Int? {
         guard data.count >= 22 else { return nil }
         for offset in stride(from: data.count - 22, through: 0, by: -1) {
@@ -336,5 +444,13 @@ private enum InProcessZipReader {
             | (UInt32(data[offset + 1]) << 8)
             | (UInt32(data[offset + 2]) << 16)
             | (UInt32(data[offset + 3]) << 24)
+    }
+
+    private static func readUInt64LE(_ data: Data, at offset: Int) -> UInt64 {
+        var value: UInt64 = 0
+        for idx in 0..<8 {
+            value |= UInt64(data[offset + idx]) << (8 * idx)
+        }
+        return value
     }
 }
