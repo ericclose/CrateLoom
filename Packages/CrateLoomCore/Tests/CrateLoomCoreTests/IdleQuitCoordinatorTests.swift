@@ -51,7 +51,7 @@ struct IdleQuitCoordinatorTests {
     func cancelsTerminationDuringGracePeriod() async throws {
         let state = State()
         let controller = IdleQuitController(
-            graceInterval: .milliseconds(80),
+            graceInterval: .milliseconds(250),
             isEnabled: { state.enabled },
             snapshotProvider: {
                 IdleActivitySnapshot(
@@ -65,12 +65,11 @@ struct IdleQuitCoordinatorTests {
         controller.evaluateIdleState()
         #expect(controller.isGraceTimerActive == true)
 
-        try await Task.sleep(for: .milliseconds(25))
         state.visibleWindows = 1
         controller.cancelPendingTermination()
         #expect(controller.isGraceTimerActive == false)
 
-        try await Task.sleep(for: .milliseconds(100))
+        try await Task.sleep(for: .milliseconds(300))
         #expect(state.terminatedCount == 0)
     }
 
@@ -135,7 +134,7 @@ struct IdleQuitCoordinatorTests {
     func revalidatesAfterGracePeriodWithoutExplicitCancel() async throws {
         let state = State()
         let controller = IdleQuitController(
-            graceInterval: .milliseconds(60),
+            graceInterval: .milliseconds(200),
             isEnabled: { state.enabled },
             snapshotProvider: {
                 IdleActivitySnapshot(
@@ -149,7 +148,8 @@ struct IdleQuitCoordinatorTests {
         controller.evaluateIdleState()
         #expect(controller.isGraceTimerActive == true)
 
-        try await Task.sleep(for: .milliseconds(20))
+        // Mutate state immediately without calling cancelPendingTermination() so the timer
+        // must re-validate the snapshot when the grace period elapses.
         state.visibleWindows = 1
 
         try await waitUntil { !controller.isGraceTimerActive }
