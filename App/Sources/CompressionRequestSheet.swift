@@ -281,7 +281,7 @@ struct CompressionRequestSheet: View {
     }
 
     private var encryptionCard: some View {
-        ModernCard(title: "Encryption", systemImage: "lock.shield") {
+        ModernCard(title: "Password & Encryption", systemImage: "lock.shield") {
             VStack(alignment: .leading, spacing: 10) {
                 Toggle("Encrypt with AES-256 password", isOn: $viewModel.isEncryptionEnabled)
                     .toggleStyle(.checkbox)
@@ -420,7 +420,7 @@ final class CompressionWindowController: NSObject, NSWindowDelegate {
         present(
             rootView: AnyView(rootView),
             title: String(localized: "Compressing \(archiveFilename)"),
-            contentSize: NSSize(width: 460, height: 185),
+            contentSize: NSSize(width: 460, height: 220),
             resizable: false
         )
     }
@@ -475,7 +475,7 @@ final class CompressionWindowController: NSObject, NSWindowDelegate {
         targetWindow.title = title
         targetWindow.titlebarAppearsTransparent = true
         targetWindow.backgroundColor = CrateLoomTheme.canvasNSColor
-        targetWindow.minSize = resizable ? NSSize(width: 500, height: 480) : contentSize
+        targetWindow.contentMinSize = resizable ? NSSize(width: 500, height: 480) : contentSize
         targetWindow.setContentSize(contentSize)
         targetWindow.center()
         NSApplication.shared.activate(ignoringOtherApps: true)
@@ -514,7 +514,10 @@ private struct StandaloneQuickCompressionView: View {
                         title: String(localized: "Compression Failed"),
                         subtitle: archiveFilename
                     )
-                    ModernAlertBanner(message: errorMessage)
+                    ScrollView {
+                        ModernAlertBanner(message: errorMessage)
+                    }
+                    .frame(minHeight: 44, maxHeight: .infinity)
                     HStack {
                         Spacer()
                         Button("Close", action: onClose)

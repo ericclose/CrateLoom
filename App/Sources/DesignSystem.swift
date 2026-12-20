@@ -5,16 +5,25 @@ import SwiftUI
 /// Centralized visual tokens for CrateLoom's modern card design system (Scheme B),
 /// anchored on the Material Design 3 indigo palette and adaptive to Light & Dark appearances.
 enum CrateLoomTheme {
-    static let brandPrimary = Color(red: 0.31, green: 0.35, blue: 0.90)
-    static let brandSecondary = Color(red: 0.44, green: 0.38, blue: 0.95)
+    /// Adaptive indigo accent used for text, icons, and badges (brighter in Dark Mode for WCAG AA contrast).
+    static let brandPrimaryNSColor = NSColor(name: nil) { appearance in
+        if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
+            return NSColor(srgbRed: 0.52, green: 0.58, blue: 1.0, alpha: 1.0)
+        }
+        return NSColor(srgbRed: 0.31, green: 0.35, blue: 0.90, alpha: 1.0)
+    }
+
+    static var brandPrimary: Color { Color(nsColor: brandPrimaryNSColor) }
+    static let brandButtonStart = Color(red: 0.31, green: 0.35, blue: 0.90)
+    static let brandButtonEnd = Color(red: 0.44, green: 0.38, blue: 0.95)
 
     static let brandGradient = LinearGradient(
-        colors: [brandPrimary, brandSecondary],
+        colors: [brandButtonStart, brandButtonEnd],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
 
-    static let brandTint = brandPrimary.opacity(0.12)
+    static var brandTint: Color { brandPrimary.opacity(0.14) }
 
     static let canvasNSColor = NSColor(name: nil) { appearance in
         if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
@@ -56,7 +65,7 @@ enum CrateLoomTheme {
     static let sectionSpacing: CGFloat = 12
 }
 
-/// Elevated rounded card container with optional header label and trailing accessory.
+/// Elevated rounded card container with optional section header label.
 struct ModernCard<Content: View>: View {
     let title: LocalizedStringKey?
     let systemImage: String?
@@ -395,7 +404,8 @@ struct CardFieldRow<Content: View>: View {
             Text(label)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-                .frame(width: 118, alignment: .leading)
+                .lineLimit(2)
+                .frame(width: 126, alignment: .leading)
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

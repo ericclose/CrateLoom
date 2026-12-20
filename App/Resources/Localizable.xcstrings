@@ -3520,6 +3520,23 @@
         }
       }
     },
+    "Password & Encryption": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Password & Encryption"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "密码与加密"
+          }
+        }
+      }
+    },
     "Password Required": {
       "extractionState": "manual",
       "localizations": {
@@ -4178,7 +4195,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "分卷压缩"
+            "value": "分卷大小"
           }
         }
       }
