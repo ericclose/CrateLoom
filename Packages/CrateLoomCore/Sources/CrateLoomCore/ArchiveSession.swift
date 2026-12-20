@@ -90,15 +90,20 @@ public actor ArchiveSession {
         }
 
         let cacheDir = try cache.ensureDirectory()
-        let extractedURL = try await engine.extractSingleEntry(
-            entry.path,
-            from: archiveURL,
-            to: cacheDir,
-            password: verifiedPassword,
-            onProgress: onProgress
-        )
-        cache.markReadOnly(extractedURL)
-        return extractedURL
+        do {
+            let extractedURL = try await engine.extractSingleEntry(
+                entry.path,
+                from: archiveURL,
+                to: cacheDir,
+                password: verifiedPassword,
+                onProgress: onProgress
+            )
+            cache.markReadOnly(extractedURL)
+            return extractedURL
+        } catch {
+            cache.removePartialFile(for: entry.path)
+            throw error
+        }
     }
 
     /// Extracts a Nested Archive Entry into a dedicated ephemeral `PreviewCache` so it can be opened read-only

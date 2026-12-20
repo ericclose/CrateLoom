@@ -28,6 +28,8 @@ final class ArchiveBrowserViewModel {
     private(set) var isSessionUnlocked = false
     var pendingModifiedEdits: [TrackedEdit] = []
     var previewURL: URL?
+    var quickInfoEntry: ArchiveEntry?
+    var pendingLargePreviewEntry: ArchiveEntry?
     var passwordPrompt: PasswordPromptState?
     var conflictPrompt: ConflictPromptState?
     var integrityReport: IntegrityTestReport?
@@ -667,7 +669,7 @@ final class ArchiveBrowserViewModel {
         ids.compactMap { contents?.entry(for: $0) }
     }
 
-    func previewEntry(_ entry: ArchiveEntry) async {
+    func previewEntry(_ entry: ArchiveEntry, forceLargeFile: Bool = false) async {
         guard !entry.isDirectory, !isBusy, let activeSession = session else { return }
         errorMessage = nil
 
@@ -675,6 +677,21 @@ final class ArchiveBrowserViewModel {
         if let cached = await activeSession.cachedPreviewURL(for: entry) {
             previewURL = cached
             return
+        }
+
+        // Pre-extraction gate: never extract unsupported binary/disk-image formats (Scheme A),
+        // and prompt before extracting previewable files larger than 4 GiB.
+        switch PreviewEligibility.evaluate(entry: entry) {
+        case .unsupportedBinaryOrImage:
+            quickInfoEntry = entry
+            return
+        case .requiresLargeFileConfirmation:
+            if !forceLargeFile {
+                pendingLargePreviewEntry = entry
+                return
+            }
+        case .allowed:
+            break
         }
 
         let expectedBytes: UInt64

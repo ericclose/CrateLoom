@@ -329,6 +329,43 @@ struct ArchiveBrowserView: View {
             }
             .id(item.id)
         }
+        .sheet(item: $viewModel.quickInfoEntry) { entry in
+            EntryQuickInfoSheet(
+                entry: entry,
+                onExtract: {
+                    viewModel.quickInfoEntry = nil
+                    viewModel.presentExtractSelectedPanel(entryIDs: [entry.id])
+                },
+                onDismiss: {
+                    viewModel.quickInfoEntry = nil
+                }
+            )
+            .id(entry.id)
+        }
+        .confirmationDialog(
+            "Large File Preview",
+            isPresented: Binding(
+                get: { viewModel.pendingLargePreviewEntry != nil },
+                set: { if !$0 { viewModel.pendingLargePreviewEntry = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let entry = viewModel.pendingLargePreviewEntry {
+                Button("Extract & Preview") {
+                    viewModel.pendingLargePreviewEntry = nil
+                    Task {
+                        await viewModel.previewEntry(entry, forceLargeFile: true)
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) {
+                viewModel.pendingLargePreviewEntry = nil
+            }
+        } message: {
+            if let entry = viewModel.pendingLargePreviewEntry {
+                Text("\"\(entry.name)\" (\(AppFormatters.formatBytes(entry.uncompressedSize))) must be temporarily extracted before previewing. Continue?")
+            }
+        }
         .sheet(isPresented: $isShowingGoToFolder) {
             goToFolderSheet
         }

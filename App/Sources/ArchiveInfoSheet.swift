@@ -193,3 +193,105 @@ struct ArchiveInfoSheet: View {
         }
     }
 }
+
+/// Zero-extraction Quick Info Card displayed when pressing Space on an Archive Entry
+/// whose binary/disk-image format is not supported by macOS Quick Look content preview.
+struct EntryQuickInfoSheet: View {
+    let entry: ArchiveEntry
+    let onExtract: () -> Void
+    let onDismiss: () -> Void
+
+    private var ratioText: String? {
+        guard !entry.isDirectory,
+              entry.uncompressedSize > 0,
+              let compressed = entry.compressedSize
+        else { return nil }
+        let pct = Int((Double(compressed) / Double(entry.uncompressedSize) * 100.0).rounded())
+        return "\(pct)%"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
+            HStack(spacing: 12) {
+                SystemFileIconView(
+                    image: SystemFileIconCache.shared.icon(for: entry),
+                    isArchive: entry.isNestedArchive,
+                    size: 40
+                )
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(entry.name)
+                        .font(.headline)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text(entry.path)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                Spacer(minLength: 8)
+            }
+
+            ModernAlertBanner(
+                systemImage: "eye.slash.fill",
+                message: String(localized: "This file format does not support Quick Look content preview. No temporary files were extracted."),
+                tint: CrateLoomTheme.brandPrimary
+            )
+
+            ModernCard(title: "Details", systemImage: "info.circle") {
+                VStack(alignment: .leading, spacing: 8) {
+                    CardFieldRow("Size") {
+                        Text(AppFormatters.formatBytes(entry.uncompressedSize))
+                            .font(.subheadline.monospacedDigit())
+                    }
+                    Divider()
+                    CardFieldRow("Compressed") {
+                        if let compressed = entry.compressedSize {
+                            if let ratioText {
+                                Text("\(AppFormatters.formatBytes(compressed)) (\(ratioText))")
+                                    .font(.subheadline.monospacedDigit())
+                            } else {
+                                Text(AppFormatters.formatBytes(compressed))
+                                    .font(.subheadline.monospacedDigit())
+                            }
+                        } else {
+                            Text("—")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Divider()
+                    CardFieldRow("Modified") {
+                        if let date = entry.modifiedDate {
+                            Text(date.formatted(date: .abbreviated, time: .shortened))
+                                .font(.subheadline.monospacedDigit())
+                        } else {
+                            Text("—")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Divider()
+                    CardFieldRow("Encryption") {
+                        StatusPillBadge(
+                            entry.isEncrypted ? String(localized: "Encrypted") : String(localized: "None"),
+                            systemImage: entry.isEncrypted ? "lock.fill" : nil,
+                            color: entry.isEncrypted ? .orange : .secondary
+                        )
+                    }
+                }
+            }
+
+            HStack {
+                Button("Extract…", action: onExtract)
+                Spacer()
+                Button("Done", action: onDismiss)
+                    .buttonStyle(BrandPrimaryButtonStyle())
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(CrateLoomTheme.windowPadding)
+        .frame(width: 460)
+        .background(CrateLoomTheme.canvasBackground)
+    }
+}

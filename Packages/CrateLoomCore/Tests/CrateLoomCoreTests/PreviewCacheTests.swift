@@ -134,4 +134,43 @@ struct PreviewCacheTests {
         PreviewCache.purgeStaleCaches(in: cacheRoot)
         #expect(!FileManager.default.fileExists(atPath: staleSessionDir.path))
     }
+
+    @Test("Gates non-previewable binary/image formats and enforces 4 GiB large-file confirmation threshold")
+    func evaluatesPreviewEligibilityAndCleansPartialFragments() throws {
+        func makeEntry(_ name: String, size: UInt64) -> ArchiveEntry {
+            ArchiveEntry(path: "dir/\(name)", name: name, isDirectory: false, uncompressedSize: size, compressedSize: nil, modifiedDate: nil)
+        }
+
+        // Unsupported binary / disk-image formats must NEVER trigger extraction
+        #expect(PreviewEligibility.evaluate(entry: makeEntry("super.img", size: 12_310_000_000)) == .unsupportedBinaryOrImage(fileExtension: "img"))
+        #expect(PreviewEligibility.evaluate(entry: makeEntry("firmware.bin", size: 1024)) == .unsupportedBinaryOrImage(fileExtension: "bin"))
+        #expect(PreviewEligibility.evaluate(entry: makeEntry("app.apk", size: 50_000_000)) == .unsupportedBinaryOrImage(fileExtension: "apk"))
+        #expect(PreviewEligibility.evaluate(entry: makeEntry("libfoo.dylib", size: 200_000)) == .unsupportedBinaryOrImage(fileExtension: "dylib"))
+        #expect(PreviewEligibility.evaluate(entry: makeEntry("noextension", size: 100)) == .unsupportedBinaryOrImage(fileExtension: ""))
+
+        // Previewable formats <= 4 GiB are allowed immediately
+        #expect(PreviewEligibility.evaluate(entry: makeEntry("Super_Flasher_COS.bat", size: 6_000)) == .allowed)
+        #expect(PreviewEligibility.evaluate(entry: makeEntry("notes.md", size: 2048)) == .allowed)
+        #expect(PreviewEligibility.evaluate(entry: makeEntry("photo.png", size: 4 * 1024 * 1024 * 1024)) == .allowed)
+        #expect(PreviewEligibility.evaluate(entry: makeEntry("nested.zip", size: 10_000)) == .allowed)
+
+        // Previewable formats > 4 GiB require explicit confirmation
+        let fiveGiB: UInt64 = 5 * 1024 * 1024 * 1024
+        #expect(PreviewEligibility.evaluate(entry: makeEntry("movie.mp4", size: fiveGiB)) == .requiresLargeFileConfirmation(uncompressedSize: fiveGiB))
+
+        // Partial fragment removal and global byte accounting
+        let cacheRoot = try TestSupport.makeTempDir(prefix: "CrateLoomPartialRoot")
+        defer { try? FileManager.default.removeItem(at: cacheRoot) }
+
+        let cache = PreviewCache(rootDirectory: cacheRoot)
+        let dir = try cache.ensureDirectory()
+        let partialFile = dir.appendingPathComponent("partial.mp4")
+        try Data(repeating: 0xAA, count: 4096).write(to: partialFile)
+        #expect(cache.cachedByteSize() == 4096)
+        #expect(PreviewCache.totalGlobalCachedBytes(in: cacheRoot) == 4096)
+
+        cache.removePartialFile(for: "partial.mp4")
+        #expect(!FileManager.default.fileExists(atPath: partialFile.path))
+        #expect(PreviewCache.totalGlobalCachedBytes(in: cacheRoot) == 0)
+    }
 }

@@ -433,35 +433,49 @@ public struct ArchiveEngine: Sendable {
         }
 
         let passwordArg = "-p\(password ?? "")"
+        let candidateURL = destinationDirectory.appendingPathComponent(entryPath).standardizedFileURL
+        let rootPrefix = destinationDirectory.standardizedFileURL.path + "/"
+
+        func cleanupPartialOutput() {
+            if candidateURL.path.hasPrefix(rootPrefix), fm.fileExists(atPath: candidateURL.path) {
+                try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: candidateURL.path)
+                try? fm.removeItem(at: candidateURL)
+            }
+        }
+
         let result: SevenZipProcessResult
-        if format.isCompressedTar {
-            result = try await SevenZipRunner.runPiped(
-                executableURL: sevenZipURL,
-                firstArguments: ["x", "-so", passwordArg, archiveURL.path],
-                secondArguments: ["x", "-y", "-si", "-ttar", "-o\(destinationDirectory.path)", "--", entryPath]
-            )
-        } else if format.isSingleFileStream {
-            result = try await SevenZipRunner.run(
-                executableURL: sevenZipURL,
-                arguments: ["x", "-y", passwordArg, "-o\(destinationDirectory.path)", archiveURL.path]
-            )
-        } else {
-            result = try await SevenZipRunner.run(
-                executableURL: sevenZipURL,
-                arguments: ["x", "-y", passwordArg, "-o\(destinationDirectory.path)", archiveURL.path, "--", entryPath]
-            )
+        do {
+            if format.isCompressedTar {
+                result = try await SevenZipRunner.runPiped(
+                    executableURL: sevenZipURL,
+                    firstArguments: ["x", "-so", passwordArg, archiveURL.path],
+                    secondArguments: ["x", "-y", "-si", "-ttar", "-o\(destinationDirectory.path)", "--", entryPath]
+                )
+            } else if format.isSingleFileStream {
+                result = try await SevenZipRunner.run(
+                    executableURL: sevenZipURL,
+                    arguments: ["x", "-y", passwordArg, "-o\(destinationDirectory.path)", archiveURL.path]
+                )
+            } else {
+                result = try await SevenZipRunner.run(
+                    executableURL: sevenZipURL,
+                    arguments: ["x", "-y", passwordArg, "-o\(destinationDirectory.path)", archiveURL.path, "--", entryPath]
+                )
+            }
+        } catch {
+            cleanupPartialOutput()
+            throw error
         }
 
         guard result.exitCode == 0 else {
+            cleanupPartialOutput()
             throw classifyFailure(result: result, archiveURL: archiveURL, passwordProvided: password != nil)
         }
 
-        let extractedURL = destinationDirectory.appendingPathComponent(entryPath).standardizedFileURL
-        let rootPrefix = destinationDirectory.standardizedFileURL.path + "/"
-        guard extractedURL.path.hasPrefix(rootPrefix), fm.fileExists(atPath: extractedURL.path) else {
+        guard candidateURL.path.hasPrefix(rootPrefix), fm.fileExists(atPath: candidateURL.path) else {
             throw ArchiveEngineError.entryNotFound(entryPath)
         }
-        return extractedURL
+        return candidateURL
     }
 
     func classifyFailure(

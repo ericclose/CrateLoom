@@ -1,6 +1,22 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "\"%@\" (%@) must be temporarily extracted before previewing. Continue?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%@\" (%@) must be temporarily extracted before previewing. Continue?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "预览「%@」（%@）需要先临时解压。是否继续？"
+          }
+        }
+      }
+    },
     "\"%@\" already exists at the destination.": {
       "extractionState": "manual",
       "localizations": {
@@ -878,6 +894,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "清除筛选"
+          }
+        }
+      }
+    },
+    "Clear Preview Cache": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Preview Cache"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清理预览缓存"
           }
         }
       }
@@ -2155,6 +2187,22 @@
         }
       }
     },
+    "Extract & Preview": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extract & Preview"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解压并预览"
+          }
+        }
+      }
+    },
     "Extract All": {
       "extractionState": "manual",
       "localizations": {
@@ -2979,6 +3027,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "种类"
+          }
+        }
+      }
+    },
+    "Large File Preview": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Large File Preview"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大文件预览确认"
           }
         }
       }
@@ -3879,6 +3943,22 @@
         }
       }
     },
+    "Preview Cache": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview Cache"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "预览缓存"
+          }
+        }
+      }
+    },
     "Preview selected Entry with Quick Look (Space)": {
       "extractionState": "manual",
       "localizations": {
@@ -4575,6 +4655,38 @@
         }
       }
     },
+    "Temporary Cache": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Temporary Cache"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "临时缓存"
+          }
+        }
+      }
+    },
+    "Temporary files extracted for Quick Look previews are automatically cleaned up when an Archive window closes or a preview is cancelled.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Temporary files extracted for Quick Look previews are automatically cleaned up when an Archive window closes or a preview is cancelled."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快速预览产生的临时文件会在关闭压缩包窗口或取消预览时自动清理。"
+          }
+        }
+      }
+    },
     "Test": {
       "extractionState": "manual",
       "localizations": {
@@ -4724,6 +4836,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "此压缩包不包含任何条目。"
+          }
+        }
+      }
+    },
+    "This file format does not support Quick Look content preview. No temporary files were extracted.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file format does not support Quick Look content preview. No temporary files were extracted."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该文件格式不支持快速预览内容，未执行临时解压。"
           }
         }
       }

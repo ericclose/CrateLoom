@@ -1,4 +1,94 @@
 import Foundation
+import UniformTypeIdentifiers
+
+/// Result of evaluating whether an Archive Entry should be extracted for Quick Look preview.
+public enum PreviewEligibilityDecision: Sendable, Equatable {
+    case allowed
+    case requiresLargeFileConfirmation(uncompressedSize: UInt64)
+    case unsupportedBinaryOrImage(fileExtension: String)
+}
+
+/// Pure classifier that gates Archive Entry Quick Look extraction before any bytes are written
+/// to `PreviewCache`, preventing multi-GB disk writes for non-previewable binary/disk-image formats
+/// and prompting confirmation for oversized previewable files (default > 4 GiB).
+public enum PreviewEligibility {
+    public static let defaultLargeFileThresholdBytes: UInt64 = 4 * 1024 * 1024 * 1024 // 4 GiB
+
+    private static let nonPreviewableExtensions: Set<String> = [
+        "img", "iso", "dmg", "vmdk", "qcow2", "vhd", "vhdx", "sparseimage", "sparsebundle",
+        "bin", "exe", "dll", "dylib", "so", "o", "a", "lib", "elf", "sys", "ko", "drv",
+        "apk", "ipa", "pkg", "mpkg", "deb", "rpm", "msi", "cab", "wim", "appimage",
+        "class", "pyc", "pyo", "wasm", "rom", "fw", "dat", "raw", "db", "sqlite", "sqlite3",
+    ]
+
+    private static let explicitlyPreviewableExtensions: Set<String> = [
+        "txt", "md", "markdown", "rst", "csv", "tsv", "log", "json", "jsonc", "yaml", "yml",
+        "toml", "ini", "cfg", "conf", "env", "properties", "xml", "plist", "html", "htm", "css",
+        "js", "mjs", "cjs", "ts", "tsx", "jsx", "swift", "c", "h", "cpp", "hpp", "m", "mm",
+        "py", "rb", "go", "rs", "java", "kt", "kts", "sh", "zsh", "bash", "fish", "bat", "cmd", "ps1", "sql",
+        "rtf", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "pages", "numbers", "key", "epub",
+        "png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "bmp", "tiff", "tif", "ico", "svg", "avif",
+        "mp3", "m4a", "wav", "aac", "flac", "ogg", "mp4", "mov", "m4v", "webm", "mkv",
+        "ttf", "otf", "woff", "woff2", "usdz", "obj", "stl",
+    ]
+
+    private static let previewableUTTypes: [UTType] = [
+        .text,
+        .plainText,
+        .sourceCode,
+        .json,
+        .xml,
+        .yaml,
+        .propertyList,
+        .html,
+        .rtf,
+        .rtfd,
+        .image,
+        .pdf,
+        .audiovisualContent,
+        .audio,
+        .movie,
+        .spreadsheet,
+        .presentation,
+        .epub,
+        .font,
+        .threeDContent,
+    ]
+
+    public static func evaluate(
+        entry: ArchiveEntry,
+        thresholdBytes: UInt64 = defaultLargeFileThresholdBytes
+    ) -> PreviewEligibilityDecision {
+        let ext = (entry.name as NSString).pathExtension.lowercased()
+
+        if !isPreviewableExtension(ext, fileName: entry.name) {
+            return .unsupportedBinaryOrImage(fileExtension: ext)
+        }
+
+        if entry.uncompressedSize > thresholdBytes {
+            return .requiresLargeFileConfirmation(uncompressedSize: entry.uncompressedSize)
+        }
+
+        return .allowed
+    }
+
+    private static func isPreviewableExtension(_ ext: String, fileName: String) -> Bool {
+        guard !ext.isEmpty else { return false }
+        if nonPreviewableExtensions.contains(ext) {
+            return false
+        }
+        if explicitlyPreviewableExtensions.contains(ext) {
+            return true
+        }
+        if ArchiveFormat.detect(from: URL(fileURLWithPath: fileName)) != nil {
+            return true
+        }
+        if let utType = UTType(filenameExtension: ext) {
+            return previewableUTTypes.contains { utType.conforms(to: $0) }
+        }
+        return false
+    }
+}
 
 public struct PreviewCache: Sendable {
     public let sessionDirectory: URL
@@ -29,6 +119,19 @@ public struct PreviewCache: Sendable {
         return candidate
     }
 
+    /// Immediately removes any partially extracted fragment at `entryPath` inside this session cache.
+    public func removePartialFile(for entryPath: String) {
+        let candidate = sessionDirectory.appendingPathComponent(entryPath).standardizedFileURL
+        let rootPrefix = sessionDirectory.standardizedFileURL.path + "/"
+        guard candidate.path.hasPrefix(rootPrefix),
+              FileManager.default.fileExists(atPath: candidate.path)
+        else {
+            return
+        }
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: candidate.path)
+        try? FileManager.default.removeItem(at: candidate)
+    }
+
     public func markReadOnly(_ fileURL: URL) {
         try? FileManager.default.setAttributes(
             [.posixPermissions: 0o444],
@@ -38,6 +141,14 @@ public struct PreviewCache: Sendable {
 
     public func cleanup() {
         Self.removeDirectoryForcefully(sessionDirectory)
+    }
+
+    public func cachedByteSize() -> UInt64 {
+        Self.directoryByteSize(sessionDirectory)
+    }
+
+    public static func totalGlobalCachedBytes(in rootDirectory: URL = defaultRootDirectory) -> UInt64 {
+        directoryByteSize(rootDirectory)
     }
 
     public static func purgeStaleCaches(in rootDirectory: URL = defaultRootDirectory) {
@@ -51,6 +162,31 @@ public struct PreviewCache: Sendable {
         for child in children {
             removeDirectoryForcefully(child)
         }
+    }
+
+    private static func directoryByteSize(_ directory: URL) -> UInt64 {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: directory.path),
+              let enumerator = fm.enumerator(
+                  at: directory,
+                  includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
+                  options: [.skipsPackageDescendants]
+              )
+        else {
+            return 0
+        }
+        var total: UInt64 = 0
+        for case let fileURL as URL in enumerator {
+            guard let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                  values.isRegularFile == true,
+                  let size = values.fileSize,
+                  size > 0
+            else {
+                continue
+            }
+            total += UInt64(size)
+        }
+        return total
     }
 
     private static func removeDirectoryForcefully(_ directory: URL) {

@@ -1,4 +1,5 @@
 import AppKit
+import CrateLoomCore
 import FinderSync
 import SwiftUI
 
@@ -75,6 +76,7 @@ struct FinderOnboardingBanner: View {
 
 struct FinderIntegrationSettingsView: View {
     @State private var status = FinderExtensionStatus.shared
+    @State private var previewCacheBytes: UInt64 = 0
     @AppStorage(AppPreferences.autoWritebackEnabled) private var autoWritebackEnabled = false
     @AppStorage(AppPreferences.quitWhenIdleEnabled) private var quitWhenIdleEnabled = true
 
@@ -123,6 +125,31 @@ struct FinderIntegrationSettingsView: View {
                     }
                 }
 
+                ModernCard(title: "Preview Cache", systemImage: "internaldrive") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        CardFieldRow("Temporary Cache") {
+                            HStack(spacing: 10) {
+                                StatusPillBadge(
+                                    AppFormatters.formatBytes(previewCacheBytes),
+                                    color: previewCacheBytes > 0 ? CrateLoomTheme.brandPrimary : .secondary,
+                                    isMonospaced: true
+                                )
+                                Spacer(minLength: 0)
+                                Button("Clear Preview Cache") {
+                                    PreviewCache.purgeStaleCaches()
+                                    refreshPreviewCacheSize()
+                                }
+                                .controlSize(.small)
+                                .disabled(previewCacheBytes == 0)
+                            }
+                        }
+                        Text("Temporary files extracted for Quick Look previews are automatically cleaned up when an Archive window closes or a preview is cancelled.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+
                 ModernCard(title: "Lifecycle", systemImage: "bolt.circle") {
                     VStack(alignment: .leading, spacing: 8) {
                         Toggle("Quit Automatically When Idle", isOn: $quitWhenIdleEnabled)
@@ -137,13 +164,23 @@ struct FinderIntegrationSettingsView: View {
             }
             .padding(CrateLoomTheme.windowPadding)
         }
-        .frame(width: 520, height: 430)
+        .frame(width: 520, height: 500)
         .background(CrateLoomTheme.canvasBackground)
         .onAppear {
             status.refresh()
+            refreshPreviewCacheSize()
         }
         .onChange(of: quitWhenIdleEnabled) { _, _ in
             AppIdleQuitCoordinator.shared.evaluate()
+        }
+    }
+
+    private func refreshPreviewCacheSize() {
+        Task.detached(priority: .utility) {
+            let bytes = PreviewCache.totalGlobalCachedBytes()
+            await MainActor.run {
+                previewCacheBytes = bytes
+            }
         }
     }
 }
