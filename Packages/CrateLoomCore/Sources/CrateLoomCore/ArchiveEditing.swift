@@ -99,7 +99,7 @@ extension ArchiveEngine {
                 }
             }
 
-            var addArgs = ["a", "-t\(format.rawValue)", "-bsp1", "-bb1"]
+            var addArgs = ["a", "-t\(format.rawValue)", "-mmt=on", "-bsp1", "-bb1"]
             addArgs.append(contentsOf: Self.encryptionArguments(for: format, password: password))
             addArgs.append(tempArchiveURL.path)
             addArgs.append(contentsOf: stagedRelativePaths)

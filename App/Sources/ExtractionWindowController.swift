@@ -262,16 +262,26 @@ private struct StandaloneExtractionView: View {
         var passwordError: String?
         var enteredPassword: String?
 
+        let isCompressedTar = ArchiveFormat.detect(from: archiveURL)?.isCompressedTar == true
+
         while true {
             try Task.checkCancellation()
             do {
-                let loaded = try await session.open(password: enteredPassword, filenameEncoding: .automatic)
-                let uncompressed = loaded.overallStatistics().uncompressedSize
                 let expectedBytes: UInt64
-                if uncompressed > 0 {
-                    expectedBytes = uncompressed
-                } else {
+                if isCompressedTar {
+                    // Skip pre-extraction `session.open()` for compressed TAR Archives to avoid
+                    // decompressing multi-GB .tar.gz/.tar.bz2/.tar.xz/.tar.zst streams twice.
+                    // Stage-1 progress (`7zz x -so -bsp2`) reports percentage against the compressed
+                    // input file, so on-disk archive size yields accurate throughput and ETA.
                     expectedBytes = await ThroughputEstimator.computeTotalByteSize(of: [archiveURL])
+                } else {
+                    let loaded = try await session.open(password: enteredPassword, filenameEncoding: .automatic)
+                    let uncompressed = loaded.overallStatistics().uncompressedSize
+                    if uncompressed > 0 {
+                        expectedBytes = uncompressed
+                    } else {
+                        expectedBytes = await ThroughputEstimator.computeTotalByteSize(of: [archiveURL])
+                    }
                 }
                 try Task.checkCancellation()
                 let token = UUID()

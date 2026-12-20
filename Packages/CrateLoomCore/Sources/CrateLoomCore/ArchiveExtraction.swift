@@ -145,30 +145,42 @@ extension ArchiveEngine {
     ) async throws {
         let passwordArg = "-p\(password ?? "")"
         let progressTracker = SevenZipProgressTracker(onProgress: onProgress)
-        let chunkHandler: (@Sendable (String) -> Void)?
+        let stdoutChunkHandler: (@Sendable (String) -> Void)?
+        let stderrChunkHandler: (@Sendable (String) -> Void)?
         if onProgress != nil {
-            chunkHandler = { chunk in
-                progressTracker.consume(chunk)
+            stdoutChunkHandler = { chunk in
+                progressTracker.consume(chunk, streamID: 0)
+            }
+            stderrChunkHandler = { chunk in
+                progressTracker.consume(chunk, streamID: 1)
             }
         } else {
-            chunkHandler = nil
+            stdoutChunkHandler = nil
+            stderrChunkHandler = nil
         }
 
         let result: SevenZipProcessResult
         if format.isCompressedTar {
-            var secondArgs = ["x", "-y", "-bsp1", "-bb1", "-si", "-ttar", "-o\(payloadDir.path)"]
+            var firstArgs = ["x", "-so", "-mmt=on"]
+            if onProgress != nil {
+                firstArgs.append("-bsp2")
+            }
+            firstArgs.append(contentsOf: [passwordArg, archiveURL.path])
+
+            var secondArgs = ["x", "-y", "-mmt=on", "-bb1", "-si", "-ttar", "-o\(payloadDir.path)"]
             if !entryPaths.isEmpty {
                 secondArgs.append("--")
                 secondArgs.append(contentsOf: entryPaths)
             }
             result = try await SevenZipRunner.runPiped(
                 executableURL: sevenZipURL,
-                firstArguments: ["x", "-so", passwordArg, archiveURL.path],
+                firstArguments: firstArgs,
                 secondArguments: secondArgs,
-                onOutputChunk: chunkHandler
+                onOutputChunk: stdoutChunkHandler,
+                onFirstStderrChunk: stderrChunkHandler
             )
         } else {
-            var args = ["x", "-y", "-bsp1", "-bb1", passwordArg, "-o\(payloadDir.path)", archiveURL.path]
+            var args = ["x", "-y", "-mmt=on", "-bsp1", "-bb1", passwordArg, "-o\(payloadDir.path)", archiveURL.path]
             if !entryPaths.isEmpty && !format.isSingleFileStream {
                 args.append("--")
                 args.append(contentsOf: entryPaths)
@@ -176,7 +188,7 @@ extension ArchiveEngine {
             result = try await SevenZipRunner.runStreaming(
                 executableURL: sevenZipURL,
                 arguments: args,
-                onOutputChunk: chunkHandler
+                onOutputChunk: stdoutChunkHandler
             )
         }
 

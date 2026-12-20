@@ -180,6 +180,7 @@ public struct ArchiveContents: Sendable, Equatable {
     public let filenameEncoding: FilenameEncoding
     public let rootEntries: [ArchiveEntry]
     public let isReadOnlyOverride: Bool
+    private let entriesByID: [ArchiveEntry.ID: ArchiveEntry]
 
     public var isEditable: Bool { !isReadOnlyOverride && format.isEditable }
     public var hasEncryptedEntries: Bool {
@@ -187,17 +188,30 @@ public struct ArchiveContents: Sendable, Equatable {
     }
 
     public func entry(for id: ArchiveEntry.ID) -> ArchiveEntry? {
-        Self.findEntry(id: id, in: rootEntries)
+        entriesByID[id]
     }
 
-    private static func findEntry(id: ArchiveEntry.ID, in entries: [ArchiveEntry]) -> ArchiveEntry? {
-        for entry in entries {
-            if entry.id == id { return entry }
-            if let children = entry.children, let match = findEntry(id: id, in: children) {
-                return match
+    public static func == (lhs: ArchiveContents, rhs: ArchiveContents) -> Bool {
+        lhs.url == rhs.url
+            && lhs.format == rhs.format
+            && lhs.filenameEncoding == rhs.filenameEncoding
+            && lhs.rootEntries == rhs.rootEntries
+            && lhs.isReadOnlyOverride == rhs.isReadOnlyOverride
+    }
+
+    private static func buildIndex(from entries: [ArchiveEntry]) -> [ArchiveEntry.ID: ArchiveEntry] {
+        var index: [ArchiveEntry.ID: ArchiveEntry] = [:]
+        index.reserveCapacity(entries.count)
+        func visit(_ list: [ArchiveEntry]) {
+            for entry in list {
+                index[entry.id] = entry
+                if let children = entry.children {
+                    visit(children)
+                }
             }
         }
-        return nil
+        visit(entries)
+        return index
     }
 
     public init(
@@ -212,6 +226,7 @@ public struct ArchiveContents: Sendable, Equatable {
         self.filenameEncoding = filenameEncoding
         self.rootEntries = rootEntries
         self.isReadOnlyOverride = isReadOnlyOverride
+        self.entriesByID = Self.buildIndex(from: rootEntries)
     }
 }
 
@@ -331,6 +346,22 @@ public struct ArchiveEngine: Sendable {
             throw ArchiveEngineError.unsupportedFormat(url)
         }
 
+        // Fast in-process opening for unencrypted .zip and .tar Archives avoids spawning 7zz.
+        // Falls back cleanly to 7zz on encrypted, multi-disk, or unrecognized edge cases.
+        if password == nil {
+            if format == .zip,
+               let fastContents = InProcessZipReader.readContents(at: url, filenameEncoding: filenameEncoding),
+               !fastContents.hasEncryptedEntries
+            {
+                return fastContents
+            }
+            if format == .tar,
+               let fastContents = InProcessTarReader.readContents(at: url, filenameEncoding: filenameEncoding)
+            {
+                return fastContents
+            }
+        }
+
         let passwordArg = "-p\(password ?? "")"
         let result: SevenZipProcessResult
         if format.isCompressedTar {
@@ -387,7 +418,7 @@ public struct ArchiveEngine: Sendable {
         }
         let result = try await SevenZipRunner.run(
             executableURL: sevenZipURL,
-            arguments: ["t", "-p\(password)", url.path]
+            arguments: ["t", "-mmt=on", "-p\(password)", url.path]
         )
         guard result.exitCode == 0 else {
             throw classifyFailure(result: result, archiveURL: url, passwordProvided: true)
@@ -448,18 +479,18 @@ public struct ArchiveEngine: Sendable {
             if format.isCompressedTar {
                 result = try await SevenZipRunner.runPiped(
                     executableURL: sevenZipURL,
-                    firstArguments: ["x", "-so", passwordArg, archiveURL.path],
-                    secondArguments: ["x", "-y", "-si", "-ttar", "-o\(destinationDirectory.path)", "--", entryPath]
+                    firstArguments: ["x", "-so", "-mmt=on", passwordArg, archiveURL.path],
+                    secondArguments: ["x", "-y", "-mmt=on", "-si", "-ttar", "-o\(destinationDirectory.path)", "--", entryPath]
                 )
             } else if format.isSingleFileStream {
                 result = try await SevenZipRunner.run(
                     executableURL: sevenZipURL,
-                    arguments: ["x", "-y", passwordArg, "-o\(destinationDirectory.path)", archiveURL.path]
+                    arguments: ["x", "-y", "-mmt=on", passwordArg, "-o\(destinationDirectory.path)", archiveURL.path]
                 )
             } else {
                 result = try await SevenZipRunner.run(
                     executableURL: sevenZipURL,
-                    arguments: ["x", "-y", passwordArg, "-o\(destinationDirectory.path)", archiveURL.path, "--", entryPath]
+                    arguments: ["x", "-y", "-mmt=on", passwordArg, "-o\(destinationDirectory.path)", archiveURL.path, "--", entryPath]
                 )
             }
         } catch {
@@ -531,19 +562,25 @@ public struct ArchiveEngine: Sendable {
         }
 
         let progressTracker = SevenZipProgressTracker(onProgress: onProgress)
-        let chunkHandler: (@Sendable (String) -> Void)?
+        let stdoutChunkHandler: (@Sendable (String) -> Void)?
+        let stderrChunkHandler: (@Sendable (String) -> Void)?
         if onProgress != nil {
-            chunkHandler = { chunk in
-                progressTracker.consume(chunk)
+            stdoutChunkHandler = { chunk in
+                progressTracker.consume(chunk, streamID: 0)
+            }
+            stderrChunkHandler = { chunk in
+                progressTracker.consume(chunk, streamID: 1)
             }
         } else {
-            chunkHandler = nil
+            stdoutChunkHandler = nil
+            stderrChunkHandler = nil
         }
 
         let result: SevenZipProcessResult
+        var zstdTracker: ZstdProgressTracker?
         switch request.format {
         case .zip, .sevenZip, .tar:
-            var args = ["a", "-t\(request.format.sevenZipTypeFlag)", request.compressionLevel.sevenZipFlag, "-bsp1", "-bb1"]
+            var args = ["a", "-t\(request.format.sevenZipTypeFlag)", request.compressionLevel.sevenZipFlag, "-mmt=on", "-bsp1", "-bb1"]
             if request.format.supportsEncryption,
                let encryption = request.encryption,
                !encryption.password.isEmpty {
@@ -566,20 +603,22 @@ public struct ArchiveEngine: Sendable {
             result = try await SevenZipRunner.runStreaming(
                 executableURL: sevenZipURL,
                 arguments: args,
-                onOutputChunk: chunkHandler
+                onOutputChunk: stdoutChunkHandler
             )
 
         case .tarGz, .tarBz2, .tarXz:
             let compressArgs = [
                 "a", "-t\(request.format.sevenZipTypeFlag)",
                 request.compressionLevel.sevenZipFlag,
+                "-mmt=on",
                 "-bsp1", "-si", tempURL.path
             ]
             result = try await SevenZipRunner.runPiped(
                 executableURL: sevenZipURL,
-                firstArguments: Self.tarStreamingArguments(for: request),
+                firstArguments: Self.tarStreamingArguments(for: request, includeProgressOnStderr: onProgress != nil),
                 secondArguments: compressArgs,
-                onOutputChunk: chunkHandler
+                onOutputChunk: stdoutChunkHandler,
+                onFirstStderrChunk: stderrChunkHandler
             )
 
         case .tarZst:
@@ -587,10 +626,11 @@ public struct ArchiveEngine: Sendable {
             let zstdArgs = [request.compressionLevel.zstdLevelFlag, "-T0", "-q", "-f", "-o", tempURL.path]
             result = try await SevenZipRunner.runPiped(
                 executableURL: sevenZipURL,
-                firstArguments: Self.tarStreamingArguments(for: request),
+                firstArguments: Self.tarStreamingArguments(for: request, includeProgressOnStderr: onProgress != nil),
                 secondExecutableURL: zstd,
                 secondArguments: zstdArgs,
-                onOutputChunk: nil
+                onOutputChunk: nil,
+                onFirstStderrChunk: stderrChunkHandler
             )
 
         case .gz, .bz2, .xz:
@@ -598,6 +638,7 @@ public struct ArchiveEngine: Sendable {
             let args = [
                 "a", "-t\(request.format.sevenZipTypeFlag)",
                 request.compressionLevel.sevenZipFlag,
+                "-mmt=on",
                 "-bsp1", "-bb1",
                 tempURL.path,
                 onlySource.path
@@ -605,17 +646,31 @@ public struct ArchiveEngine: Sendable {
             result = try await SevenZipRunner.runStreaming(
                 executableURL: sevenZipURL,
                 arguments: args,
-                onOutputChunk: chunkHandler
+                onOutputChunk: stdoutChunkHandler
             )
 
         case .zst:
             let zstd = try resolvedZstdURL()
             let onlySource = request.sources[0]
-            let zstdArgs = [request.compressionLevel.zstdLevelFlag, "-T0", "-q", "-f", "-o", tempURL.path, onlySource.path]
+            var zstdArgs = [request.compressionLevel.zstdLevelFlag, "-T0"]
+            let stderrHandler: (@Sendable (String) -> Void)?
+            if let onProgress {
+                let tracker = ZstdProgressTracker(entryName: onlySource.lastPathComponent, onProgress: onProgress)
+                zstdTracker = tracker
+                zstdArgs.append("--progress")
+                stderrHandler = { chunk in
+                    tracker.consume(chunk)
+                }
+            } else {
+                zstdArgs.append("-q")
+                stderrHandler = nil
+            }
+            zstdArgs.append(contentsOf: ["-f", "-o", tempURL.path, onlySource.path])
             result = try await SevenZipRunner.runStreaming(
                 executableURL: zstd,
                 arguments: zstdArgs,
-                onOutputChunk: nil
+                onOutputChunk: nil,
+                onStderrChunk: stderrHandler
             )
         }
 
@@ -664,7 +719,11 @@ public struct ArchiveEngine: Sendable {
         }
 
         try fm.moveItem(at: tempURL, to: finalURL)
-        progressTracker.finish()
+        if let zstdTracker {
+            zstdTracker.finish()
+        } else {
+            progressTracker.finish()
+        }
         return finalURL
     }
 
@@ -688,8 +747,14 @@ public struct ArchiveEngine: Sendable {
         return flags
     }
 
-    private static func tarStreamingArguments(for request: CompressionRequest) -> [String] {
+    private static func tarStreamingArguments(
+        for request: CompressionRequest,
+        includeProgressOnStderr: Bool = false
+    ) -> [String] {
         var args = ["a", "-ttar", "-so", "-an"]
+        if includeProgressOnStderr {
+            args.append("-bsp2")
+        }
         args.append(contentsOf: exclusionFlags(for: request))
         args.append(contentsOf: request.sources.map(\.path))
         return args
@@ -701,28 +766,30 @@ final class SevenZipProgressTracker: @unchecked Sendable {
     private let onProgress: (@Sendable (CompressionProgress) -> Void)?
     private var lastPercentage = 0
     private var lastEntry: String?
-    private var buffer = ""
+    private var buffers: [Int: String] = [:]
 
     init(onProgress: (@Sendable (CompressionProgress) -> Void)?) {
         self.onProgress = onProgress
     }
 
-    func consume(_ chunk: String) {
+    func consume(_ chunk: String, streamID: Int = 0) {
         guard let onProgress else { return }
         let separators = CharacterSet(charactersIn: "\r\n\u{08}")
 
         lock.lock()
-        buffer.append(chunk)
+        var streamBuffer = buffers[streamID, default: ""]
+        streamBuffer.append(chunk)
         var emitted: [CompressionProgress] = []
 
-        // Keep any trailing partial segment in `buffer` until a delimiter arrives
-        while let range = buffer.rangeOfCharacter(from: separators) {
-            let segment = String(buffer[..<range.lowerBound])
-            buffer.removeSubrange(..<range.upperBound)
+        // Keep any trailing partial segment in `streamBuffer` until a delimiter arrives
+        while let range = streamBuffer.rangeOfCharacter(from: separators) {
+            let segment = String(streamBuffer[..<range.lowerBound])
+            streamBuffer.removeSubrange(..<range.upperBound)
             if let snapshot = parseSegmentLocked(segment) {
                 emitted.append(snapshot)
             }
         }
+        buffers[streamID] = streamBuffer
         lock.unlock()
 
         for snapshot in emitted {
@@ -733,10 +800,12 @@ final class SevenZipProgressTracker: @unchecked Sendable {
     func finish() {
         guard let onProgress else { return }
         lock.lock()
-        if !buffer.isEmpty {
-            _ = parseSegmentLocked(buffer)
-            buffer.removeAll()
+        for key in buffers.keys.sorted() {
+            if let remainder = buffers[key], !remainder.isEmpty {
+                _ = parseSegmentLocked(remainder)
+            }
         }
+        buffers.removeAll()
         let entry = lastEntry
         lastPercentage = 100
         lock.unlock()
@@ -758,14 +827,17 @@ final class SevenZipProgressTracker: @unchecked Sendable {
             }
         }
 
-        // Handles "+ path/file", "- path/file" (extract), and "45% 2 + path/file"
-        if trimmed.hasPrefix("+ ") || trimmed.hasPrefix("- ") {
+        // Handles "+ path/file" (add), "- path/file" (extract), "T path/file" (test), and "45% 2 + path/file"
+        if trimmed.hasPrefix("+ ") || trimmed.hasPrefix("- ") || trimmed.hasPrefix("T ") {
             let entryPath = String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespaces)
             if !entryPath.isEmpty {
                 lastEntry = entryPath
                 updated = true
             }
-        } else if let markerRange = trimmed.range(of: " + ") ?? trimmed.range(of: " - ") {
+        } else if let markerRange = trimmed.range(of: " + ")
+            ?? trimmed.range(of: " - ")
+            ?? trimmed.range(of: " T ")
+        {
             let entryPath = String(trimmed[markerRange.upperBound...]).trimmingCharacters(in: .whitespaces)
             if !entryPath.isEmpty {
                 lastEntry = entryPath
@@ -774,6 +846,66 @@ final class SevenZipProgressTracker: @unchecked Sendable {
         }
 
         return updated ? CompressionProgress(percentage: lastPercentage, currentEntry: lastEntry) : nil
+    }
+}
+
+final class ZstdProgressTracker: @unchecked Sendable {
+    private let lock = NSLock()
+    private let entryName: String
+    private let onProgress: @Sendable (CompressionProgress) -> Void
+    private var lastPercentage = -1
+    private var buffer = ""
+
+    init(entryName: String, onProgress: @escaping @Sendable (CompressionProgress) -> Void) {
+        self.entryName = entryName
+        self.onProgress = onProgress
+    }
+
+    func consume(_ chunk: String) {
+        let separators = CharacterSet(charactersIn: "\r\n")
+
+        lock.lock()
+        buffer.append(chunk)
+        var emitted: [CompressionProgress] = []
+
+        while let range = buffer.rangeOfCharacter(from: separators) {
+            let segment = String(buffer[..<range.lowerBound])
+            buffer.removeSubrange(..<range.upperBound)
+            if let snapshot = parseSegmentLocked(segment) {
+                emitted.append(snapshot)
+            }
+        }
+        lock.unlock()
+
+        for snapshot in emitted {
+            onProgress(snapshot)
+        }
+    }
+
+    func finish() {
+        lock.lock()
+        if !buffer.isEmpty {
+            _ = parseSegmentLocked(buffer)
+            buffer.removeAll()
+        }
+        lastPercentage = 100
+        lock.unlock()
+        onProgress(CompressionProgress(percentage: 100, currentEntry: entryName))
+    }
+
+    private func parseSegmentLocked(_ raw: String) -> CompressionProgress? {
+        let trimmed = raw.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty,
+              let range = trimmed.range(of: #"==>\s*(\d{1,3})%"#, options: .regularExpression)
+        else {
+            return nil
+        }
+        let digits = trimmed[range].filter(\.isNumber)
+        guard let pct = Int(digits) else { return nil }
+        let clamped = max(0, min(100, pct))
+        guard clamped != lastPercentage else { return nil }
+        lastPercentage = clamped
+        return CompressionProgress(percentage: clamped, currentEntry: entryName)
     }
 }
 

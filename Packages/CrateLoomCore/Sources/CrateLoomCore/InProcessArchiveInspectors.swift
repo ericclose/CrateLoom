@@ -7,14 +7,17 @@ enum InProcessTarReader {
     private static let maxMetadataPayloadBytes = 1024 * 1024 // 1 MB safety cap for PAX / GNU LongName
     private static let maxScannedEntries = 500_000
 
-    static func readContents(at url: URL) -> ArchiveContents? {
+    static func readContents(
+        at url: URL,
+        filenameEncoding: FilenameEncoding = .automatic
+    ) -> ArchiveContents? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
 
         guard let fileSize = try? handle.seekToEnd() else { return nil }
         guard fileSize >= UInt64(blockSize) else {
             return fileSize == 0
-                ? ArchiveContents(url: url, format: .tar, filenameEncoding: .automatic, rootEntries: [])
+                ? ArchiveContents(url: url, format: .tar, filenameEncoding: filenameEncoding, rootEntries: [])
                 : nil
         }
         guard (try? handle.seek(toOffset: 0)) != nil else { return nil }
@@ -46,7 +49,7 @@ enum InProcessTarReader {
             guard verifyChecksum(header) else {
                 // If we haven't seen any valid TAR header, this isn't a valid TAR file.
                 return sawValidHeader
-                    ? ArchiveContents(url: url, format: .tar, filenameEncoding: .automatic, rootEntries: EntryTreeBuilder.build(from: flatEntries))
+                    ? ArchiveContents(url: url, format: .tar, filenameEncoding: filenameEncoding, rootEntries: EntryTreeBuilder.build(from: flatEntries))
                     : nil
             }
             sawValidHeader = true
@@ -153,7 +156,7 @@ enum InProcessTarReader {
         return ArchiveContents(
             url: url,
             format: .tar,
-            filenameEncoding: .automatic,
+            filenameEncoding: filenameEncoding,
             rootEntries: tree
         )
     }

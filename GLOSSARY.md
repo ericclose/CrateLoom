@@ -79,3 +79,15 @@ _Avoid_: Dry-run extract, archive health check
 **Checksum**:
 A digest (`SHA-256`, `SHA-1`, or `CRC-32`) computed for a file or **Archive** to verify data integrity.
 _Avoid_: File fingerprint, hash sum
+
+**Inspector Pane**:
+A collapsible trailing sidebar in the **Unified File Browser** displaying thumbnails or system icons, metadata cards, and one-click actions for the active local or **Entry** selection.
+_Avoid_: Preview sidebar, detail drawer, properties panel
+
+**Archive Conversion**:
+Repacking one or more existing **Archives** into a target format (with chosen compression level and optional encryption) via an isolated temporary staging area that is cleaned up automatically on completion.
+_Avoid_: Recompress, transcode archive, repack job
+
+**Sidebar Bookmark**:
+A user-pinned local directory shortcut persisted in the **Unified File Browser** sidebar alongside built-in Locations.
+_Avoid_: Favorite folder, pinned path, custom shortcut

@@ -23,7 +23,8 @@ enum SevenZipRunner {
         firstArguments: [String],
         secondExecutableURL: URL? = nil,
         secondArguments: [String],
-        onOutputChunk: (@Sendable (String) -> Void)? = nil
+        onOutputChunk: (@Sendable (String) -> Void)? = nil,
+        onFirstStderrChunk: (@Sendable (String) -> Void)? = nil
     ) async throws -> SevenZipProcessResult {
         let resolvedSecondURL = secondExecutableURL ?? executableURL
         guard FileManager.default.isExecutableFile(atPath: executableURL.path) else {
@@ -64,7 +65,21 @@ enum SevenZipRunner {
                 let secondStderrBox = LockedDataBox()
 
                 let readGroup = DispatchGroup()
-                drain(pipe: firstStderrPipe, into: firstStderrBox, group: readGroup)
+                if let onFirstStderrChunk {
+                    readGroup.enter()
+                    firstStderrPipe.fileHandleForReading.readabilityHandler = { handle in
+                        let chunk = handle.availableData
+                        if chunk.isEmpty {
+                            handle.readabilityHandler = nil
+                            readGroup.leave()
+                            return
+                        }
+                        firstStderrBox.append(chunk)
+                        onFirstStderrChunk(String(decoding: chunk, as: UTF8.self))
+                    }
+                } else {
+                    drain(pipe: firstStderrPipe, into: firstStderrBox, group: readGroup)
+                }
                 drain(pipe: secondStderrPipe, into: secondStderrBox, group: readGroup)
 
                 readGroup.enter()
@@ -89,6 +104,7 @@ enum SevenZipRunner {
 
                 do {
                     if firstBox.setAndCheckCancelled(first) || secondBox.setAndCheckCancelled(second) {
+                        firstStderrPipe.fileHandleForReading.readabilityHandler = nil
                         secondStdoutPipe.fileHandleForReading.readabilityHandler = nil
                         try? bridgePipe.fileHandleForWriting.close()
                         try? bridgePipe.fileHandleForReading.close()
@@ -104,6 +120,7 @@ enum SevenZipRunner {
                         secondBox.cancelAndTerminate()
                     }
                 } catch {
+                    firstStderrPipe.fileHandleForReading.readabilityHandler = nil
                     secondStdoutPipe.fileHandleForReading.readabilityHandler = nil
                     if first.isRunning { first.terminate() }
                     if second.isRunning { second.terminate() }
@@ -140,7 +157,8 @@ enum SevenZipRunner {
         executableURL: URL,
         arguments: [String],
         currentDirectoryURL: URL? = nil,
-        onOutputChunk: (@Sendable (String) -> Void)?
+        onOutputChunk: (@Sendable (String) -> Void)?,
+        onStderrChunk: (@Sendable (String) -> Void)? = nil
     ) async throws -> SevenZipProcessResult {
         guard FileManager.default.isExecutableFile(atPath: executableURL.path) else {
             throw ArchiveEngineError.sevenZipNotFound(executableURL)
@@ -180,7 +198,21 @@ enum SevenZipRunner {
                     }
                 }
 
-                drain(pipe: stderrPipe, into: stderrBox, group: readGroup)
+                if let onStderrChunk {
+                    readGroup.enter()
+                    stderrPipe.fileHandleForReading.readabilityHandler = { handle in
+                        let chunk = handle.availableData
+                        if chunk.isEmpty {
+                            handle.readabilityHandler = nil
+                            readGroup.leave()
+                            return
+                        }
+                        stderrBox.append(chunk)
+                        onStderrChunk(String(decoding: chunk, as: UTF8.self))
+                    }
+                } else {
+                    drain(pipe: stderrPipe, into: stderrBox, group: readGroup)
+                }
 
                 process.terminationHandler = { proc in
                     readGroup.notify(queue: .global(qos: .userInitiated)) {
@@ -198,6 +230,7 @@ enum SevenZipRunner {
 
                 func teardownPipes() {
                     stdoutPipe.fileHandleForReading.readabilityHandler = nil
+                    stderrPipe.fileHandleForReading.readabilityHandler = nil
                     try? stdoutPipe.fileHandleForReading.close()
                     try? stderrPipe.fileHandleForReading.close()
                 }

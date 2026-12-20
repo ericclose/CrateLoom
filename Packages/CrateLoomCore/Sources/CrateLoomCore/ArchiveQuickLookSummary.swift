@@ -248,8 +248,8 @@ public enum ArchiveQuickLookSummaryBuilder {
     }
 }
 
-/// Pure-Swift in-process ZIP & ZIP64 Central Directory reader for instant, sandbox-safe Quick Look previews.
-private enum InProcessZipReader {
+/// Pure-Swift in-process ZIP & ZIP64 Central Directory reader for instant, sandbox-safe opening and Quick Look previews.
+enum InProcessZipReader {
     private static let eocdSignature: UInt32 = 0x06054b50
     private static let zip64EOCDLocatorSignature: UInt32 = 0x07064b50
     private static let zip64EOCDSignature: UInt32 = 0x06064b50
@@ -258,7 +258,10 @@ private enum InProcessZipReader {
     private static let maxTailScanBytes = 65_557 // 22-byte EOCD + 65535-byte max comment
     private static let maxCentralDirBytes: UInt64 = 64 * 1024 * 1024 // 64 MB safety cap
 
-    static func readContents(at url: URL) -> ArchiveContents? {
+    static func readContents(
+        at url: URL,
+        filenameEncoding: FilenameEncoding = .automatic
+    ) -> ArchiveContents? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
 
@@ -272,6 +275,11 @@ private enum InProcessZipReader {
         else { return nil }
 
         guard let eocdIndex = findEOCD(in: tailData) else { return nil }
+
+        // Fall back to 7zz for multi-disk / split ZIP archives.
+        let diskNumber = readUInt16LE(tailData, at: eocdIndex + 4)
+        let centralDirDisk = readUInt16LE(tailData, at: eocdIndex + 6)
+        guard diskNumber == 0 && centralDirDisk == 0 else { return nil }
 
         var entryCount = UInt64(readUInt16LE(tailData, at: eocdIndex + 10))
         var centralDirSize = UInt64(readUInt32LE(tailData, at: eocdIndex + 12))
@@ -322,6 +330,8 @@ private enum InProcessZipReader {
         var flatEntries: [ArchiveEntry] = []
         flatEntries.reserveCapacity(Int(min(entryCount, 100_000)))
         var cursor = 0
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = TimeZone.current
 
         while cursor + 46 <= cdData.count {
             guard readUInt32LE(cdData, at: cursor) == centralDirSignature else { break }
@@ -329,6 +339,8 @@ private enum InProcessZipReader {
             let flags = readUInt16LE(cdData, at: cursor + 8)
             let isEncrypted = (flags & 0x0001) != 0
             let isUTF8 = (flags & 0x0800) != 0
+            let dosTime = readUInt16LE(cdData, at: cursor + 12)
+            let dosDate = readUInt16LE(cdData, at: cursor + 14)
             let rawCompressed = readUInt32LE(cdData, at: cursor + 20)
             let rawUncompressed = readUInt32LE(cdData, at: cursor + 24)
             var compressedSize = UInt64(rawCompressed)
@@ -356,18 +368,21 @@ private enum InProcessZipReader {
 
             let nameBytes = cdData.subdata(in: nameStart..<(nameStart + nameLen))
             let decodedPath: String
-            if isUTF8, let utf8 = String(data: nameBytes, encoding: .utf8) {
+            if filenameEncoding == .automatic && isUTF8,
+               let utf8 = String(data: nameBytes, encoding: .utf8)
+            {
                 decodedPath = utf8
             } else {
-                decodedPath = String(data: nameBytes, encoding: .utf8)
+                decodedPath = ZipFilenameDecoder.decode(nameBytes, using: filenameEncoding)
                     ?? String(data: nameBytes, encoding: .isoLatin1)
                     ?? ""
             }
 
-            let isDirectory = decodedPath.hasSuffix("/") || ((externalAttrs & 0x10) != 0)
-            let cleanPath = decodedPath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            let isDirectory = decodedPath.hasSuffix("/") || decodedPath.hasSuffix("\\") || ((externalAttrs & 0x10) != 0)
+            let cleanPath = SevenZipListingParser.normalizePath(decodedPath)
             if !cleanPath.isEmpty {
                 let name = (cleanPath as NSString).lastPathComponent
+                let modifiedDate = parseDosDateTime(date: dosDate, time: dosTime, calendar: gregorian)
                 flatEntries.append(
                     ArchiveEntry(
                         path: cleanPath,
@@ -375,7 +390,7 @@ private enum InProcessZipReader {
                         isDirectory: isDirectory,
                         uncompressedSize: isDirectory ? 0 : uncompressedSize,
                         compressedSize: isDirectory ? nil : compressedSize,
-                        modifiedDate: nil,
+                        modifiedDate: modifiedDate,
                         isEncrypted: isEncrypted
                     )
                 )
@@ -384,13 +399,39 @@ private enum InProcessZipReader {
             cursor = nextRecord
         }
 
+        if entryCount > 0 && flatEntries.isEmpty {
+            return nil
+        }
+
         let tree = EntryTreeBuilder.build(from: flatEntries)
         return ArchiveContents(
             url: url,
             format: .zip,
-            filenameEncoding: .automatic,
+            filenameEncoding: filenameEncoding,
             rootEntries: tree
         )
+    }
+
+    private static func parseDosDateTime(date: UInt16, time: UInt16, calendar: Calendar) -> Date? {
+        guard date != 0 else { return nil }
+        let year = Int((date >> 9) & 0x7F) + 1980
+        let month = Int((date >> 5) & 0x0F)
+        let day = Int(date & 0x1F)
+        guard (1...12).contains(month), (1...31).contains(day) else { return nil }
+
+        let hour = Int((time >> 11) & 0x1F)
+        let minute = Int((time >> 5) & 0x3F)
+        let second = Int(time & 0x1F) * 2
+        guard hour < 24, minute < 60, second < 60 else { return nil }
+
+        var components = DateComponents()
+        components.year = year
+        components.month = month
+        components.day = day
+        components.hour = hour
+        components.minute = minute
+        components.second = second
+        return calendar.date(from: components)
     }
 
     private static func parseZip64ExtraField(

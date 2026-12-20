@@ -102,27 +102,39 @@ public extension ArchiveEngine {
 
         let passwordArg = "-p\(password ?? "")"
         let progressTracker = SevenZipProgressTracker(onProgress: onProgress)
+        let stdoutChunkHandler: (@Sendable (String) -> Void)?
+        let stderrChunkHandler: (@Sendable (String) -> Void)?
+        if onProgress != nil {
+            stdoutChunkHandler = { chunk in
+                progressTracker.consume(chunk, streamID: 0)
+            }
+            stderrChunkHandler = { chunk in
+                progressTracker.consume(chunk, streamID: 1)
+            }
+        } else {
+            stdoutChunkHandler = nil
+            stderrChunkHandler = nil
+        }
         let result: SevenZipProcessResult
 
         if format.isCompressedTar {
+            var firstArgs = ["x", "-so", "-mmt=on"]
+            if onProgress != nil {
+                firstArgs.append("-bsp2")
+            }
+            firstArgs.append(contentsOf: [passwordArg, url.path])
             result = try await SevenZipRunner.runPiped(
                 executableURL: sevenZipURL,
-                firstArguments: ["x", "-so", passwordArg, url.path],
-                secondArguments: ["t", "-bb1", "-si", "-ttar"]
+                firstArguments: firstArgs,
+                secondArguments: ["t", "-mmt=on", "-bb1", "-si", "-ttar"],
+                onOutputChunk: stdoutChunkHandler,
+                onFirstStderrChunk: stderrChunkHandler
             )
         } else {
-            let chunkHandler: (@Sendable (String) -> Void)?
-            if onProgress != nil {
-                chunkHandler = { chunk in
-                    progressTracker.consume(chunk)
-                }
-            } else {
-                chunkHandler = nil
-            }
             result = try await SevenZipRunner.runStreaming(
                 executableURL: sevenZipURL,
-                arguments: ["t", "-bsp1", "-bb1", passwordArg, url.path],
-                onOutputChunk: chunkHandler
+                arguments: ["t", "-mmt=on", "-bsp1", "-bb1", passwordArg, url.path],
+                onOutputChunk: stdoutChunkHandler
             )
         }
 

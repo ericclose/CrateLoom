@@ -50,7 +50,7 @@ enum ZipFilenameDecoder {
         }
     }
 
-    private static func decode(_ bytes: Data, using encoding: FilenameEncoding) -> String? {
+    static func decode(_ bytes: Data, using encoding: FilenameEncoding) -> String? {
         switch encoding {
         case .automatic:
             return String(data: bytes, encoding: .utf8) ?? decodeCF(bytes, encoding: .GB_18030_2000)
