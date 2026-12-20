@@ -415,7 +415,7 @@ final class CompressionWindowController: NSObject, NSWindowDelegate {
             onCreated: { [weak self] createdURLs in
                 self?.activeCancelHandler = nil
                 self?.close()
-                if !createdURLs.isEmpty {
+                if AppPreferences.shouldRevealOutputInFinder && !createdURLs.isEmpty {
                     NSWorkspace.shared.activateFileViewerSelecting(createdURLs)
                 }
             }
@@ -442,7 +442,9 @@ final class CompressionWindowController: NSObject, NSWindowDelegate {
             },
             onComplete: { [weak self] createdURL in
                 self?.close()
-                NSWorkspace.shared.activateFileViewerSelecting([createdURL])
+                if AppPreferences.shouldRevealOutputInFinder {
+                    NSWorkspace.shared.activateFileViewerSelecting([createdURL])
+                }
             }
         )
         .id(nextRunID())

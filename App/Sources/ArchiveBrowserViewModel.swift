@@ -6,6 +6,16 @@ import UniformTypeIdentifiers
 enum AppPreferences {
     static let autoWritebackEnabled = "autoWritebackEnabled"
     static let quitWhenIdleEnabled = "quitWhenIdleEnabled"
+    static let moveSourceToTrashAfterExtraction = "moveSourceToTrashAfterExtraction"
+    static let revealOutputInFinder = "revealOutputInFinder"
+
+    static var shouldMoveSourceToTrashAfterExtraction: Bool {
+        UserDefaults.standard.bool(forKey: moveSourceToTrashAfterExtraction)
+    }
+
+    static var shouldRevealOutputInFinder: Bool {
+        UserDefaults.standard.object(forKey: revealOutputInFinder) as? Bool ?? true
+    }
 }
 
 @MainActor

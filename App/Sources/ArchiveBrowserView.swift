@@ -286,7 +286,9 @@ struct ArchiveBrowserView: View {
                             await viewModel.openArchive(at: onlyURL)
                         }
                     } else if !createdURLs.isEmpty {
-                        NSWorkspace.shared.activateFileViewerSelecting(createdURLs)
+                        if AppPreferences.shouldRevealOutputInFinder && !createdURLs.isEmpty {
+                            NSWorkspace.shared.activateFileViewerSelecting(createdURLs)
+                        }
                     }
                 }
             )
@@ -372,6 +374,7 @@ struct ArchiveBrowserView: View {
         .quickLookPreview($viewModel.previewURL)
         .background(
             WindowCloseGuard(
+                isDocumentEdited: !viewModel.pendingModifiedEdits.isEmpty,
                 hasUnappliedEdits: { !viewModel.pendingModifiedEdits.isEmpty },
                 onUpdateAndClose: { await viewModel.writeBackAllPendingEdits() },
                 onDiscard: { viewModel.closeSession() }

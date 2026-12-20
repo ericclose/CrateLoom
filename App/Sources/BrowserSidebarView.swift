@@ -1,6 +1,7 @@
 import AppKit
 import CrateLoomCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SidebarShortcut: Identifiable, Hashable {
     let id: String
@@ -17,6 +18,8 @@ private enum SidebarSelection: Hashable {
 struct BrowserSidebarView: View {
     @Bindable var viewModel: ArchiveBrowserViewModel
     let recentArchives: RecentArchivesStore
+    private let bookmarks = SidebarBookmarksStore.shared
+    @State private var isDropTargeted = false
 
     private var sidebarShortcuts: [SidebarShortcut] {
         let home = viewModel.navigator.homeDirectory
@@ -48,6 +51,11 @@ struct BrowserSidebarView: View {
         ]
     }
 
+    private var customBookmarks: [URL] {
+        let builtInPaths = Set(sidebarShortcuts.map(\.url.path))
+        return bookmarks.urls.filter { !builtInPaths.contains($0.standardizedFileURL.path) }
+    }
+
     private var activeSelection: Binding<SidebarSelection?> {
         Binding(
             get: {
@@ -59,7 +67,9 @@ struct BrowserSidebarView: View {
                 }
                 if case .localDirectory(let dirURL) = viewModel.navigator.location {
                     let standardized = dirURL.standardizedFileURL
-                    if sidebarShortcuts.contains(where: { $0.url == standardized }) {
+                    if sidebarShortcuts.contains(where: { $0.url == standardized })
+                        || customBookmarks.contains(where: { $0.standardizedFileURL == standardized })
+                    {
                         return .location(standardized)
                     }
                 }
@@ -70,6 +80,16 @@ struct BrowserSidebarView: View {
                 switch newValue {
                 case .location(let url):
                     guard viewModel.navigator.location != .localDirectory(url) else { return }
+                    var isDir: ObjCBool = false
+                    guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue else {
+                        if bookmarks.contains(url) {
+                            bookmarks.unpin(url)
+                            viewModel.errorMessage = String(
+                                localized: "\"\(url.lastPathComponent)\" could not be found and was removed from Sidebar Bookmarks."
+                            )
+                        }
+                        return
+                    }
                     Task {
                         await viewModel.openLocalDirectory(url)
                     }
@@ -97,6 +117,29 @@ struct BrowserSidebarView: View {
                     Label(shortcut.title, systemImage: shortcut.systemImage)
                         .lineLimit(1)
                         .tag(SidebarSelection.location(shortcut.url))
+                }
+
+                ForEach(customBookmarks, id: \.self) { bookmarkURL in
+                    let standardized = bookmarkURL.standardizedFileURL
+                    Label(standardized.lastPathComponent, systemImage: "folder")
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .tag(SidebarSelection.location(standardized))
+                        .help(standardized.path)
+                        .contextMenu {
+                            Button("Open Folder") {
+                                Task {
+                                    await viewModel.openLocalDirectory(standardized)
+                                }
+                            }
+                            Button("Reveal in Finder") {
+                                NSWorkspace.shared.activateFileViewerSelecting([standardized])
+                            }
+                            Divider()
+                            Button("Unpin from Sidebar") {
+                                bookmarks.unpin(standardized)
+                            }
+                        }
                 }
             }
 
@@ -145,5 +188,45 @@ struct BrowserSidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        .overlay {
+            if isDropTargeted {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(CrateLoomTheme.brandPrimary, style: StrokeStyle(lineWidth: 2, dash: [5, 3]))
+                    .padding(6)
+                    .allowsHitTesting(false)
+            }
+        }
+        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+            handleBookmarkDrop(providers)
+        }
+    }
+
+    private func handleBookmarkDrop(_ providers: [NSItemProvider]) -> Bool {
+        let fileProviders = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
+        guard !fileProviders.isEmpty else { return false }
+
+        for provider in fileProviders {
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                let resolvedURL: URL?
+                if let data = item as? Data {
+                    resolvedURL = URL(dataRepresentation: data, relativeTo: nil)
+                } else if let url = item as? URL {
+                    resolvedURL = url
+                } else {
+                    resolvedURL = nil
+                }
+                guard let url = resolvedURL?.standardizedFileURL else { return }
+                var isDir: ObjCBool = false
+                guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir),
+                      isDir.boolValue
+                else {
+                    return
+                }
+                Task { @MainActor in
+                    SidebarBookmarksStore.shared.pin(url)
+                }
+            }
+        }
+        return true
     }
 }

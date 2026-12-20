@@ -53,9 +53,14 @@ final class ExtractionWindowController: NSObject, NSWindowDelegate {
             onClose: { [weak self] in
                 self?.close()
             },
-            onComplete: { [weak self] extractedRoots in
+            onComplete: { [weak self] extractedRoots, extractedArchives in
                 self?.close()
-                if !extractedRoots.isEmpty {
+                if AppPreferences.shouldMoveSourceToTrashAfterExtraction {
+                    for archiveURL in extractedArchives {
+                        try? FileManager.default.trashItem(at: archiveURL, resultingItemURL: nil)
+                    }
+                }
+                if AppPreferences.shouldRevealOutputInFinder && !extractedRoots.isEmpty {
                     NSWorkspace.shared.activateFileViewerSelecting(extractedRoots)
                 }
             }
@@ -117,7 +122,7 @@ private struct StandaloneExtractionView: View {
     let chosenDestination: URL?
     let strategy: ExtractionStrategy
     let onClose: () -> Void
-    let onComplete: ([URL]) -> Void
+    let onComplete: ([URL], [URL]) -> Void
 
     @State private var progress = OperationProgress(percentage: 0)
     @State private var startDate = Date()
@@ -221,6 +226,7 @@ private struct StandaloneExtractionView: View {
     private func runExtraction() async {
         startDate = Date()
         var extractedRoots: [URL] = []
+        var extractedArchives: [URL] = []
 
         do {
             let sevenZipURL = try ArchiveEngine.resolveSevenZipURL()
@@ -237,7 +243,10 @@ private struct StandaloneExtractionView: View {
                         archiveURL: archiveURL,
                         to: destination
                     )
-                    extractedRoots.append(contentsOf: extracted)
+                    if !extracted.isEmpty {
+                        extractedRoots.append(contentsOf: extracted)
+                        extractedArchives.append(archiveURL)
+                    }
                     await session.close()
                 } catch {
                     await session.close()
@@ -245,7 +254,7 @@ private struct StandaloneExtractionView: View {
                 }
             }
 
-            onComplete(extractedRoots)
+            onComplete(extractedRoots, extractedArchives)
         } catch is CancellationError {
             // Closed by user
         } catch {

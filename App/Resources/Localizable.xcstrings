@@ -51,6 +51,23 @@
         }
       }
     },
+    "\"%@\" could not be found and was removed from Sidebar Bookmarks.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%@\" could not be found and was removed from Sidebar Bookmarks."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找不到“%@”，已将其从边栏书签中移除。"
+          }
+        }
+      }
+    },
     "\"%@\" was modified in an external app.": {
       "extractionState": "manual",
       "localizations": {
@@ -423,6 +440,40 @@
         }
       }
     },
+    "After Extraction": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After Extraction"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解压完成后"
+          }
+        }
+      }
+    },
+    "After Operation": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After Operation"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作完成后"
+          }
+        }
+      }
+    },
     "All": {
       "extractionState": "manual",
       "localizations": {
@@ -656,6 +707,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "所有窗口关闭且无后台任务运行时，将在 3 秒宽限期后自动退出 CrateLoom。"
+          }
+        }
+      }
+    },
+    "Automatically reveals newly extracted files or created Archives in Finder when an operation completes.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatically reveals newly extracted files or created Archives in Finder when an operation completes."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解压或压缩完成后，自动在访达中选中并显示生成的文件或归档。"
           }
         }
       }
@@ -2458,6 +2526,23 @@
         }
       }
     },
+    "Extraction & Compression": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extraction & Compression"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解压与压缩"
+          }
+        }
+      }
+    },
     "Extraction Failed": {
       "extractionState": "manual",
       "localizations": {
@@ -2589,6 +2674,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "过滤与排除"
+          }
+        }
+      }
+    },
+    "Finder Integration": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finder Integration"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "访达集成"
           }
         }
       }
@@ -2775,6 +2877,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "GZip (.gz)"
+          }
+        }
+      }
+    },
+    "General": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "General"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通用"
           }
         }
       }
@@ -3251,6 +3370,23 @@
         }
       }
     },
+    "Move source Archive to Trash after extraction": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move source Archive to Trash after extraction"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解压后将源归档移到废纸篓"
+          }
+        }
+      }
+    },
     "Move to Trash": {
       "extractionState": "manual",
       "localizations": {
@@ -3281,6 +3417,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "移到废纸篓…"
+          }
+        }
+      }
+    },
+    "Moves the original Archive file to Trash once full extraction succeeds without errors.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moves the original Archive file to Trash once full extraction succeeds without errors."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完整解压成功且无错误后，自动将原始归档文件移到废纸篓。"
           }
         }
       }
@@ -3962,6 +4115,23 @@
         }
       }
     },
+    "Pin to Sidebar": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pin to Sidebar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "固定到边栏"
+          }
+        }
+      }
+    },
     "Popular": {
       "extractionState": "manual",
       "localizations": {
@@ -4311,6 +4481,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "在访达中显示"
+          }
+        }
+      }
+    },
+    "Reveal output in Finder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reveal output in Finder"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在访达中显示输出文件"
           }
         }
       }
@@ -5172,6 +5359,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "已在当前压缩包会话中解锁（关闭窗口后清除）"
+          }
+        }
+      }
+    },
+    "Unpin from Sidebar": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unpin from Sidebar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从边栏取消固定"
           }
         }
       }

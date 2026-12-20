@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 struct WindowCloseGuard: NSViewRepresentable {
+    let isDocumentEdited: Bool
     let hasUnappliedEdits: () -> Bool
     let onUpdateAndClose: () async -> Bool
     let onDiscard: () -> Void
@@ -16,9 +17,11 @@ struct WindowCloseGuard: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
+        let edited = isDocumentEdited
         DispatchQueue.main.async {
             if let window = view.window {
                 context.coordinator.attach(to: window)
+                window.isDocumentEdited = edited
             }
         }
         return view
@@ -30,6 +33,9 @@ struct WindowCloseGuard: NSViewRepresentable {
         context.coordinator.onDiscard = onDiscard
         if let window = nsView.window {
             context.coordinator.attach(to: window)
+            if window.isDocumentEdited != isDocumentEdited {
+                window.isDocumentEdited = isDocumentEdited
+            }
         }
     }
 

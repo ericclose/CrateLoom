@@ -157,6 +157,15 @@ struct BrowserLocalTableView: View {
                 Button("Open Folder") {
                     openLocalItem(item)
                 }
+                if SidebarBookmarksStore.shared.contains(item.url) {
+                    Button("Unpin from Sidebar") {
+                        SidebarBookmarksStore.shared.unpin(item.url)
+                    }
+                } else {
+                    Button("Pin to Sidebar") {
+                        SidebarBookmarksStore.shared.pin(item.url)
+                    }
+                }
             } else if item.isArchive {
                 Button("Open Archive") {
                     openLocalItem(item)

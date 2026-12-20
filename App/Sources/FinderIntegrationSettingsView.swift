@@ -79,8 +79,106 @@ struct FinderIntegrationSettingsView: View {
     @State private var previewCacheBytes: UInt64 = 0
     @AppStorage(AppPreferences.autoWritebackEnabled) private var autoWritebackEnabled = false
     @AppStorage(AppPreferences.quitWhenIdleEnabled) private var quitWhenIdleEnabled = true
+    @AppStorage(AppPreferences.moveSourceToTrashAfterExtraction) private var moveSourceToTrashAfterExtraction = false
+    @AppStorage(AppPreferences.revealOutputInFinder) private var revealOutputInFinder = true
 
     var body: some View {
+        TabView {
+            generalTab
+                .tabItem {
+                    Label("General", systemImage: "gearshape")
+                }
+
+            extractionAndCompressionTab
+                .tabItem {
+                    Label("Extraction & Compression", systemImage: "archivebox")
+                }
+
+            finderIntegrationTab
+                .tabItem {
+                    Label("Finder Integration", systemImage: "sparkles.rectangle.stack")
+                }
+
+            previewCacheTab
+                .tabItem {
+                    Label("Preview Cache", systemImage: "internaldrive")
+                }
+        }
+        .frame(width: 540, height: 340)
+        .onAppear {
+            status.refresh()
+            refreshPreviewCacheSize()
+        }
+        .onChange(of: quitWhenIdleEnabled) { _, _ in
+            AppIdleQuitCoordinator.shared.evaluate()
+        }
+    }
+
+    private var generalTab: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
+                ModernCard(title: "In-Archive Editing", systemImage: "pencil.circle") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle("Automatically write back external edits on save", isOn: $autoWritebackEnabled)
+                            .toggleStyle(.switch)
+                            .tint(CrateLoomTheme.brandPrimary)
+                        Text("When disabled, CrateLoom displays an in-window banner to confirm updating the Archive after an external app saves changes in an Edit Workspace.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+
+                ModernCard(title: "Lifecycle", systemImage: "bolt.circle") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle("Quit Automatically When Idle", isOn: $quitWhenIdleEnabled)
+                            .toggleStyle(.switch)
+                            .tint(CrateLoomTheme.brandPrimary)
+                        Text("Automatically quit CrateLoom after a 3-second grace period once all windows are closed and no background tasks are running.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .padding(CrateLoomTheme.windowPadding)
+        }
+        .background(CrateLoomTheme.canvasBackground)
+    }
+
+    private var extractionAndCompressionTab: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
+                ModernCard(title: "After Extraction", systemImage: "trash.circle") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle("Move source Archive to Trash after extraction", isOn: $moveSourceToTrashAfterExtraction)
+                            .toggleStyle(.switch)
+                            .tint(CrateLoomTheme.brandPrimary)
+                        Text("Moves the original Archive file to Trash once full extraction succeeds without errors.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+
+                ModernCard(title: "After Operation", systemImage: "folder.badge.gearshape") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle("Reveal output in Finder", isOn: $revealOutputInFinder)
+                            .toggleStyle(.switch)
+                            .tint(CrateLoomTheme.brandPrimary)
+                        Text("Automatically reveals newly extracted files or created Archives in Finder when an operation completes.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .padding(CrateLoomTheme.windowPadding)
+        }
+        .background(CrateLoomTheme.canvasBackground)
+    }
+
+    private var finderIntegrationTab: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
                 ModernCard(title: "Finder Right-Click Integration", systemImage: "sparkles.rectangle.stack") {
@@ -112,19 +210,15 @@ struct FinderIntegrationSettingsView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+            }
+            .padding(CrateLoomTheme.windowPadding)
+        }
+        .background(CrateLoomTheme.canvasBackground)
+    }
 
-                ModernCard(title: "In-Archive Editing", systemImage: "pencil.circle") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Toggle("Automatically write back external edits on save", isOn: $autoWritebackEnabled)
-                            .toggleStyle(.switch)
-                            .tint(CrateLoomTheme.brandPrimary)
-                        Text("When disabled, CrateLoom displays an in-window banner to confirm updating the Archive after an external app saves changes in an Edit Workspace.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-
+    private var previewCacheTab: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
                 ModernCard(title: "Preview Cache", systemImage: "internaldrive") {
                     VStack(alignment: .leading, spacing: 8) {
                         CardFieldRow("Temporary Cache") {
@@ -155,30 +249,10 @@ struct FinderIntegrationSettingsView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-
-                ModernCard(title: "Lifecycle", systemImage: "bolt.circle") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Toggle("Quit Automatically When Idle", isOn: $quitWhenIdleEnabled)
-                            .toggleStyle(.switch)
-                            .tint(CrateLoomTheme.brandPrimary)
-                        Text("Automatically quit CrateLoom after a 3-second grace period once all windows are closed and no background tasks are running.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
             }
             .padding(CrateLoomTheme.windowPadding)
         }
-        .frame(width: 520, height: 500)
         .background(CrateLoomTheme.canvasBackground)
-        .onAppear {
-            status.refresh()
-            refreshPreviewCacheSize()
-        }
-        .onChange(of: quitWhenIdleEnabled) { _, _ in
-            AppIdleQuitCoordinator.shared.evaluate()
-        }
     }
 
     private func refreshPreviewCacheSize() {

@@ -329,6 +329,8 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         UserDefaults.standard.register(defaults: [
             AppPreferences.quitWhenIdleEnabled: true,
+            AppPreferences.revealOutputInFinder: true,
+            AppPreferences.moveSourceToTrashAfterExtraction: false,
         ])
         PreviewCache.purgeStaleCaches()
         EditWorkspace.purgeStaleWorkspaces()

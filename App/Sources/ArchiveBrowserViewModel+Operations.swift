@@ -38,7 +38,17 @@ extension ArchiveBrowserViewModel {
                         await self.promptForConflict(conflict)
                     }
                 )
-                if let first = extracted.first {
+                if AppPreferences.shouldMoveSourceToTrashAfterExtraction,
+                   !extracted.isEmpty,
+                   !self.isViewingNestedArchive
+                {
+                    let sourceURL = activeSession.archiveURL
+                    let parentDir = sourceURL.deletingLastPathComponent()
+                    self.closeSession()
+                    try? FileManager.default.trashItem(at: sourceURL, resultingItemURL: nil)
+                    await self.openLocalDirectory(parentDir)
+                }
+                if AppPreferences.shouldRevealOutputInFinder, let first = extracted.first {
                     NSWorkspace.shared.activateFileViewerSelecting([first])
                 }
             } catch ArchiveEngineError.passwordRequired(let lockedURL) {
@@ -73,7 +83,7 @@ extension ArchiveBrowserViewModel {
                         await self.promptForConflict(conflict)
                     }
                 )
-                if !extracted.isEmpty {
+                if AppPreferences.shouldRevealOutputInFinder && !extracted.isEmpty {
                     NSWorkspace.shared.activateFileViewerSelecting(extracted)
                 }
             } catch ArchiveEngineError.passwordRequired(let lockedURL) {
