@@ -270,13 +270,14 @@ extension ArchiveEngine {
         on archiveURL: URL,
         edit: @Sendable (URL) async throws -> Void
     ) async throws {
-        try await ArchiveWriteCoordinator.shared.withWriteLock(for: archiveURL) {
+        let canonicalArchiveURL = archiveURL.resolvingSymlinksInPath().standardizedFileURL
+        try await ArchiveWriteCoordinator.shared.withWriteLock(for: canonicalArchiveURL) {
             try Task.checkCancellation()
             let fm = FileManager.default
-            let ext = archiveURL.pathExtension
-            let tempCopyURL = archiveURL.deletingLastPathComponent()
+            let ext = canonicalArchiveURL.pathExtension
+            let tempCopyURL = canonicalArchiveURL.deletingLastPathComponent()
                 .appendingPathComponent(".CrateLoom-Edit-\(UUID().uuidString).\(ext)")
-            try fm.copyItem(at: archiveURL, to: tempCopyURL)
+            try fm.copyItem(at: canonicalArchiveURL, to: tempCopyURL)
             defer {
                 if fm.fileExists(atPath: tempCopyURL.path) {
                     try? fm.removeItem(at: tempCopyURL)
@@ -285,7 +286,7 @@ extension ArchiveEngine {
 
             try await edit(tempCopyURL)
             try Task.checkCancellation()
-            _ = try fm.replaceItemAt(archiveURL, withItemAt: tempCopyURL)
+            _ = try fm.replaceItemAt(canonicalArchiveURL, withItemAt: tempCopyURL)
         }
     }
 

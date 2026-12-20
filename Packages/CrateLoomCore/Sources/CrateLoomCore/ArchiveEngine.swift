@@ -478,8 +478,13 @@ public struct ArchiveEngine: Sendable {
         let rootPrefix = destinationDirectory.standardizedFileURL.path + "/"
 
         func cleanupPartialOutput() {
-            if candidateURL.path.hasPrefix(rootPrefix), fm.fileExists(atPath: candidateURL.path) {
-                try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: candidateURL.path)
+            var st = stat()
+            if candidateURL.path.hasPrefix(rootPrefix),
+               lstat(candidateURL.path, &st) == 0
+            {
+                if (st.st_mode & S_IFMT) != S_IFLNK {
+                    try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: candidateURL.path)
+                }
                 try? fm.removeItem(at: candidateURL)
             }
         }
@@ -513,6 +518,34 @@ public struct ArchiveEngine: Sendable {
             throw classifyFailure(result: result, archiveURL: archiveURL, passwordProvided: password != nil)
         }
 
+        let stderrText = String(data: result.stderr, encoding: .utf8) ?? ""
+        let stdoutText = String(data: result.stdout, encoding: .utf8) ?? ""
+        if let unsafe = Self.parseDangerousLinkError(from: "\(stderrText)\n\(stdoutText)") {
+            cleanupPartialOutput()
+            throw unsafe
+        }
+
+        // Standalone single-Entry preview must never return a symbolic link (prevents Quick Look host-file exposure
+        // and cleans up dangling symlinks rewritten by 7zz).
+        var candidateStat = stat()
+        if lstat(candidateURL.path, &candidateStat) == 0,
+           (candidateStat.st_mode & S_IFMT) == S_IFLNK
+        {
+            cleanupPartialOutput()
+            throw ArchiveEngineError.unsafeExtractionPath(
+                entryPath: entryPath,
+                reason: "symbolic links cannot be extracted for standalone preview"
+            )
+        }
+
+        // Validate that the extracted preview target is not an escaping symlink or external hardlink.
+        do {
+            try Self.validateExtractedLinks(in: destinationDirectory)
+        } catch {
+            cleanupPartialOutput()
+            throw error
+        }
+
         guard candidateURL.path.hasPrefix(rootPrefix), fm.fileExists(atPath: candidateURL.path) else {
             throw ArchiveEngineError.entryNotFound(entryPath)
         }
@@ -541,6 +574,7 @@ public struct ArchiveEngine: Sendable {
         for rawLine in output.split(whereSeparator: \.isNewline) {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
             let markers = [
+                "Dangerous symbolic link path was ignored :",
                 "Dangerous link path was ignored :",
                 "Dangerous symbolic link :",
                 "Dangerous link path :"

@@ -14,7 +14,7 @@ actor ArchiveWriteCoordinator {
         for archiveURL: URL,
         operation: @Sendable () async throws -> T
     ) async throws -> T {
-        let key = archiveURL.standardizedFileURL
+        let key = archiveURL.resolvingSymlinksInPath().standardizedFileURL
         await acquire(key: key)
         defer { release(key: key) }
         return try await operation()

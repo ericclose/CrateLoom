@@ -42,6 +42,9 @@ extension ArchiveEngine {
             // Smart Extraction wraps only multi-root Archives; Forced-Folder Extraction always wraps in a named folder.
             let shouldWrapInFolder = strategy == .forcedFolder || smartCandidates.count > 1
             if !shouldWrapInFolder {
+                for entryURL in smartCandidates {
+                    try Self.validateMovedItemBoundary(entryURL, entryPath: entryURL.lastPathComponent)
+                }
                 var placed: [URL] = []
                 for entryURL in smartCandidates {
                     try Task.checkCancellation()
@@ -88,17 +91,26 @@ extension ArchiveEngine {
             password: password,
             onProgress: onProgress
         ) { _, payloadDir in
-            let fm = FileManager.default
             let resolver = ConflictResolver(handler: onConflict)
-            var placed: [URL] = []
+            let rootPrefix = payloadDir.standardizedFileURL.path + "/"
 
+            // Pre-validate every selected item against its own final destination boundary
+            // BEFORE moving anything out of staging (prevents flattened relative symlinks from escaping).
+            var validatedItems: [URL] = []
             for path in entryPaths {
                 try Task.checkCancellation()
                 let stagedURL = payloadDir.appendingPathComponent(path).standardizedFileURL
-                let rootPrefix = payloadDir.standardizedFileURL.path + "/"
-                guard stagedURL.path.hasPrefix(rootPrefix), fm.fileExists(atPath: stagedURL.path) else {
+                var st = stat()
+                guard stagedURL.path.hasPrefix(rootPrefix), lstat(stagedURL.path, &st) == 0 else {
                     continue
                 }
+                try Self.validateMovedItemBoundary(stagedURL, entryPath: path)
+                validatedItems.append(stagedURL)
+            }
+
+            var placed: [URL] = []
+            for stagedURL in validatedItems {
+                try Task.checkCancellation()
                 if let finalURL = try await placeStagedEntry(stagedURL, into: destinationDirectory, resolver: resolver) {
                     placed.append(finalURL)
                 }
@@ -142,6 +154,33 @@ extension ArchiveEngine {
         try Self.validateExtractedLinks(in: payloadDir)
         try Task.checkCancellation()
         return try await place(stagingRoot, payloadDir)
+    }
+
+    /// Validates an individual staged file, symlink, or directory against its own final destination boundary
+    /// before it is flattened/moved into `destinationDirectory`.
+    static func validateMovedItemBoundary(_ stagedURL: URL, entryPath: String) throws {
+        var st = stat()
+        guard lstat(stagedURL.path, &st) == 0 else { return }
+        let fileType = st.st_mode & S_IFMT
+        if fileType == S_IFLNK {
+            let linkTarget = try FileManager.default.destinationOfSymbolicLink(atPath: stagedURL.path)
+            let virtualRoot = "/__crateloom_dest__"
+            let resolved: String
+            if linkTarget.hasPrefix("/") {
+                resolved = URL(fileURLWithPath: linkTarget).standardizedFileURL.path
+            } else {
+                resolved = URL(fileURLWithPath: linkTarget, relativeTo: URL(fileURLWithPath: virtualRoot, isDirectory: true))
+                    .standardizedFileURL.path
+            }
+            if linkTarget.hasPrefix("/") || (resolved != virtualRoot && !resolved.hasPrefix(virtualRoot + "/")) {
+                throw ArchiveEngineError.unsafeExtractionPath(
+                    entryPath: entryPath,
+                    reason: "symlink target \"\(linkTarget)\" escapes destination"
+                )
+            }
+        } else if fileType == S_IFDIR {
+            try validateExtractedLinks(in: stagedURL)
+        }
     }
 
     /// Validates every extracted symbolic link and hardlink inside `payloadDir` before any item is moved

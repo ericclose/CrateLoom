@@ -109,6 +109,7 @@ public struct PreviewCache: Sendable {
     }
 
     public func ensureDirectory() throws -> URL {
+        ActivePreviewSessionRegistry.shared.register(sessionDirectory)
         try FileManager.default.createDirectory(at: sessionDirectory, withIntermediateDirectories: true)
         return sessionDirectory
     }
@@ -145,6 +146,7 @@ public struct PreviewCache: Sendable {
     }
 
     public func cleanup() {
+        ActivePreviewSessionRegistry.shared.unregister(sessionDirectory)
         Self.removeDirectoryForcefully(sessionDirectory)
     }
 
@@ -158,17 +160,30 @@ public struct PreviewCache: Sendable {
 
     public static func purgeStaleCaches(
         in rootDirectory: URL = defaultRootDirectory,
-        excluding protectedDirectories: Set<URL> = []
+        excluding protectedDirectories: Set<URL> = [],
+        minimumAgeSeconds: TimeInterval = 0
     ) {
         let fm = FileManager.default
         guard let children = try? fm.contentsOfDirectory(
             at: rootDirectory,
-            includingPropertiesForKeys: nil
+            includingPropertiesForKeys: [.creationDateKey]
         ) else {
             return
         }
-        let protectedPaths = Set(protectedDirectories.map { $0.standardizedFileURL.path })
-        for child in children where !protectedPaths.contains(child.standardizedFileURL.path) {
+        var protectedPaths = Set(protectedDirectories.map { $0.standardizedFileURL.path })
+        protectedPaths.formUnion(ActivePreviewSessionRegistry.shared.snapshot())
+        let now = Date()
+        for child in children {
+            let childPath = child.standardizedFileURL.path
+            if protectedPaths.contains(childPath) {
+                continue
+            }
+            if minimumAgeSeconds > 0,
+               let created = (try? child.resourceValues(forKeys: [.creationDateKey]))?.creationDate,
+               now.timeIntervalSince(created) < minimumAgeSeconds
+            {
+                continue
+            }
             removeDirectoryForcefully(child)
         }
     }
@@ -208,5 +223,30 @@ public struct PreviewCache: Sendable {
         }
         try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
         try? fm.removeItem(at: directory)
+    }
+}
+
+private final class ActivePreviewSessionRegistry: @unchecked Sendable {
+    static let shared = ActivePreviewSessionRegistry()
+
+    private let lock = NSLock()
+    private var paths = Set<String>()
+
+    func register(_ directory: URL) {
+        lock.lock()
+        paths.insert(directory.standardizedFileURL.path)
+        lock.unlock()
+    }
+
+    func unregister(_ directory: URL) {
+        lock.lock()
+        paths.remove(directory.standardizedFileURL.path)
+        lock.unlock()
+    }
+
+    func snapshot() -> Set<String> {
+        lock.lock()
+        defer { lock.unlock() }
+        return paths
     }
 }
