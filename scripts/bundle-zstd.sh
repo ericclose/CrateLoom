@@ -57,7 +57,9 @@ cp -fL "${LIBLZ4_SRC}" "${DEST_DIR}/liblz4.1.dylib"
 
 chmod 0755 "${DEST_DIR}/zstd" "${DEST_DIR}/libzstd.1.dylib" "${DEST_DIR}/liblzma.5.dylib" "${DEST_DIR}/liblz4.1.dylib"
 
+codesign --remove-signature "${DEST_DIR}/zstd" >/dev/null 2>&1 || true
 for dylib in libzstd.1.dylib liblzma.5.dylib liblz4.1.dylib; do
+  codesign --remove-signature "${DEST_DIR}/${dylib}" >/dev/null 2>&1 || true
   install_name_tool -id "@loader_path/${dylib}" "${DEST_DIR}/${dylib}"
 done
 

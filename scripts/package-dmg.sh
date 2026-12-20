@@ -75,7 +75,7 @@ XCODEBUILD_ARGS=(
   -project "${REPO_ROOT}/CrateLoom.xcodeproj"
   -scheme CrateLoom
   -configuration Release
-  -arch "${ARCH}"
+  -destination "platform=macOS,arch=${ARCH}"
   -derivedDataPath "${BUILD_DIR}"
   CODE_SIGN_IDENTITY="${SIGN_ID}"
   DEVELOPMENT_TEAM="${TEAM_ID}"

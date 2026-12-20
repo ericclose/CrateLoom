@@ -46,6 +46,7 @@ cp -fL "${LIBZSTD_SRC}" "${DEST_DIR}/libzstd.1.dylib"
 chmod 0755 "${DEST_DIR}/liblzma.5.dylib" "${DEST_DIR}/libzstd.1.dylib"
 
 for dylib in liblzma.5.dylib libzstd.1.dylib; do
+  codesign --remove-signature "${DEST_DIR}/${dylib}" >/dev/null 2>&1 || true
   install_name_tool -id "@loader_path/${dylib}" "${DEST_DIR}/${dylib}"
   leaks="$(otool -L "${DEST_DIR}/${dylib}" | tail -n +2 | awk '{print $1}' | grep -Ev '^(/usr/lib/|/System/Library/|@loader_path/)' || true)"
   if [[ -n "${leaks}" ]]; then

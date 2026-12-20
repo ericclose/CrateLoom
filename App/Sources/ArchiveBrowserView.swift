@@ -226,151 +226,29 @@ struct ArchiveBrowserView: View {
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
             handleDroppedProviders(providers)
         }
-        .onAppear {
-            recomputeDisplayedItems()
-        }
-        .onChange(of: viewModel.searchFocusTrigger) { _, _ in
-            isSearchPresented = true
-        }
-        .onChange(of: viewModel.goToFolderTrigger) { _, _ in
-            goToFolderInput = viewModel.navigator.location.localDirectoryURL?.path
-                ?? viewModel.sessionStack.rootLayer?.session.archiveURL.deletingLastPathComponent().path
-                ?? viewModel.navigator.location.archiveURL?.deletingLastPathComponent().path
-                ?? viewModel.navigator.homeDirectory.path
-            goToFolderError = nil
-            isShowingGoToFolder = true
-        }
-        .onChange(of: localSortOrder) { _, _ in
-            recomputeDisplayedItems()
-        }
-        .onChange(of: archiveSortOrder) { _, _ in
-            recomputeDisplayedItems()
-        }
-        .onChange(of: viewModel.navigator.location) { _, _ in
-            archiveSelection.removeAll()
-            localSelection.removeAll()
-            if !searchText.isEmpty {
-                searchText = ""
-            }
-            recomputeDisplayedItems()
-        }
-        .onChange(of: searchText) { _, _ in
-            recomputeDisplayedItems()
-        }
-        .onChange(of: viewModel.localItems) { _, _ in
-            recomputeDisplayedItems()
-        }
-        .onChange(of: viewModel.contents) { oldContents, newContents in
-            guard let newContents else {
-                archiveSelection.removeAll()
-                cachedArchiveEntries = []
-                isShowingInfoSheet = false
-                return
-            }
-            if oldContents?.url.standardizedFileURL != newContents.url.standardizedFileURL {
-                archiveSelection.removeAll()
-            }
-            recomputeDisplayedItems()
-        }
-        .sheet(item: $compressionSheetViewModel) { sheetViewModel in
-            CompressionRequestSheet(
-                viewModel: sheetViewModel,
-                onDismiss: { compressionSheetViewModel = nil },
-                onCreated: { createdURLs in
-                    compressionSheetViewModel = nil
-                    if !viewModel.isInArchiveMode {
-                        viewModel.refreshLocalDirectory()
-                    }
-                    if createdURLs.count == 1, let onlyURL = createdURLs.first {
-                        Task {
-                            await viewModel.openArchive(at: onlyURL)
-                        }
-                    } else if !createdURLs.isEmpty {
-                        if AppPreferences.shouldRevealOutputInFinder && !createdURLs.isEmpty {
-                            NSWorkspace.shared.activateFileViewerSelecting(createdURLs)
-                        }
-                    }
-                }
-            )
-        }
-        .sheet(item: $viewModel.passwordPrompt) { promptState in
-            PasswordPromptSheet(
-                state: promptState,
-                isSubmitting: viewModel.isUnlocking,
-                onCancel: { viewModel.cancelPasswordPrompt() },
-                onSubmit: { password in
-                    Task {
-                        await viewModel.submitPassword(password)
-                    }
-                }
-            )
-        }
-        .sheet(item: $viewModel.conflictPrompt) { conflictState in
-            ConflictResolutionSheet(state: conflictState)
-        }
-        .sheet(item: $viewModel.integrityReport) { report in
-            IntegrityTestReportSheet(report: report) {
-                viewModel.integrityReport = nil
-            }
-        }
-        .sheet(isPresented: $isShowingInfoSheet) {
-            if let contents = viewModel.contents, let overall = viewModel.overallStatistics {
-                ArchiveInfoSheet(
-                    contents: contents,
-                    overallStatistics: overall,
-                    isSessionUnlocked: viewModel.isSessionUnlocked
-                ) {
-                    isShowingInfoSheet = false
-                }
-                .id(contents.url)
-            }
-        }
-        .sheet(item: $localInfoItem) { item in
-            LocalItemInfoSheet(item: item) {
-                localInfoItem = nil
-            }
-            .id(item.id)
-        }
-        .sheet(item: $viewModel.quickInfoEntry) { entry in
-            EntryQuickInfoSheet(
-                entry: entry,
-                onExtract: {
-                    viewModel.quickInfoEntry = nil
-                    viewModel.presentExtractSelectedPanel(entryIDs: [entry.id])
-                },
-                onDismiss: {
-                    viewModel.quickInfoEntry = nil
-                }
-            )
-            .id(entry.id)
-        }
-        .confirmationDialog(
-            "Large File Preview",
-            isPresented: Binding(
-                get: { viewModel.pendingLargePreviewEntry != nil },
-                set: { if !$0 { viewModel.pendingLargePreviewEntry = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            if let entry = viewModel.pendingLargePreviewEntry {
-                Button("Extract & Preview") {
-                    viewModel.pendingLargePreviewEntry = nil
-                    Task {
-                        await viewModel.previewEntry(entry, forceLargeFile: true)
-                    }
-                }
-            }
-            Button("Cancel", role: .cancel) {
-                viewModel.pendingLargePreviewEntry = nil
-            }
-        } message: {
-            if let entry = viewModel.pendingLargePreviewEntry {
-                Text("\"\(entry.name)\" (\(AppFormatters.formatBytes(entry.uncompressedSize))) must be temporarily extracted before previewing. Continue?")
-            }
-        }
-        .sheet(isPresented: $isShowingGoToFolder) {
-            goToFolderSheet
-        }
+        .modifier(BrowserObserversModifier(
+            viewModel: viewModel,
+            searchText: $searchText,
+            isSearchPresented: $isSearchPresented,
+            isShowingGoToFolder: $isShowingGoToFolder,
+            goToFolderInput: $goToFolderInput,
+            goToFolderError: $goToFolderError,
+            localSortOrder: localSortOrder,
+            archiveSortOrder: archiveSortOrder,
+            localSelection: $localSelection,
+            archiveSelection: $archiveSelection,
+            cachedArchiveEntries: $cachedArchiveEntries,
+            isShowingInfoSheet: $isShowingInfoSheet,
+            recomputeDisplayedItems: recomputeDisplayedItems
+        ))
+        .modifier(BrowserSheetsModifier(
+            viewModel: viewModel,
+            compressionSheetViewModel: $compressionSheetViewModel,
+            isShowingInfoSheet: $isShowingInfoSheet,
+            localInfoItem: $localInfoItem,
+            isShowingGoToFolder: $isShowingGoToFolder,
+            goToFolderSheet: AnyView(goToFolderSheet)
+        ))
         .quickLookPreview($viewModel.previewURL)
         .background(
             WindowCloseGuard(
@@ -749,5 +627,183 @@ struct ArchiveBrowserView: View {
                 }
             }
         }
+    }
+}
+
+private struct BrowserObserversModifier: ViewModifier {
+    @Bindable var viewModel: ArchiveBrowserViewModel
+    @Binding var searchText: String
+    @Binding var isSearchPresented: Bool
+    @Binding var isShowingGoToFolder: Bool
+    @Binding var goToFolderInput: String
+    @Binding var goToFolderError: String?
+    let localSortOrder: [KeyPathComparator<LocalFileItem>]
+    let archiveSortOrder: [KeyPathComparator<ArchiveEntry>]
+    @Binding var localSelection: Set<LocalFileItem.ID>
+    @Binding var archiveSelection: Set<ArchiveEntry.ID>
+    @Binding var cachedArchiveEntries: [ArchiveEntry]
+    @Binding var isShowingInfoSheet: Bool
+    let recomputeDisplayedItems: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                recomputeDisplayedItems()
+            }
+            .onChange(of: viewModel.searchFocusTrigger) { _, _ in
+                isSearchPresented = true
+            }
+            .onChange(of: viewModel.goToFolderTrigger) { _, _ in
+                goToFolderInput = viewModel.navigator.location.localDirectoryURL?.path
+                    ?? viewModel.sessionStack.rootLayer?.session.archiveURL.deletingLastPathComponent().path
+                    ?? viewModel.navigator.location.archiveURL?.deletingLastPathComponent().path
+                    ?? viewModel.navigator.homeDirectory.path
+                goToFolderError = nil
+                isShowingGoToFolder = true
+            }
+            .onChange(of: localSortOrder) { _, _ in
+                recomputeDisplayedItems()
+            }
+            .onChange(of: archiveSortOrder) { _, _ in
+                recomputeDisplayedItems()
+            }
+            .onChange(of: viewModel.navigator.location) { _, _ in
+                archiveSelection.removeAll()
+                localSelection.removeAll()
+                if !searchText.isEmpty {
+                    searchText = ""
+                }
+                recomputeDisplayedItems()
+            }
+            .onChange(of: searchText) { _, _ in
+                recomputeDisplayedItems()
+            }
+            .onChange(of: viewModel.localItems) { _, _ in
+                recomputeDisplayedItems()
+            }
+            .onChange(of: viewModel.contents) { oldContents, newContents in
+                guard let newContents else {
+                    archiveSelection.removeAll()
+                    cachedArchiveEntries = []
+                    isShowingInfoSheet = false
+                    return
+                }
+                if oldContents?.url.standardizedFileURL != newContents.url.standardizedFileURL {
+                    archiveSelection.removeAll()
+                }
+                recomputeDisplayedItems()
+            }
+    }
+}
+
+private struct BrowserSheetsModifier: ViewModifier {
+    @Bindable var viewModel: ArchiveBrowserViewModel
+    @Binding var compressionSheetViewModel: CompressionSheetViewModel?
+    @Binding var isShowingInfoSheet: Bool
+    @Binding var localInfoItem: LocalFileItem?
+    @Binding var isShowingGoToFolder: Bool
+    let goToFolderSheet: AnyView
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: $compressionSheetViewModel) { sheetViewModel in
+                CompressionRequestSheet(
+                    viewModel: sheetViewModel,
+                    onDismiss: { compressionSheetViewModel = nil },
+                    onCreated: { createdURLs in
+                        compressionSheetViewModel = nil
+                        if !viewModel.isInArchiveMode {
+                            viewModel.refreshLocalDirectory()
+                        }
+                        if createdURLs.count == 1, let onlyURL = createdURLs.first {
+                            Task {
+                                await viewModel.openArchive(at: onlyURL)
+                            }
+                        } else if !createdURLs.isEmpty {
+                            if AppPreferences.shouldRevealOutputInFinder {
+                                NSWorkspace.shared.activateFileViewerSelecting(createdURLs)
+                            }
+                        }
+                    }
+                )
+            }
+            .sheet(item: $viewModel.passwordPrompt) { promptState in
+                PasswordPromptSheet(
+                    state: promptState,
+                    isSubmitting: viewModel.isUnlocking,
+                    onCancel: { viewModel.cancelPasswordPrompt() },
+                    onSubmit: { password in
+                        Task {
+                            await viewModel.submitPassword(password)
+                        }
+                    }
+                )
+            }
+            .sheet(item: $viewModel.conflictPrompt) { conflictState in
+                ConflictResolutionSheet(state: conflictState)
+            }
+            .sheet(item: $viewModel.integrityReport) { report in
+                IntegrityTestReportSheet(report: report) {
+                    viewModel.integrityReport = nil
+                }
+            }
+            .sheet(isPresented: $isShowingInfoSheet) {
+                if let contents = viewModel.contents, let overall = viewModel.overallStatistics {
+                    ArchiveInfoSheet(
+                        contents: contents,
+                        overallStatistics: overall,
+                        isSessionUnlocked: viewModel.isSessionUnlocked
+                    ) {
+                        isShowingInfoSheet = false
+                    }
+                    .id(contents.url)
+                }
+            }
+            .sheet(item: $localInfoItem) { item in
+                LocalItemInfoSheet(item: item) {
+                    localInfoItem = nil
+                }
+                .id(item.id)
+            }
+            .sheet(item: $viewModel.quickInfoEntry) { entry in
+                EntryQuickInfoSheet(
+                    entry: entry,
+                    onExtract: {
+                        viewModel.quickInfoEntry = nil
+                        viewModel.presentExtractSelectedPanel(entryIDs: [entry.id])
+                    },
+                    onDismiss: {
+                        viewModel.quickInfoEntry = nil
+                    }
+                )
+                .id(entry.id)
+            }
+            .confirmationDialog(
+                "Large File Preview",
+                isPresented: Binding(
+                    get: { viewModel.pendingLargePreviewEntry != nil },
+                    set: { if !$0 { viewModel.pendingLargePreviewEntry = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                if let entry = viewModel.pendingLargePreviewEntry {
+                    Button("Extract & Preview") {
+                        viewModel.pendingLargePreviewEntry = nil
+                        Task {
+                            await viewModel.previewEntry(entry, forceLargeFile: true)
+                        }
+                    }
+                }
+                Button("Cancel", role: .cancel) {
+                    viewModel.pendingLargePreviewEntry = nil
+                }
+            } message: {
+                if let entry = viewModel.pendingLargePreviewEntry {
+                    Text("\"\(entry.name)\" (\(AppFormatters.formatBytes(entry.uncompressedSize))) must be temporarily extracted before previewing. Continue?")
+                }
+            }
+            .sheet(isPresented: $isShowingGoToFolder) {
+                goToFolderSheet
+            }
     }
 }
