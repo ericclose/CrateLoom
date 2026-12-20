@@ -81,7 +81,7 @@ struct ChecksumResultsSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 1)
             }
-            .frame(minHeight: 160, maxHeight: .infinity)
+            .frame(minHeight: 150, maxHeight: .infinity)
 
             HStack {
                 Button(copiedKey == "__all__" ? "Copied All" : "Copy All") {
@@ -96,7 +96,7 @@ struct ChecksumResultsSheet: View {
             }
         }
         .padding(CrateLoomTheme.windowPadding)
-        .frame(minWidth: 480, idealWidth: 560, maxWidth: .infinity, minHeight: 280, idealHeight: 380, maxHeight: .infinity)
+        .frame(minWidth: 480, idealWidth: 560, maxWidth: .infinity, minHeight: 300, idealHeight: 380, maxHeight: .infinity)
         .background(CrateLoomTheme.canvasBackground)
     }
 
@@ -141,18 +141,18 @@ final class ChecksumWindowController: NSObject, NSWindowDelegate {
             targetWindow = existing
         } else {
             let newWindow = NSWindow(contentViewController: hostingController)
-            newWindow.title = "Checksums"
             newWindow.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             newWindow.isReleasedWhenClosed = false
             newWindow.delegate = self
-            newWindow.center()
             window = newWindow
             targetWindow = newWindow
         }
 
         let algLabel = algorithm == .all ? String(localized: "All") : algorithm.displayName
         targetWindow.title = String(localized: "Checksums (\(algLabel))")
-        targetWindow.contentMinSize = NSSize(width: 480, height: 280)
+        targetWindow.titlebarAppearsTransparent = true
+        targetWindow.backgroundColor = CrateLoomTheme.canvasNSColor
+        targetWindow.contentMinSize = NSSize(width: 480, height: 300)
         targetWindow.setContentSize(NSSize(width: 560, height: 380))
         targetWindow.center()
         NSApplication.shared.activate(ignoringOtherApps: true)

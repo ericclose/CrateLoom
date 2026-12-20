@@ -81,6 +81,8 @@ final class ExtractionWindowController: NSObject, NSWindowDelegate {
         targetWindow.title = supportedArchives.count == 1
             ? String(localized: "Extracting \(firstArchive.lastPathComponent)")
             : String(localized: "Extracting \(supportedArchives.count) Archives")
+        targetWindow.titlebarAppearsTransparent = true
+        targetWindow.backgroundColor = CrateLoomTheme.canvasNSColor
         targetWindow.contentMinSize = NSSize(width: 440, height: 210)
         targetWindow.setContentSize(NSSize(width: 480, height: 220))
         targetWindow.center()
@@ -172,7 +174,7 @@ private struct StandaloneExtractionView: View {
                     ModernWindowHeader(
                         icon: "arrow.down.doc.fill",
                         title: headerTitle,
-                        subtitle: currentArchiveName
+                        subtitle: archiveURLs.count > 1 ? currentArchiveName : nil
                     )
 
                     ModernProgressCard(
@@ -181,6 +183,8 @@ private struct StandaloneExtractionView: View {
                         startDate: startDate,
                         estimator: throughputEstimator
                     )
+
+                    Spacer(minLength: 0)
 
                     HStack {
                         Spacer()

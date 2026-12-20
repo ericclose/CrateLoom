@@ -64,7 +64,7 @@ struct IntegrityTestReportSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 1)
             }
-            .frame(minHeight: 140, maxHeight: .infinity)
+            .frame(minHeight: 130, maxHeight: .infinity)
 
             HStack {
                 Spacer()
@@ -76,7 +76,7 @@ struct IntegrityTestReportSheet: View {
             }
         }
         .padding(CrateLoomTheme.windowPadding)
-        .frame(minWidth: 480, idealWidth: 540, maxWidth: .infinity, minHeight: 260, idealHeight: 360, maxHeight: .infinity)
+        .frame(minWidth: 480, idealWidth: 540, maxWidth: .infinity, minHeight: 280, idealHeight: 360, maxHeight: .infinity)
         .background(CrateLoomTheme.canvasBackground)
     }
 }
@@ -131,7 +131,9 @@ final class IntegrityTestWindowController: NSObject, NSWindowDelegate {
         targetWindow.title = supportedArchives.count == 1
             ? String(localized: "Test Archive — \(firstArchive.lastPathComponent)")
             : String(localized: "Test \(supportedArchives.count) Archives")
-        targetWindow.contentMinSize = NSSize(width: 480, height: 260)
+        targetWindow.titlebarAppearsTransparent = true
+        targetWindow.backgroundColor = CrateLoomTheme.canvasNSColor
+        targetWindow.contentMinSize = NSSize(width: 480, height: 280)
         targetWindow.setContentSize(NSSize(width: 540, height: 360))
         targetWindow.center()
         NSApplication.shared.activate(ignoringOtherApps: true)
@@ -207,7 +209,7 @@ private struct StandaloneIntegrityTestView: View {
                     ModernWindowHeader(
                         icon: "checkmark.shield.fill",
                         title: headerTitle,
-                        subtitle: currentArchiveName
+                        subtitle: archiveURLs.count > 1 ? currentArchiveName : nil
                     )
 
                     ModernProgressCard(
