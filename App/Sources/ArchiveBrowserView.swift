@@ -100,49 +100,47 @@ struct ArchiveBrowserView: View {
             prompt: viewModel.isInArchiveMode ? "Search Archive" : "Filter Folder"
         )
         .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                if let contents = viewModel.contents {
-                    ArchiveBrowserToolbarContent(
-                        viewModel: viewModel,
-                        contents: contents,
-                        selection: $archiveSelection,
-                        onShowInfo: { isShowingInfoSheet = true },
-                        onNewFolder: {
-                            newFolderTargetDirectory = viewModel.currentArchiveDirectoryPath
-                            newFolderName = ""
-                            isShowingNewFolderAlert = true
+            if let contents = viewModel.contents {
+                ArchiveBrowserToolbarContent(
+                    viewModel: viewModel,
+                    contents: contents,
+                    selection: $archiveSelection,
+                    onShowInfo: { isShowingInfoSheet = true },
+                    onNewFolder: {
+                        newFolderTargetDirectory = viewModel.currentArchiveDirectoryPath
+                        newFolderName = ""
+                        isShowingNewFolderAlert = true
+                    }
+                )
+            } else {
+                LocalBrowserToolbarContent(
+                    selectedItems: selectedLocalItems,
+                    selectedArchives: selectedLocalArchives,
+                    selectedRegularFiles: selectedLocalRegularFiles,
+                    onCompress: {
+                        if selectedLocalItems.isEmpty {
+                            presentCompressPanel()
+                        } else {
+                            presentCompressionSheet(for: selectedLocalItems.map(\.url))
                         }
-                    )
-                } else {
-                    LocalBrowserToolbarContent(
-                        selectedItems: selectedLocalItems,
-                        selectedArchives: selectedLocalArchives,
-                        selectedRegularFiles: selectedLocalRegularFiles,
-                        onCompress: {
-                            if selectedLocalItems.isEmpty {
-                                presentCompressPanel()
-                            } else {
-                                presentCompressionSheet(for: selectedLocalItems.map(\.url))
-                            }
-                        },
-                        onExtract: { promptForDestination, strategy in
-                            extractSelectedLocalArchives(
-                                promptForDestination: promptForDestination,
-                                strategy: strategy
-                            )
-                        },
-                        onShowInfo: { localInfoItem = $0 },
-                        onRevealInFinder: { revealLocalSelectionInFinder() },
-                        onRequestTrash: { pendingTrashItems = selectedLocalItems }
-                    )
-                }
+                    },
+                    onExtract: { promptForDestination, strategy in
+                        extractSelectedLocalArchives(
+                            promptForDestination: promptForDestination,
+                            strategy: strategy
+                        )
+                    },
+                    onShowInfo: { localInfoItem = $0 },
+                    onRevealInFinder: { revealLocalSelectionInFinder() },
+                    onRequestTrash: { pendingTrashItems = selectedLocalItems }
+                )
             }
 
             ToolbarItem(placement: .automatic) {
                 Button {
                     viewModel.presentOpenPanel()
                 } label: {
-                    Label("Open Archive", systemImage: "folder.badge.plus")
+                    Label("Open Archive", systemImage: "archivebox")
                 }
                 .help("Open an Archive file (⌘O)")
             }

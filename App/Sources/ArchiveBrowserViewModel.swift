@@ -681,6 +681,16 @@ final class ArchiveBrowserViewModel {
         ids.compactMap { contents?.entry(for: $0) }
     }
 
+    func previewableEntry(for selection: Set<ArchiveEntry.ID>) -> ArchiveEntry? {
+        guard selection.count == 1,
+              let onlyID = selection.first,
+              let selectedEntry = entry(for: onlyID),
+              !selectedEntry.isDirectory else {
+            return nil
+        }
+        return selectedEntry
+    }
+
     func previewEntry(_ entry: ArchiveEntry, forceLargeFile: Bool = false) async {
         guard !entry.isDirectory, !isBusy, let activeSession = session else { return }
         errorMessage = nil

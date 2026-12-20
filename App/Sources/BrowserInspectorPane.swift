@@ -130,13 +130,13 @@ struct BrowserInspectorPane: View {
                             Button {
                                 onExtractLocal([item.url], false, .smart)
                             } label: {
-                                Label("Extract Here", systemImage: "arrow.down.doc")
+                                Label("Extract Here", systemImage: "shippingbox.and.arrow.backward")
                                     .frame(maxWidth: .infinity)
                             }
                             Button {
                                 onExtractLocal([item.url], true, .smart)
                             } label: {
-                                Label("Extract to…", systemImage: "folder.badge.plus")
+                                Label("Extract to…", systemImage: "folder")
                                     .frame(maxWidth: .infinity)
                             }
                         }
@@ -146,7 +146,7 @@ struct BrowserInspectorPane: View {
                             Button {
                                 IntegrityTestWindowController.shared.present(archiveURLs: [item.url])
                             } label: {
-                                Label("Test", systemImage: "checkmark.shield")
+                                Label("Test", systemImage: "checklist.checked")
                                     .frame(maxWidth: .infinity)
                             }
                             Button {
@@ -250,13 +250,13 @@ struct BrowserInspectorPane: View {
                             Button {
                                 onExtractLocal(items.map(\.url), false, .smart)
                             } label: {
-                                Label("Extract Here", systemImage: "arrow.down.doc")
+                                Label("Extract Here", systemImage: "shippingbox.and.arrow.backward")
                                     .frame(maxWidth: .infinity)
                             }
                             Button {
                                 IntegrityTestWindowController.shared.present(archiveURLs: items.map(\.url))
                             } label: {
-                                Label("Test", systemImage: "checkmark.shield")
+                                Label("Test", systemImage: "checklist.checked")
                                     .frame(maxWidth: .infinity)
                             }
                         }
@@ -324,7 +324,7 @@ struct BrowserInspectorPane: View {
                     Button {
                         viewModel.presentExtractAllPanel()
                     } label: {
-                        Label("Extract All", systemImage: "arrow.down.doc")
+                        Label("Extract All", systemImage: "shippingbox.and.arrow.backward")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(BrandPrimaryButtonStyle())
@@ -333,7 +333,7 @@ struct BrowserInspectorPane: View {
                     Button {
                         viewModel.testCurrentArchive()
                     } label: {
-                        Label("Test Integrity", systemImage: "checkmark.shield")
+                        Label("Test Integrity", systemImage: "checklist.checked")
                             .frame(maxWidth: .infinity)
                     }
                     .controlSize(.small)
@@ -448,7 +448,7 @@ struct BrowserInspectorPane: View {
                     Button {
                         viewModel.presentExtractSelectedPanel(entryIDs: [entry.id])
                     } label: {
-                        Label("Extract…", systemImage: "arrow.down.doc")
+                        Label("Extract…", systemImage: "square.and.arrow.up")
                             .frame(maxWidth: .infinity)
                     }
                     .controlSize(.small)
