@@ -94,9 +94,9 @@ struct BrowserInspectorPane: View {
                         monospaced: true
                     )
                     Divider()
-                    inspectorRow(
-                        "Modified",
-                        value: item.modifiedDate?.formatted(date: .abbreviated, time: .shortened) ?? "—",
+                    InspectorMetadataRow(
+                        label: "Modified",
+                        value: MetadataFormatters.modifiedDateText(item.modifiedDate),
                         monospaced: true
                     )
                     if let format = item.archiveFormat {
@@ -106,12 +106,7 @@ struct BrowserInspectorPane: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             Spacer(minLength: 6)
-                            StatusPillBadge(
-                                format.isEditable
-                                    ? String(localized: "Editable")
-                                    : String(localized: "Read-Only"),
-                                color: format.isEditable ? .secondary : .orange
-                            )
+                            ArchiveModeBadge(isEditable: format.isEditable, compact: true)
                         }
                         .accessibilityElement(children: .combine)
                     }
@@ -322,25 +317,7 @@ struct BrowserInspectorPane: View {
                 )
             }
 
-            ModernCard(title: "Details", systemImage: "info.circle") {
-                VStack(alignment: .leading, spacing: 8) {
-                    inspectorRow("Files", value: "\(stats.fileCount)", monospaced: true)
-                    Divider()
-                    inspectorRow("Folders", value: "\(stats.folderCount)", monospaced: true)
-                    Divider()
-                    inspectorRow("Original Size", value: AppFormatters.formatBytes(stats.uncompressedSize), monospaced: true)
-                    Divider()
-                    inspectorRow(
-                        "Compressed Size",
-                        value: stats.compressedSize.map { AppFormatters.formatBytes($0) } ?? "—",
-                        monospaced: true
-                    )
-                    if let ratio = stats.compressionRatioPercentage {
-                        Divider()
-                        inspectorRow("Ratio", value: "\(ratio)%", monospaced: true)
-                    }
-                }
-            }
+            ArchiveStatisticsMetadataCard(statistics: stats, includeRatio: true)
 
             ModernCard(title: "Actions", systemImage: "bolt") {
                 VStack(spacing: 8) {
@@ -367,14 +344,12 @@ struct BrowserInspectorPane: View {
     }
 
     private func archiveSingleEntryView(_ entry: ArchiveEntry, contents: ArchiveContents) -> some View {
-        let ratioText: String? = {
-            guard !entry.isDirectory,
-                  entry.uncompressedSize > 0,
-                  let compressed = entry.compressedSize
-            else { return nil }
-            let pct = Int((Double(compressed) / Double(entry.uncompressedSize) * 100.0).rounded())
-            return "\(pct)%"
-        }()
+        let ratioText: String? = entry.isDirectory
+            ? nil
+            : MetadataFormatters.ratioPercentage(
+                compressed: entry.compressedSize,
+                uncompressed: entry.uncompressedSize
+            ).map { "\($0)%" }
 
         return VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
             inspectorPreviewCard(
@@ -412,7 +387,7 @@ struct BrowserInspectorPane: View {
                     Divider()
                     inspectorRow(
                         "Modified",
-                        value: entry.modifiedDate?.formatted(date: .abbreviated, time: .shortened) ?? "—",
+                        value: MetadataFormatters.modifiedDateText(entry.modifiedDate),
                         monospaced: true
                     )
                     Divider()
@@ -421,11 +396,7 @@ struct BrowserInspectorPane: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Spacer(minLength: 6)
-                        StatusPillBadge(
-                            entry.isEncrypted ? String(localized: "Encrypted") : String(localized: "None"),
-                            systemImage: entry.isEncrypted ? "lock.fill" : nil,
-                            color: entry.isEncrypted ? .orange : .secondary
-                        )
+                        EncryptionStatusBadge(isEncrypted: entry.isEncrypted)
                     }
                     .accessibilityElement(children: .combine)
                     Divider()
@@ -512,21 +483,7 @@ struct BrowserInspectorPane: View {
                     .accessibilityHidden(true)
             }
 
-            ModernCard(title: "Details", systemImage: "info.circle") {
-                VStack(alignment: .leading, spacing: 8) {
-                    inspectorRow("Files", value: "\(stats.fileCount)", monospaced: true)
-                    Divider()
-                    inspectorRow("Folders", value: "\(stats.folderCount)", monospaced: true)
-                    Divider()
-                    inspectorRow("Original Size", value: AppFormatters.formatBytes(stats.uncompressedSize), monospaced: true)
-                    Divider()
-                    inspectorRow(
-                        "Compressed Size",
-                        value: stats.compressedSize.map { AppFormatters.formatBytes($0) } ?? "—",
-                        monospaced: true
-                    )
-                }
-            }
+            ArchiveStatisticsMetadataCard(statistics: stats, includeRatio: false)
 
             ModernCard(title: "Actions", systemImage: "bolt") {
                 Button {
@@ -580,19 +537,7 @@ struct BrowserInspectorPane: View {
     }
 
     private func inspectorRow(_ label: LocalizedStringKey, value: String, monospaced: Bool = false) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Spacer(minLength: 6)
-            Text(value)
-                .font(monospaced ? .caption.monospacedDigit().weight(.medium) : .caption.weight(.medium))
-                .foregroundStyle(.primary)
-                .multilineTextAlignment(.trailing)
-                .lineLimit(2)
-                .truncationMode(.middle)
-        }
-        .accessibilityElement(children: .combine)
+        InspectorMetadataRow(label: label, value: value, monospaced: monospaced)
     }
 
     private func inspectorPathRow(_ path: String) -> some View {
@@ -603,8 +548,7 @@ struct BrowserInspectorPane: View {
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(path, forType: .string)
+                    MetadataFormatters.copyToPasteboard(path)
                 } label: {
                     Image(systemName: "doc.on.doc")
                         .font(.caption2)

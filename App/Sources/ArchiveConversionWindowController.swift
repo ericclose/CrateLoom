@@ -4,18 +4,17 @@ import SwiftUI
 
 /// Presents batch Archive Conversion in a standalone modern-card window.
 @MainActor
-final class ArchiveConversionWindowController: NSObject, NSWindowDelegate {
+final class ArchiveConversionWindowController {
     static let shared = ArchiveConversionWindowController()
 
-    private(set) var window: NSWindow?
-    private var runID = UUID()
+    private let host = StandaloneUtilityWindowHost {
+        AppIdleQuitCoordinator.shared.evaluate()
+    }
+
+    var window: NSWindow? { host.window }
 
     func present(archiveURLs: [URL]) {
-        var seen = Set<String>()
-        let supportedArchives = archiveURLs.filter { url in
-            guard !url.hasDirectoryPath, ArchiveFormat.detect(from: url) != nil else { return false }
-            return seen.insert(url.standardizedFileURL.path).inserted
-        }
+        let supportedArchives = StandaloneUtilityWindowHost.uniqueSupportedArchives(from: archiveURLs)
         guard let firstArchive = supportedArchives.first else {
             AppIdleQuitCoordinator.shared.evaluate()
             return
@@ -23,61 +22,33 @@ final class ArchiveConversionWindowController: NSObject, NSWindowDelegate {
 
         AppIdleQuitCoordinator.shared.cancelPendingTermination()
 
-        let id = UUID()
-        runID = id
-
-        let rootView = ArchiveConversionView(
-            archiveURLs: supportedArchives,
-            initialDestination: firstArchive.deletingLastPathComponent(),
-            onClose: { [weak self] in
-                self?.close()
-            },
-            onComplete: { [weak self] outputURLs in
-                self?.close()
-                if AppPreferences.shouldRevealOutputInFinder && !outputURLs.isEmpty {
-                    NSWorkspace.shared.activateFileViewerSelecting(outputURLs)
-                }
-            }
-        )
-        .id(id)
-
-        let hostingController = NSHostingController(rootView: rootView)
-        hostingController.sizingOptions = []
-
-        let targetWindow: NSWindow
-        if let existing = window {
-            existing.contentViewController = hostingController
-            targetWindow = existing
-        } else {
-            let newWindow = NSWindow(contentViewController: hostingController)
-            newWindow.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-            newWindow.isReleasedWhenClosed = false
-            newWindow.delegate = self
-            window = newWindow
-            targetWindow = newWindow
-        }
-
-        targetWindow.title = supportedArchives.count == 1
+        let title = supportedArchives.count == 1
             ? String(localized: "Convert \(firstArchive.lastPathComponent)")
             : String(localized: "Convert \(supportedArchives.count) Archives")
-        targetWindow.titlebarAppearsTransparent = true
-        targetWindow.backgroundColor = CrateLoomTheme.canvasNSColor
-        targetWindow.contentMinSize = NSSize(width: 480, height: 340)
-        targetWindow.setContentSize(NSSize(width: 520, height: 470))
-        targetWindow.center()
-        NSApplication.shared.activate(ignoringOtherApps: true)
-        targetWindow.makeKeyAndOrderFront(nil)
+
+        host.present(
+            title: title,
+            contentSize: NSSize(width: 520, height: 470),
+            minSize: NSSize(width: 480, height: 340)
+        ) {
+            ArchiveConversionView(
+                archiveURLs: supportedArchives,
+                initialDestination: firstArchive.deletingLastPathComponent(),
+                onClose: { [weak self] in
+                    self?.close()
+                },
+                onComplete: { [weak self] outputURLs in
+                    self?.close()
+                    if AppPreferences.shouldRevealOutputInFinder && !outputURLs.isEmpty {
+                        NSWorkspace.shared.activateFileViewerSelecting(outputURLs)
+                    }
+                }
+            )
+        }
     }
 
     func close() {
-        window?.close()
-    }
-
-    nonisolated func windowWillClose(_ notification: Notification) {
-        Task { @MainActor in
-            self.window?.contentViewController = nil
-            AppIdleQuitCoordinator.shared.evaluate()
-        }
+        host.close()
     }
 }
 
@@ -103,7 +74,7 @@ private struct ArchiveConversionView: View {
     @State private var startDate = Date()
     @State private var throughputEstimator = ThroughputEstimator(totalBytes: 0)
     @State private var progressToken = UUID()
-    @State private var passwordPrompt: PasswordPromptState?
+    @State private var passwordCoordinator = BatchPasswordPromptCoordinator()
     @State private var errorMessage: String?
     @State private var pauseController = OperationPauseController()
     @State private var isPaused = false
@@ -158,27 +129,12 @@ private struct ArchiveConversionView: View {
     var body: some View {
         Group {
             if let errorMessage {
-                VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
-                    ModernWindowHeader(
-                        icon: "exclamationmark.triangle.fill",
-                        iconTint: .red,
-                        title: String(localized: "Conversion Failed"),
-                        subtitle: currentArchiveName ?? archiveURLs.first?.lastPathComponent
-                    )
-                    ScrollView {
-                        ModernAlertBanner(message: errorMessage)
-                    }
-                    .frame(minHeight: 44, maxHeight: .infinity)
-                    HStack {
-                        Spacer()
-                        Button("Close", action: onClose)
-                            .buttonStyle(BrandPrimaryButtonStyle())
-                            .keyboardShortcut(.defaultAction)
-                    }
-                }
-                .padding(CrateLoomTheme.windowPadding)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(CrateLoomTheme.canvasBackground)
+                UtilityOperationErrorView(
+                    title: String(localized: "Conversion Failed"),
+                    subtitle: currentArchiveName ?? archiveURLs.first?.lastPathComponent,
+                    errorMessage: errorMessage,
+                    onClose: onClose
+                )
             } else if isConverting {
                 VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
                     ModernWindowHeader(
@@ -200,19 +156,14 @@ private struct ArchiveConversionView: View {
 
                     Spacer(minLength: 0)
 
-                    HStack(spacing: 8) {
-                        Spacer()
-                        Button(isPaused ? String(localized: "Resume") : String(localized: "Pause")) {
-                            togglePause()
-                        }
-
-                        Button("Cancel", role: .cancel) {
-                            pauseController.resumeAllForCancellation()
-                            isPaused = false
+                    UtilityOperationProgressFooter(
+                        pauseController: pauseController,
+                        isPaused: $isPaused,
+                        onCancel: {
                             conversionTask?.cancel()
                             onClose()
                         }
-                    }
+                    )
                 }
                 .padding(CrateLoomTheme.windowPadding)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -324,43 +275,18 @@ private struct ArchiveConversionView: View {
                 .background(CrateLoomTheme.canvasBackground)
             }
         }
-        .sheet(item: $passwordPrompt) { promptState in
-            PasswordPromptSheet(
-                state: promptState,
-                isSubmitting: false,
-                onCancel: {
-                    resolvePendingPassword(nil)
-                },
-                onSubmit: { supplied in
-                    resolvePendingPassword(supplied)
-                }
-            )
-        }
+        .batchPasswordSheet(passwordCoordinator)
         .onDisappear {
             pauseController.resumeAllForCancellation()
             conversionTask?.cancel()
         }
     }
 
-    private func togglePause() {
-        if isPaused {
-            pauseController.resume()
-            isPaused = false
-        } else {
-            pauseController.pause()
-            isPaused = true
-        }
-    }
-
     private func chooseDestination() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.canCreateDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.directoryURL = destinationDirectory
-        panel.prompt = String(localized: "Choose")
-        if panel.runModal() == .OK, let url = panel.url {
+        if let url = StandaloneUtilityWindowHost.chooseDirectory(
+            prompt: String(localized: "Choose"),
+            initialDirectory: destinationDirectory
+        ) {
             destinationDirectory = url
         }
     }
@@ -456,43 +382,17 @@ private struct ArchiveConversionView: View {
                     }
                 }
             } catch ArchiveEngineError.passwordRequired {
-                guard let supplied = await promptForPassword(for: archiveURL, errorMessage: passwordError) else {
+                guard let supplied = await passwordCoordinator.prompt(for: archiveURL, errorMessage: passwordError) else {
                     return nil
                 }
                 enteredPassword = supplied
                 passwordError = nil
             } catch ArchiveEngineError.wrongPassword {
                 passwordError = String(localized: "Incorrect password. Please try again.")
-                guard let supplied = await promptForPassword(for: archiveURL, errorMessage: passwordError) else {
+                guard let supplied = await passwordCoordinator.prompt(for: archiveURL, errorMessage: passwordError) else {
                     return nil
                 }
                 enteredPassword = supplied
-            }
-        }
-    }
-
-    @MainActor
-    private func resolvePendingPassword(_ password: String?) {
-        guard case .batchPassword(let onResult) = passwordPrompt?.mode else { return }
-        passwordPrompt = nil
-        onResult(password)
-    }
-
-    @MainActor
-    private func promptForPassword(for archiveURL: URL, errorMessage: String?) async -> String? {
-        await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                passwordPrompt = PasswordPromptState(
-                    archiveURL: archiveURL,
-                    mode: .batchPassword { password in
-                        continuation.resume(returning: password)
-                    },
-                    errorMessage: errorMessage
-                )
-            }
-        } onCancel: {
-            Task { @MainActor in
-                resolvePendingPassword(nil)
             }
         }
     }

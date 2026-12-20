@@ -57,21 +57,8 @@ struct ChecksumResultsSheet: View {
 
                                 ForEach(item.digests) { digest in
                                     let key = "\(item.id)-\(digest.id)"
-                                    HStack(spacing: 8) {
-                                        Text(digest.algorithm == .all ? String(localized: "All") : digest.algorithm.displayName)
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(.secondary)
-                                            .frame(width: 56, alignment: .leading)
-                                        Text(digest.value)
-                                            .font(.caption.monospaced())
-                                            .textSelection(.enabled)
-                                            .lineLimit(1)
-                                            .truncationMode(.middle)
-                                        Spacer()
-                                        Button(copiedKey == key ? "Copied" : "Copy") {
-                                            copyToPasteboard(digest.value, key: key)
-                                        }
-                                        .controlSize(.small)
+                                    ChecksumDigestRow(digest: digest, isCopied: copiedKey == key) {
+                                        copyToPasteboard(digest.value, key: key)
                                     }
                                 }
                             }
@@ -109,64 +96,33 @@ struct ChecksumResultsSheet: View {
 }
 
 @MainActor
-final class ChecksumWindowController: NSObject, NSWindowDelegate {
+final class ChecksumWindowController {
     static let shared = ChecksumWindowController()
 
-    private(set) var window: NSWindow?
-    private var activeRunID = UUID()
+    private let host = StandaloneUtilityWindowHost()
 
-    var isVisible: Bool {
-        window?.isVisible == true
-    }
+    var window: NSWindow? { host.window }
+    var isVisible: Bool { host.isVisible }
 
     func present(urls: [URL], algorithm: ChecksumAlgorithm) {
-        let runID = UUID()
-        activeRunID = runID
-
-        let rootView = StandaloneChecksumView(
-            urls: urls,
-            algorithm: algorithm,
-            onClose: { [weak self] in
-                self?.close()
-            }
-        )
-        .id(runID)
-
-        let hostingController = NSHostingController(rootView: rootView)
-        hostingController.sizingOptions = []
-
-        let targetWindow: NSWindow
-        if let existing = window {
-            existing.contentViewController = hostingController
-            targetWindow = existing
-        } else {
-            let newWindow = NSWindow(contentViewController: hostingController)
-            newWindow.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-            newWindow.isReleasedWhenClosed = false
-            newWindow.delegate = self
-            window = newWindow
-            targetWindow = newWindow
-        }
-
         let algLabel = algorithm == .all ? String(localized: "All") : algorithm.displayName
-        targetWindow.title = String(localized: "Checksums (\(algLabel))")
-        targetWindow.titlebarAppearsTransparent = true
-        targetWindow.backgroundColor = CrateLoomTheme.canvasNSColor
-        targetWindow.contentMinSize = NSSize(width: 480, height: 300)
-        targetWindow.setContentSize(NSSize(width: 560, height: 380))
-        targetWindow.center()
-        NSApplication.shared.activate(ignoringOtherApps: true)
-        targetWindow.makeKeyAndOrderFront(nil)
+        host.present(
+            title: String(localized: "Checksums (\(algLabel))"),
+            contentSize: NSSize(width: 560, height: 380),
+            minSize: NSSize(width: 480, height: 300)
+        ) {
+            StandaloneChecksumView(
+                urls: urls,
+                algorithm: algorithm,
+                onClose: { [weak self] in
+                    self?.close()
+                }
+            )
+        }
     }
 
     func close() {
-        window?.close()
-    }
-
-    nonisolated func windowWillClose(_ notification: Notification) {
-        Task { @MainActor in
-            self.window?.contentViewController = nil
-        }
+        host.close()
     }
 }
 
@@ -186,27 +142,12 @@ private struct StandaloneChecksumView: View {
             if let report {
                 ChecksumResultsSheet(report: report, onDismiss: onClose)
             } else if let errorMessage {
-                VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
-                    ModernWindowHeader(
-                        icon: "exclamationmark.triangle.fill",
-                        iconTint: .red,
-                        title: String(localized: "Checksum Failed"),
-                        subtitle: urls.first?.lastPathComponent
-                    )
-                    ScrollView {
-                        ModernAlertBanner(message: errorMessage)
-                    }
-                    .frame(minHeight: 44, maxHeight: .infinity)
-                    HStack {
-                        Spacer()
-                        Button("Close", action: onClose)
-                            .buttonStyle(BrandPrimaryButtonStyle())
-                            .keyboardShortcut(.defaultAction)
-                    }
-                }
-                .padding(CrateLoomTheme.windowPadding)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(CrateLoomTheme.canvasBackground)
+                UtilityOperationErrorView(
+                    title: String(localized: "Checksum Failed"),
+                    subtitle: urls.first?.lastPathComponent,
+                    errorMessage: errorMessage,
+                    onClose: onClose
+                )
             } else {
                 VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
                     ModernWindowHeader(

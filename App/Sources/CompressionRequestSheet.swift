@@ -397,12 +397,20 @@ struct CompressionRequestSheet: View {
 /// Presents Finder-triggered compression (Quick Compression progress or Compress with Options)
 /// in a standalone compact window without opening the empty main Archive browser window.
 @MainActor
-final class CompressionWindowController: NSObject, NSWindowDelegate {
+final class CompressionWindowController {
     static let shared = CompressionWindowController()
 
-    private(set) var window: NSWindow?
-    private var runID = UUID()
+    private let host = StandaloneUtilityWindowHost()
     private var activeCancelHandler: (() -> Void)?
+
+    var window: NSWindow? { host.window }
+
+    private init() {
+        host.onWillClose = { [weak self] in
+            self?.activeCancelHandler?()
+            self?.activeCancelHandler = nil
+        }
+    }
 
     func presentOptions(request: CompressionRequest) {
         activeCancelHandler?()
@@ -413,27 +421,26 @@ final class CompressionWindowController: NSObject, NSWindowDelegate {
             sheetViewModel?.cancelCompression()
         }
 
-        let rootView = CompressionRequestSheet(
-            viewModel: sheetViewModel,
-            onDismiss: { [weak self] in
-                self?.close()
-            },
-            onCreated: { [weak self] createdURLs in
-                self?.activeCancelHandler = nil
-                self?.close()
-                if AppPreferences.shouldRevealOutputInFinder && !createdURLs.isEmpty {
-                    NSWorkspace.shared.activateFileViewerSelecting(createdURLs)
-                }
-            }
-        )
-        .id(nextRunID())
-
-        present(
-            rootView: AnyView(rootView),
+        host.present(
             title: String(localized: "Create Archive"),
             contentSize: NSSize(width: 520, height: 600),
+            minSize: NSSize(width: 500, height: 480),
             resizable: true
-        )
+        ) {
+            CompressionRequestSheet(
+                viewModel: sheetViewModel,
+                onDismiss: { [weak self] in
+                    self?.close()
+                },
+                onCreated: { [weak self] createdURLs in
+                    self?.activeCancelHandler = nil
+                    self?.close()
+                    if AppPreferences.shouldRevealOutputInFinder && !createdURLs.isEmpty {
+                        NSWorkspace.shared.activateFileViewerSelecting(createdURLs)
+                    }
+                }
+            )
+        }
     }
 
     func presentQuickCompression(request: CompressionRequest) {
@@ -441,83 +448,30 @@ final class CompressionWindowController: NSObject, NSWindowDelegate {
         activeCancelHandler = nil
 
         let archiveFilename = "\(request.archiveName).\(request.format.fileExtension)"
-        let rootView = StandaloneQuickCompressionView(
-            request: request,
-            onClose: { [weak self] in
-                self?.close()
-            },
-            onComplete: { [weak self] createdURL in
-                self?.close()
-                if AppPreferences.shouldRevealOutputInFinder {
-                    NSWorkspace.shared.activateFileViewerSelecting([createdURL])
-                }
-            }
-        )
-        .id(nextRunID())
-
-        present(
-            rootView: AnyView(rootView),
+        host.present(
             title: String(localized: "Compressing \(archiveFilename)"),
             contentSize: NSSize(width: 460, height: 220),
             resizable: false
-        )
+        ) {
+            StandaloneQuickCompressionView(
+                request: request,
+                onClose: { [weak self] in
+                    self?.close()
+                },
+                onComplete: { [weak self] createdURL in
+                    self?.close()
+                    if AppPreferences.shouldRevealOutputInFinder {
+                        NSWorkspace.shared.activateFileViewerSelecting([createdURL])
+                    }
+                }
+            )
+        }
     }
 
     func close() {
         activeCancelHandler?()
         activeCancelHandler = nil
-        window?.close()
-    }
-
-    nonisolated func windowWillClose(_ notification: Notification) {
-        Task { @MainActor in
-            self.activeCancelHandler?()
-            self.activeCancelHandler = nil
-            self.window?.contentViewController = nil
-        }
-    }
-
-    private func nextRunID() -> UUID {
-        let id = UUID()
-        runID = id
-        return id
-    }
-
-    private func present(
-        rootView: AnyView,
-        title: String,
-        contentSize: NSSize,
-        resizable: Bool
-    ) {
-        let hostingController = NSHostingController(rootView: rootView)
-        hostingController.sizingOptions = []
-
-        let styleMask: NSWindow.StyleMask = resizable
-            ? [.titled, .closable, .miniaturizable, .resizable]
-            : [.titled, .closable, .miniaturizable]
-
-        let targetWindow: NSWindow
-        if let existing = window {
-            existing.styleMask = styleMask
-            existing.contentViewController = hostingController
-            targetWindow = existing
-        } else {
-            let newWindow = NSWindow(contentViewController: hostingController)
-            newWindow.styleMask = styleMask
-            newWindow.isReleasedWhenClosed = false
-            newWindow.delegate = self
-            window = newWindow
-            targetWindow = newWindow
-        }
-
-        targetWindow.title = title
-        targetWindow.titlebarAppearsTransparent = true
-        targetWindow.backgroundColor = CrateLoomTheme.canvasNSColor
-        targetWindow.contentMinSize = resizable ? NSSize(width: 500, height: 480) : contentSize
-        targetWindow.setContentSize(contentSize)
-        targetWindow.center()
-        NSApplication.shared.activate(ignoringOtherApps: true)
-        targetWindow.makeKeyAndOrderFront(nil)
+        host.close()
     }
 }
 
@@ -547,26 +501,13 @@ private struct StandaloneQuickCompressionView: View {
     var body: some View {
         Group {
             if let errorMessage {
-                VStack(alignment: .leading, spacing: 14) {
-                    ModernWindowHeader(
-                        icon: "exclamationmark.triangle.fill",
-                        iconTint: .red,
-                        title: String(localized: "Compression Failed"),
-                        subtitle: archiveFilename
-                    )
-                    ScrollView {
-                        ModernAlertBanner(message: errorMessage)
-                    }
-                    .frame(minHeight: 44, maxHeight: .infinity)
-                    HStack {
-                        Spacer()
-                        Button("Close", action: onClose)
-                            .buttonStyle(BrandPrimaryButtonStyle())
-                            .keyboardShortcut(.defaultAction)
-                    }
-                }
-                .padding(CrateLoomTheme.windowPadding)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                UtilityOperationErrorView(
+                    title: String(localized: "Compression Failed"),
+                    subtitle: archiveFilename,
+                    errorMessage: errorMessage,
+                    spacing: 14,
+                    onClose: onClose
+                )
             } else {
                 VStack(alignment: .leading, spacing: 14) {
                     ModernWindowHeader(
@@ -590,26 +531,12 @@ private struct StandaloneQuickCompressionView: View {
                         isPaused: isPaused
                     )
 
-                    HStack(spacing: 8) {
-                        Spacer()
-                        Button(isPaused ? String(localized: "Resume") : String(localized: "Pause")) {
-                            if isPaused {
-                                pauseController.resume()
-                                isPaused = false
-                            } else {
-                                pauseController.pause()
-                                isPaused = true
-                            }
-                        }
-                        .controlSize(.small)
-
-                        Button("Cancel", role: .cancel) {
-                            pauseController.resumeAllForCancellation()
-                            isPaused = false
-                            onClose()
-                        }
-                        .controlSize(.small)
-                    }
+                    UtilityOperationProgressFooter(
+                        pauseController: pauseController,
+                        isPaused: $isPaused,
+                        controlSize: .small,
+                        onCancel: onClose
+                    )
                 }
                 .padding(CrateLoomTheme.windowPadding)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

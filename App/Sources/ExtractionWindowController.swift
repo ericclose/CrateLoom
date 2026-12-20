@@ -5,22 +5,19 @@ import SwiftUI
 /// Presents Finder-triggered extraction (`Extract Here`, `Extract to "<name>/"`, `Extract to…`)
 /// in a standalone compact progress window without opening the main Archive browser window.
 @MainActor
-final class ExtractionWindowController: NSObject, NSWindowDelegate {
+final class ExtractionWindowController {
     static let shared = ExtractionWindowController()
 
-    private(set) var window: NSWindow?
-    private var runID = UUID()
+    private let host = StandaloneUtilityWindowHost()
+
+    var window: NSWindow? { host.window }
 
     func present(
         archiveURLs: [URL],
         promptForDestination: Bool,
         strategy: ExtractionStrategy
     ) {
-        var seenPaths = Set<String>()
-        let supportedArchives = archiveURLs.filter { url in
-            guard !url.hasDirectoryPath, ArchiveFormat.detect(from: url) != nil else { return false }
-            return seenPaths.insert(url.standardizedFileURL.path).inserted
-        }
+        let supportedArchives = StandaloneUtilityWindowHost.uniqueSupportedArchives(from: archiveURLs)
         guard let firstArchive = supportedArchives.first else {
             AppIdleQuitCoordinator.shared.evaluate()
             return
@@ -31,7 +28,7 @@ final class ExtractionWindowController: NSObject, NSWindowDelegate {
         let chosenDestination: URL?
         if promptForDestination {
             NSApplication.shared.activate(ignoringOtherApps: true)
-            guard let picked = chooseDestinationDirectory(
+            guard let picked = StandaloneUtilityWindowHost.chooseDirectory(
                 prompt: String(localized: "Extract"),
                 initialDirectory: firstArchive.deletingLastPathComponent()
             ) else {
@@ -43,77 +40,39 @@ final class ExtractionWindowController: NSObject, NSWindowDelegate {
             chosenDestination = nil
         }
 
-        let id = UUID()
-        runID = id
-
-        let rootView = StandaloneExtractionView(
-            archiveURLs: supportedArchives,
-            chosenDestination: chosenDestination,
-            strategy: strategy,
-            onClose: { [weak self] in
-                self?.close()
-            },
-            onComplete: { [weak self] extractedRoots, extractedArchives in
-                self?.close()
-                if AppPreferences.shouldMoveSourceToTrashAfterExtraction {
-                    for archiveURL in extractedArchives {
-                        try? FileManager.default.trashItem(at: archiveURL, resultingItemURL: nil)
-                    }
-                }
-                if AppPreferences.shouldRevealOutputInFinder && !extractedRoots.isEmpty {
-                    NSWorkspace.shared.activateFileViewerSelecting(extractedRoots)
-                }
-            }
-        )
-        .id(id)
-
-        let hostingController = NSHostingController(rootView: rootView)
-        hostingController.sizingOptions = []
-
-        let targetWindow: NSWindow
-        if let existing = window {
-            existing.contentViewController = hostingController
-            targetWindow = existing
-        } else {
-            let newWindow = NSWindow(contentViewController: hostingController)
-            newWindow.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-            newWindow.isReleasedWhenClosed = false
-            newWindow.delegate = self
-            window = newWindow
-            targetWindow = newWindow
-        }
-
-        targetWindow.title = supportedArchives.count == 1
+        let title = supportedArchives.count == 1
             ? String(localized: "Extracting \(firstArchive.lastPathComponent)")
             : String(localized: "Extracting \(supportedArchives.count) Archives")
-        targetWindow.titlebarAppearsTransparent = true
-        targetWindow.backgroundColor = CrateLoomTheme.canvasNSColor
-        targetWindow.contentMinSize = NSSize(width: 440, height: 210)
-        targetWindow.setContentSize(NSSize(width: 480, height: 220))
-        targetWindow.center()
-        NSApplication.shared.activate(ignoringOtherApps: true)
-        targetWindow.makeKeyAndOrderFront(nil)
+
+        host.present(
+            title: title,
+            contentSize: NSSize(width: 480, height: 220),
+            minSize: NSSize(width: 440, height: 210)
+        ) {
+            StandaloneExtractionView(
+                archiveURLs: supportedArchives,
+                chosenDestination: chosenDestination,
+                strategy: strategy,
+                onClose: { [weak self] in
+                    self?.close()
+                },
+                onComplete: { [weak self] extractedRoots, extractedArchives in
+                    self?.close()
+                    if AppPreferences.shouldMoveSourceToTrashAfterExtraction {
+                        for archiveURL in extractedArchives {
+                            try? FileManager.default.trashItem(at: archiveURL, resultingItemURL: nil)
+                        }
+                    }
+                    if AppPreferences.shouldRevealOutputInFinder && !extractedRoots.isEmpty {
+                        NSWorkspace.shared.activateFileViewerSelecting(extractedRoots)
+                    }
+                }
+            )
+        }
     }
 
     func close() {
-        window?.close()
-    }
-
-    nonisolated func windowWillClose(_ notification: Notification) {
-        Task { @MainActor in
-            self.window?.contentViewController = nil
-        }
-    }
-
-    private func chooseDestinationDirectory(prompt: String, initialDirectory: URL) -> URL? {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.canCreateDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.directoryURL = initialDirectory
-        panel.prompt = prompt
-        return panel.runModal() == .OK ? panel.url : nil
+        host.close()
     }
 }
 
@@ -129,7 +88,7 @@ private struct StandaloneExtractionView: View {
     @State private var throughputEstimator = ThroughputEstimator(totalBytes: 0)
     @State private var progressToken = UUID()
     @State private var currentArchiveName: String?
-    @State private var passwordPrompt: PasswordPromptState?
+    @State private var passwordCoordinator = BatchPasswordPromptCoordinator()
     @State private var conflictPrompt: ConflictPromptState?
     @State private var errorMessage: String?
     @State private var pauseController = OperationPauseController()
@@ -155,27 +114,12 @@ private struct StandaloneExtractionView: View {
     var body: some View {
         Group {
             if let errorMessage {
-                VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
-                    ModernWindowHeader(
-                        icon: "exclamationmark.triangle.fill",
-                        iconTint: .red,
-                        title: String(localized: "Extraction Failed"),
-                        subtitle: currentArchiveName ?? archiveURLs.first?.lastPathComponent
-                    )
-                    ScrollView {
-                        ModernAlertBanner(message: errorMessage)
-                    }
-                    .frame(minHeight: 44, maxHeight: .infinity)
-                    HStack {
-                        Spacer()
-                        Button("Close", action: onClose)
-                            .buttonStyle(BrandPrimaryButtonStyle())
-                            .keyboardShortcut(.defaultAction)
-                    }
-                }
-                .padding(CrateLoomTheme.windowPadding)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(CrateLoomTheme.canvasBackground)
+                UtilityOperationErrorView(
+                    title: String(localized: "Extraction Failed"),
+                    subtitle: currentArchiveName ?? archiveURLs.first?.lastPathComponent,
+                    errorMessage: errorMessage,
+                    onClose: onClose
+                )
             } else {
                 VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
                     ModernWindowHeader(
@@ -195,38 +139,18 @@ private struct StandaloneExtractionView: View {
 
                     Spacer(minLength: 0)
 
-                    HStack(spacing: 8) {
-                        Spacer()
-                        Button(isPaused ? String(localized: "Resume") : String(localized: "Pause")) {
-                            togglePause()
-                        }
-                        .controlSize(.regular)
-
-                        Button("Cancel", role: .cancel) {
-                            pauseController.resumeAllForCancellation()
-                            isPaused = false
-                            onClose()
-                        }
-                        .controlSize(.regular)
-                    }
+                    UtilityOperationProgressFooter(
+                        pauseController: pauseController,
+                        isPaused: $isPaused,
+                        onCancel: onClose
+                    )
                 }
                 .padding(CrateLoomTheme.windowPadding)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(CrateLoomTheme.canvasBackground)
             }
         }
-        .sheet(item: $passwordPrompt) { promptState in
-            PasswordPromptSheet(
-                state: promptState,
-                isSubmitting: false,
-                onCancel: {
-                    resolvePendingPassword(nil)
-                },
-                onSubmit: { password in
-                    resolvePendingPassword(password)
-                }
-            )
-        }
+        .batchPasswordSheet(passwordCoordinator)
         .sheet(item: $conflictPrompt) { conflictState in
             ConflictResolutionSheet(state: conflictState)
         }
@@ -237,16 +161,6 @@ private struct StandaloneExtractionView: View {
         }
         .onDisappear {
             pauseController.resumeAllForCancellation()
-        }
-    }
-
-    private func togglePause() {
-        if isPaused {
-            pauseController.resume()
-            isPaused = false
-        } else {
-            pauseController.pause()
-            isPaused = true
         }
     }
 
@@ -345,43 +259,17 @@ private struct StandaloneExtractionView: View {
                     }
                 )
             } catch ArchiveEngineError.passwordRequired {
-                guard let supplied = await promptForPassword(for: archiveURL, errorMessage: passwordError) else {
+                guard let supplied = await passwordCoordinator.prompt(for: archiveURL, errorMessage: passwordError) else {
                     return []
                 }
                 enteredPassword = supplied
                 passwordError = nil
             } catch ArchiveEngineError.wrongPassword {
                 passwordError = String(localized: "Incorrect password. Please try again.")
-                guard let supplied = await promptForPassword(for: archiveURL, errorMessage: passwordError) else {
+                guard let supplied = await passwordCoordinator.prompt(for: archiveURL, errorMessage: passwordError) else {
                     return []
                 }
                 enteredPassword = supplied
-            }
-        }
-    }
-
-    @MainActor
-    private func resolvePendingPassword(_ password: String?) {
-        guard case .batchPassword(let onResult) = passwordPrompt?.mode else { return }
-        passwordPrompt = nil
-        onResult(password)
-    }
-
-    @MainActor
-    private func promptForPassword(for archiveURL: URL, errorMessage: String?) async -> String? {
-        await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                passwordPrompt = PasswordPromptState(
-                    archiveURL: archiveURL,
-                    mode: .batchPassword { password in
-                        continuation.resume(returning: password)
-                    },
-                    errorMessage: errorMessage
-                )
-            }
-        } onCancel: {
-            Task { @MainActor in
-                resolvePendingPassword(nil)
             }
         }
     }

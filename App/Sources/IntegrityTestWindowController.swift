@@ -84,70 +84,40 @@ struct IntegrityTestReportSheet: View {
 /// Presents Finder-triggered Archive Integrity Test in a standalone compact window
 /// without opening the main Archive browser window.
 @MainActor
-final class IntegrityTestWindowController: NSObject, NSWindowDelegate {
+final class IntegrityTestWindowController {
     static let shared = IntegrityTestWindowController()
 
-    private(set) var window: NSWindow?
-    private var activeRunID = UUID()
+    private let host = StandaloneUtilityWindowHost()
+
+    var window: NSWindow? { host.window }
 
     func present(archiveURLs: [URL]) {
-        var seenPaths = Set<String>()
-        let supportedArchives = archiveURLs.filter { url in
-            guard !url.hasDirectoryPath, ArchiveFormat.detect(from: url) != nil else { return false }
-            return seenPaths.insert(url.standardizedFileURL.path).inserted
-        }
+        let supportedArchives = StandaloneUtilityWindowHost.uniqueSupportedArchives(from: archiveURLs)
         guard let firstArchive = supportedArchives.first else {
             AppIdleQuitCoordinator.shared.evaluate()
             return
         }
 
-        let runID = UUID()
-        activeRunID = runID
-
-        let rootView = StandaloneIntegrityTestView(
-            archiveURLs: supportedArchives,
-            onClose: { [weak self] in
-                self?.close()
-            }
-        )
-        .id(runID)
-
-        let hostingController = NSHostingController(rootView: rootView)
-        hostingController.sizingOptions = []
-
-        let targetWindow: NSWindow
-        if let existing = window {
-            existing.contentViewController = hostingController
-            targetWindow = existing
-        } else {
-            let newWindow = NSWindow(contentViewController: hostingController)
-            newWindow.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-            newWindow.isReleasedWhenClosed = false
-            newWindow.delegate = self
-            window = newWindow
-            targetWindow = newWindow
-        }
-
-        targetWindow.title = supportedArchives.count == 1
+        let title = supportedArchives.count == 1
             ? String(localized: "Test Archive — \(firstArchive.lastPathComponent)")
             : String(localized: "Test \(supportedArchives.count) Archives")
-        targetWindow.titlebarAppearsTransparent = true
-        targetWindow.backgroundColor = CrateLoomTheme.canvasNSColor
-        targetWindow.contentMinSize = NSSize(width: 480, height: 280)
-        targetWindow.setContentSize(NSSize(width: 540, height: 360))
-        targetWindow.center()
-        NSApplication.shared.activate(ignoringOtherApps: true)
-        targetWindow.makeKeyAndOrderFront(nil)
+
+        host.present(
+            title: title,
+            contentSize: NSSize(width: 540, height: 360),
+            minSize: NSSize(width: 480, height: 280)
+        ) {
+            StandaloneIntegrityTestView(
+                archiveURLs: supportedArchives,
+                onClose: { [weak self] in
+                    self?.close()
+                }
+            )
+        }
     }
 
     func close() {
-        window?.close()
-    }
-
-    nonisolated func windowWillClose(_ notification: Notification) {
-        Task { @MainActor in
-            self.window?.contentViewController = nil
-        }
+        host.close()
     }
 }
 
@@ -161,7 +131,7 @@ private struct StandaloneIntegrityTestView: View {
     @State private var throughputEstimator = ThroughputEstimator(totalBytes: 0)
     @State private var progressToken = UUID()
     @State private var currentArchiveName: String?
-    @State private var passwordPrompt: PasswordPromptState?
+    @State private var passwordCoordinator = BatchPasswordPromptCoordinator()
     @State private var errorMessage: String?
     @State private var pauseController = OperationPauseController()
     @State private var isPaused = false
@@ -185,27 +155,12 @@ private struct StandaloneIntegrityTestView: View {
             if let report {
                 IntegrityTestReportSheet(report: report, onDismiss: onClose)
             } else if let errorMessage {
-                VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
-                    ModernWindowHeader(
-                        icon: "exclamationmark.triangle.fill",
-                        iconTint: .red,
-                        title: String(localized: "Archive Integrity Test Failed"),
-                        subtitle: currentArchiveName ?? archiveURLs.first?.lastPathComponent
-                    )
-                    ScrollView {
-                        ModernAlertBanner(message: errorMessage)
-                    }
-                    .frame(minHeight: 44, maxHeight: .infinity)
-                    HStack {
-                        Spacer()
-                        Button("Close", action: onClose)
-                            .buttonStyle(BrandPrimaryButtonStyle())
-                            .keyboardShortcut(.defaultAction)
-                    }
-                }
-                .padding(CrateLoomTheme.windowPadding)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(CrateLoomTheme.canvasBackground)
+                UtilityOperationErrorView(
+                    title: String(localized: "Archive Integrity Test Failed"),
+                    subtitle: currentArchiveName ?? archiveURLs.first?.lastPathComponent,
+                    errorMessage: errorMessage,
+                    onClose: onClose
+                )
             } else {
                 VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
                     ModernWindowHeader(
@@ -225,38 +180,18 @@ private struct StandaloneIntegrityTestView: View {
 
                     Spacer(minLength: 0)
 
-                    HStack(spacing: 8) {
-                        Spacer()
-                        Button(isPaused ? String(localized: "Resume") : String(localized: "Pause")) {
-                            togglePause()
-                        }
-                        .controlSize(.regular)
-
-                        Button("Cancel", role: .cancel) {
-                            pauseController.resumeAllForCancellation()
-                            isPaused = false
-                            onClose()
-                        }
-                        .controlSize(.regular)
-                    }
+                    UtilityOperationProgressFooter(
+                        pauseController: pauseController,
+                        isPaused: $isPaused,
+                        onCancel: onClose
+                    )
                 }
                 .padding(CrateLoomTheme.windowPadding)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(CrateLoomTheme.canvasBackground)
             }
         }
-        .sheet(item: $passwordPrompt) { promptState in
-            PasswordPromptSheet(
-                state: promptState,
-                isSubmitting: false,
-                onCancel: {
-                    resolvePendingPassword(nil)
-                },
-                onSubmit: { password in
-                    resolvePendingPassword(password)
-                }
-            )
-        }
+        .batchPasswordSheet(passwordCoordinator)
         .task {
             await OperationPauseController.withController(pauseController) {
                 await runIntegrityTests()
@@ -264,16 +199,6 @@ private struct StandaloneIntegrityTestView: View {
         }
         .onDisappear {
             pauseController.resumeAllForCancellation()
-        }
-    }
-
-    private func togglePause() {
-        if isPaused {
-            pauseController.resume()
-            isPaused = false
-        } else {
-            pauseController.pause()
-            isPaused = true
         }
     }
 
@@ -337,43 +262,17 @@ private struct StandaloneIntegrityTestView: View {
                     }
                 )
             } catch ArchiveEngineError.passwordRequired {
-                guard let supplied = await promptForPassword(for: archiveURL, errorMessage: passwordError) else {
+                guard let supplied = await passwordCoordinator.prompt(for: archiveURL, errorMessage: passwordError) else {
                     return nil
                 }
                 enteredPassword = supplied
                 passwordError = nil
             } catch ArchiveEngineError.wrongPassword {
                 passwordError = String(localized: "Incorrect password. Please try again.")
-                guard let supplied = await promptForPassword(for: archiveURL, errorMessage: passwordError) else {
+                guard let supplied = await passwordCoordinator.prompt(for: archiveURL, errorMessage: passwordError) else {
                     return nil
                 }
                 enteredPassword = supplied
-            }
-        }
-    }
-
-    @MainActor
-    private func resolvePendingPassword(_ password: String?) {
-        guard case .batchPassword(let onResult) = passwordPrompt?.mode else { return }
-        passwordPrompt = nil
-        onResult(password)
-    }
-
-    @MainActor
-    private func promptForPassword(for archiveURL: URL, errorMessage: String?) async -> String? {
-        await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                passwordPrompt = PasswordPromptState(
-                    archiveURL: archiveURL,
-                    mode: .batchPassword { password in
-                        continuation.resume(returning: password)
-                    },
-                    errorMessage: errorMessage
-                )
-            }
-        } onCancel: {
-            Task { @MainActor in
-                resolvePendingPassword(nil)
             }
         }
     }

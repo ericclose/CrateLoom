@@ -8,19 +8,6 @@ struct ArchiveInfoSheet: View {
     let isSessionUnlocked: Bool
     let onDismiss: () -> Void
 
-    @State private var digests: [ChecksumDigest] = []
-    @State private var isComputingChecksums = false
-    @State private var checksumError: String?
-    @State private var copiedAlgorithm: ChecksumAlgorithm?
-    @State private var checksumTask: Task<Void, Never>?
-
-    private var encryptionSummary: String {
-        if !contents.hasEncryptedEntries {
-            return String(localized: "None")
-        }
-        return isSessionUnlocked ? String(localized: "Encrypted (Unlocked)") : String(localized: "Encrypted (Locked)")
-    }
-
     private var entryCountSummary: String {
         String(localized: "\(overallStatistics.totalEntryCount) (\(overallStatistics.fileCount) files, \(overallStatistics.folderCount) folders)")
     }
@@ -47,12 +34,7 @@ struct ArchiveInfoSheet: View {
                                 HStack(spacing: 6) {
                                     Text(contents.format.rawValue.uppercased())
                                         .font(.subheadline.monospaced().weight(.medium))
-                                    StatusPillBadge(
-                                        contents.isEditable
-                                            ? String(localized: "Editable Archive")
-                                            : String(localized: "Read-Only Archive"),
-                                        color: contents.isEditable ? .secondary : .orange
-                                    )
+                                    ArchiveModeBadge(isEditable: contents.isEditable)
                                 }
                             }
                             Divider()
@@ -67,82 +49,24 @@ struct ArchiveInfoSheet: View {
                             }
                             Divider()
                             CardFieldRow("Compressed Size") {
-                                if let compressed = overallStatistics.compressedSize {
-                                    let sizeText = AppFormatters.formatBytes(compressed)
-                                    if let ratio = overallStatistics.compressionRatioPercentage {
-                                        Text("\(sizeText) (\(ratio)%)")
-                                            .font(.subheadline.monospacedDigit())
-                                    } else {
-                                        Text(sizeText)
-                                            .font(.subheadline.monospacedDigit())
-                                    }
-                                } else {
-                                    Text("—")
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                }
+                                Text(MetadataFormatters.compressedSizeText(
+                                    compressed: overallStatistics.compressedSize,
+                                    ratioPercentage: overallStatistics.compressionRatioPercentage
+                                ))
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(overallStatistics.compressedSize == nil ? .secondary : .primary)
                             }
                             Divider()
                             CardFieldRow("Encryption") {
-                                StatusPillBadge(
-                                    encryptionSummary,
-                                    systemImage: contents.hasEncryptedEntries
-                                        ? (isSessionUnlocked ? "lock.open.fill" : "lock.fill")
-                                        : nil,
-                                    color: contents.hasEncryptedEntries
-                                        ? (isSessionUnlocked ? .green : .orange)
-                                        : .secondary
+                                EncryptionStatusBadge(
+                                    isEncrypted: contents.hasEncryptedEntries,
+                                    isUnlocked: isSessionUnlocked
                                 )
                             }
                         }
                     }
 
-                    ModernCard(title: "Checksums", systemImage: "number") {
-                        VStack(alignment: .leading, spacing: 8) {
-                            if digests.isEmpty {
-                                HStack(spacing: 8) {
-                                    if isComputingChecksums {
-                                        ProgressView()
-                                            .controlSize(.small)
-                                        Text("Computing Checksums…")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    } else {
-                                        Button("Compute SHA-256, SHA-1 & CRC-32") {
-                                            startChecksumComputation()
-                                        }
-                                    }
-                                    Spacer()
-                                }
-                            } else {
-                                ForEach(digests) { digest in
-                                    HStack(spacing: 8) {
-                                        Text(digest.algorithm.displayName)
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(.secondary)
-                                            .frame(width: 56, alignment: .leading)
-                                        Text(digest.value)
-                                            .font(.caption.monospaced())
-                                            .textSelection(.enabled)
-                                            .lineLimit(1)
-                                            .truncationMode(.middle)
-                                        Spacer()
-                                        Button(copiedAlgorithm == digest.algorithm ? "Copied" : "Copy") {
-                                            let pb = NSPasteboard.general
-                                            pb.clearContents()
-                                            pb.setString(digest.value, forType: .string)
-                                            copiedAlgorithm = digest.algorithm
-                                        }
-                                        .controlSize(.small)
-                                    }
-                                }
-                            }
-
-                            if let checksumError {
-                                ModernAlertBanner(message: checksumError)
-                            }
-                        }
-                    }
+                    InlineChecksumCard(fileURL: contents.url)
                 }
                 .padding(.vertical, 1)
             }
@@ -163,34 +87,6 @@ struct ArchiveInfoSheet: View {
         .padding(CrateLoomTheme.windowPadding)
         .frame(width: 540, height: 460)
         .background(CrateLoomTheme.canvasBackground)
-        .onDisappear {
-            checksumTask?.cancel()
-            checksumTask = nil
-        }
-    }
-
-    private func startChecksumComputation() {
-        guard !isComputingChecksums else { return }
-        checksumTask?.cancel()
-        isComputingChecksums = true
-        checksumError = nil
-        let targetURL = contents.url
-        checksumTask = Task {
-            defer {
-                isComputingChecksums = false
-                checksumTask = nil
-            }
-            do {
-                let results = try await ArchiveEngine.computeChecksums(for: [targetURL], algorithm: .all)
-                if let first = results.first {
-                    digests = first.digests
-                }
-            } catch is CancellationError {
-                // Dismissed
-            } catch {
-                checksumError = error.localizedDescription
-            }
-        }
     }
 }
 
@@ -201,13 +97,12 @@ struct EntryQuickInfoSheet: View {
     let onExtract: () -> Void
     let onDismiss: () -> Void
 
-    private var ratioText: String? {
-        guard !entry.isDirectory,
-              entry.uncompressedSize > 0,
-              let compressed = entry.compressedSize
-        else { return nil }
-        let pct = Int((Double(compressed) / Double(entry.uncompressedSize) * 100.0).rounded())
-        return "\(pct)%"
+    private var ratioPercentage: Int? {
+        guard !entry.isDirectory else { return nil }
+        return MetadataFormatters.ratioPercentage(
+            compressed: entry.compressedSize,
+            uncompressed: entry.uncompressedSize
+        )
     }
 
     var body: some View {
@@ -246,38 +141,22 @@ struct EntryQuickInfoSheet: View {
                     }
                     Divider()
                     CardFieldRow("Compressed") {
-                        if let compressed = entry.compressedSize {
-                            if let ratioText {
-                                Text("\(AppFormatters.formatBytes(compressed)) (\(ratioText))")
-                                    .font(.subheadline.monospacedDigit())
-                            } else {
-                                Text(AppFormatters.formatBytes(compressed))
-                                    .font(.subheadline.monospacedDigit())
-                            }
-                        } else {
-                            Text("—")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
+                        Text(MetadataFormatters.compressedSizeText(
+                            compressed: entry.compressedSize,
+                            ratioPercentage: ratioPercentage
+                        ))
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(entry.compressedSize == nil ? .secondary : .primary)
                     }
                     Divider()
                     CardFieldRow("Modified") {
-                        if let date = entry.modifiedDate {
-                            Text(date.formatted(date: .abbreviated, time: .shortened))
-                                .font(.subheadline.monospacedDigit())
-                        } else {
-                            Text("—")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
+                        Text(MetadataFormatters.modifiedDateText(entry.modifiedDate))
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(entry.modifiedDate == nil ? .secondary : .primary)
                     }
                     Divider()
                     CardFieldRow("Encryption") {
-                        StatusPillBadge(
-                            entry.isEncrypted ? String(localized: "Encrypted") : String(localized: "None"),
-                            systemImage: entry.isEncrypted ? "lock.fill" : nil,
-                            color: entry.isEncrypted ? .orange : .secondary
-                        )
+                        EncryptionStatusBadge(isEncrypted: entry.isEncrypted)
                     }
                 }
             }
