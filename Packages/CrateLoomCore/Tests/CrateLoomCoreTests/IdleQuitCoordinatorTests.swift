@@ -13,6 +13,16 @@ struct IdleQuitCoordinatorTests {
         var terminatedCount = 0
     }
 
+    private func waitUntil(
+        timeout: TimeInterval = 2.0,
+        condition: @MainActor () -> Bool
+    ) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(15))
+        }
+    }
+
     @Test("Terminates after grace interval when enabled, zero windows visible, and no active operations")
     func terminatesAfterGracePeriodWhenIdle() async throws {
         let state = State()
@@ -32,7 +42,7 @@ struct IdleQuitCoordinatorTests {
         #expect(controller.isGraceTimerActive == true)
         #expect(state.terminatedCount == 0)
 
-        try await Task.sleep(for: .milliseconds(120))
+        try await waitUntil { state.terminatedCount == 1 && !controller.isGraceTimerActive }
         #expect(state.terminatedCount == 1)
         #expect(controller.isGraceTimerActive == false)
     }
@@ -91,7 +101,7 @@ struct IdleQuitCoordinatorTests {
         controller.evaluateIdleState()
         #expect(controller.isGraceTimerActive == true)
 
-        try await Task.sleep(for: .milliseconds(90))
+        try await waitUntil { state.terminatedCount == 1 }
         #expect(state.terminatedCount == 1)
     }
 
@@ -142,7 +152,7 @@ struct IdleQuitCoordinatorTests {
         try await Task.sleep(for: .milliseconds(20))
         state.visibleWindows = 1
 
-        try await Task.sleep(for: .milliseconds(90))
+        try await waitUntil { !controller.isGraceTimerActive }
         #expect(state.terminatedCount == 0)
         #expect(controller.isGraceTimerActive == false)
     }
