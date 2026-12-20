@@ -211,7 +211,9 @@ private struct StandaloneChecksumView: View {
                             .font(.title2)
                             .foregroundStyle(.tint)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(algorithm == .all ? "Computing Checksums…" : "Computing \(algorithm.displayName) Checksum…")
+                            Text(algorithm == .all
+                                 ? String(localized: "Computing Checksums…")
+                                 : String(localized: "Computing \(algorithm.displayName) Checksum…"))
                                 .font(.headline)
                             Text(progress.currentEntry ?? (urls.first?.lastPathComponent ?? ""))
                                 .font(.caption)

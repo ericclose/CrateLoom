@@ -220,7 +220,7 @@ struct CompressionRequestSheet: View {
                 VStack(alignment: .leading, spacing: 6) {
                     ProgressView(value: Double(viewModel.progress.percentage), total: 100)
                     HStack(spacing: 10) {
-                        Text(viewModel.separateProgressLabel ?? viewModel.progress.currentEntry ?? "Preparing…")
+                        Text(viewModel.separateProgressLabel ?? viewModel.progress.currentEntry ?? String(localized: "Preparing…"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -260,7 +260,9 @@ struct CompressionRequestSheet: View {
                     }
                     .keyboardShortcut(.cancelAction)
 
-                    Button(viewModel.isSeparateArchivesMode ? "Create \(viewModel.request.sources.count) Archives" : "Compress") {
+                    Button(viewModel.isSeparateArchivesMode
+                           ? String(localized: "Create \(viewModel.request.sources.count) Archives")
+                           : String(localized: "Compress")) {
                         viewModel.startCompression { createdURLs in
                             onCreated(createdURLs)
                         }
@@ -278,7 +280,7 @@ struct CompressionRequestSheet: View {
 
     private func exclusionPresetToggle(_ preset: ExclusionRulePreset) -> some View {
         Toggle(
-            preset.displayName,
+            LocalizedStringKey(preset.displayName),
             isOn: Binding(
                 get: { viewModel.selectedExclusionPresets.contains(preset) },
                 set: { viewModel.setExclusionPreset(preset, enabled: $0) }

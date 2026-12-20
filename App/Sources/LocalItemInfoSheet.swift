@@ -55,7 +55,7 @@ struct LocalItemInfoSheet: View {
                     }
                     if let format = item.archiveFormat {
                         LabeledContent("Archive Mode") {
-                            Text(format.isEditable ? "Editable Archive" : "Read-Only Archive")
+                            Text(format.isEditable ? String(localized: "Editable Archive") : String(localized: "Read-Only Archive"))
                         }
                     }
                 }

@@ -23,7 +23,7 @@ struct BrowserArchiveTableView: View {
                     Image(systemName: "magnifyingglass")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Text("\(visibleEntries.count) \(visibleEntries.count == 1 ? "match" : "matches") across Archive for \"\(trimmedSearchQuery)\"")
+                    Text("\(visibleEntries.count) matches across Archive for \"\(trimmedSearchQuery)\"")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)

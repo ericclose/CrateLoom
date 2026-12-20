@@ -83,7 +83,7 @@ struct FinderIntegrationSettingsView: View {
                     HStack(spacing: 8) {
                         Image(systemName: status.isEnabled ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
                             .foregroundStyle(status.isEnabled ? .green : .orange)
-                        Text(status.isEnabled ? "Enabled" : "Disabled")
+                        Text(status.isEnabled ? String(localized: "Enabled") : String(localized: "Disabled"))
                     }
                 }
 

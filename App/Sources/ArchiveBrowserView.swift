@@ -161,7 +161,9 @@ struct ArchiveBrowserView: View {
                     .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
                     .overlay {
                         Label(
-                            isEditableOpen ? "Drop to Add to Archive" : "Drop to Open Archive or Compress",
+                            isEditableOpen
+                                ? String(localized: "Drop to Add to Archive")
+                                : String(localized: "Drop to Open Archive or Compress"),
                             systemImage: isEditableOpen ? "plus.rectangle.on.folder" : "arrow.down.doc"
                         )
                         .font(.headline)
@@ -573,9 +575,9 @@ struct ArchiveBrowserView: View {
 
     private var trashConfirmationTitle: String {
         if pendingTrashItems.count == 1, let only = pendingTrashItems.first {
-            return "Move \"\(only.name)\" to Trash?"
+            return String(localized: "Move \"\(only.name)\" to Trash?")
         }
-        return "Move \(pendingTrashItems.count) items to Trash?"
+        return String(localized: "Move \(pendingTrashItems.count) items to Trash?")
     }
 
     private func extractSelectedLocalArchives(promptForDestination: Bool, strategy: ExtractionStrategy) {
@@ -602,7 +604,7 @@ struct ArchiveBrowserView: View {
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
         panel.directoryURL = viewModel.navigator.location.localDirectoryURL
-        panel.prompt = "Compress"
+        panel.prompt = String(localized: "Compress")
 
         if panel.runModal() == .OK, !panel.urls.isEmpty {
             presentCompressionSheet(for: panel.urls)

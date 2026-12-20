@@ -187,7 +187,7 @@ final class BrowserWindowController {
         let hostingController = NSHostingController(rootView: rootView)
 
         let window = NSWindow(contentViewController: hostingController)
-        window.title = initialArchiveURL?.lastPathComponent ?? "Home"
+        window.title = initialArchiveURL?.lastPathComponent ?? String(localized: "Home")
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
         window.toolbarStyle = .unified
         window.setContentSize(NSSize(width: 1000, height: 620))

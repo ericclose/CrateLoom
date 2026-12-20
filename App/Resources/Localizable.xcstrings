@@ -528,6 +528,23 @@
         }
       }
     },
+    "Auto (UTF-8 / GB18030)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto (UTF-8 / GB18030)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动（UTF-8 / GB18030）"
+          }
+        }
+      }
+    },
     "Automatic (UTF-8 / Legacy)": {
       "extractionState": "manual",
       "localizations": {
@@ -2275,6 +2292,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "解压失败"
+          }
+        }
+      }
+    },
+    "Extract…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extract…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解压到…"
           }
         }
       }

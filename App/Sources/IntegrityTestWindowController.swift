@@ -22,11 +22,13 @@ struct IntegrityTestReportSheet: View {
                     .font(.title2)
                     .foregroundStyle(report.allPassed ? .green : .red)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(report.allPassed ? "Archive Integrity Test Passed" : "Archive Integrity Test Failed")
+                    Text(report.allPassed
+                         ? String(localized: "Archive Integrity Test Passed")
+                         : String(localized: "Archive Integrity Test Failed"))
                         .font(.headline)
                     Text(report.results.count == 1
                          ? report.results[0].archiveURL.lastPathComponent
-                         : "\(report.results.count) Archives tested")
+                         : String(localized: "\(report.results.count) Archives tested"))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)

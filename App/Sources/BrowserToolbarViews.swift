@@ -210,7 +210,7 @@ struct ArchiveBrowserToolbarContent: View {
                 }
             )) {
                 ForEach(FilenameEncoding.allCases) { encoding in
-                    Text(encoding.displayName).tag(encoding)
+                    Text(LocalizedStringKey(encoding.displayName)).tag(encoding)
                 }
             }
             .pickerStyle(.menu)
