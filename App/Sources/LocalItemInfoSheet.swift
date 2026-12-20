@@ -13,11 +13,9 @@ struct LocalItemInfoSheet: View {
     @State private var checksumTask: Task<Void, Never>?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
             HStack(spacing: 12) {
-                Image(systemName: iconName)
-                    .font(.title2)
-                    .foregroundStyle(item.isArchive ? Color.accentColor : Color.secondary)
+                LocalSystemFileIconView(item: item, size: 38)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.name)
                         .font(.headline)
@@ -29,85 +27,111 @@ struct LocalItemInfoSheet: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
-                Spacer()
+                Spacer(minLength: 8)
+                if let format = item.archiveFormat {
+                    StatusPillBadge(
+                        format.rawValue.uppercased(),
+                        color: CrateLoomTheme.brandPrimary,
+                        isMonospaced: true
+                    )
+                }
             }
 
-            Form {
-                Section("Item Details") {
-                    LabeledContent("Kind") {
-                        Text(item.kindDescription)
-                    }
-                    LabeledContent("Size") {
-                        if let size = item.fileSize {
-                            Text(AppFormatters.formatBytes(size))
-                                .monospacedDigit()
-                        } else {
-                            Text("—").foregroundStyle(.secondary)
-                        }
-                    }
-                    LabeledContent("Modified") {
-                        if let date = item.modifiedDate {
-                            Text(date.formatted(date: .abbreviated, time: .shortened))
-                                .monospacedDigit()
-                        } else {
-                            Text("—").foregroundStyle(.secondary)
-                        }
-                    }
-                    if let format = item.archiveFormat {
-                        LabeledContent("Archive Mode") {
-                            Text(format.isEditable ? String(localized: "Editable Archive") : String(localized: "Read-Only Archive"))
-                        }
-                    }
-                }
-
-                if item.isRegularFile {
-                    Section("Checksums") {
-                        if digests.isEmpty {
-                            HStack {
-                                if isComputingChecksums {
-                                    ProgressView()
-                                        .controlSize(.small)
-                                    Text("Computing Checksums…")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+            ScrollView {
+                VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
+                    ModernCard(title: "Item Details", systemImage: "info.circle") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            CardFieldRow("Kind") {
+                                Text(item.kindDescription)
+                                    .font(.subheadline)
+                            }
+                            Divider()
+                            CardFieldRow("Size") {
+                                if let size = item.fileSize {
+                                    Text(AppFormatters.formatBytes(size))
+                                        .font(.subheadline.monospacedDigit())
                                 } else {
-                                    Button("Compute SHA-256, SHA-1 & CRC-32") {
-                                        startChecksumComputation()
-                                    }
-                                }
-                                Spacer()
-                            }
-                        } else {
-                            ForEach(digests) { digest in
-                                HStack(spacing: 8) {
-                                    Text(digest.algorithm.displayName)
-                                        .font(.caption.weight(.medium))
+                                    Text("—")
+                                        .font(.subheadline)
                                         .foregroundStyle(.secondary)
-                                        .frame(width: 56, alignment: .leading)
-                                    Text(digest.value)
-                                        .font(.caption.monospaced())
-                                        .textSelection(.enabled)
-                                        .lineLimit(1)
-                                        .truncationMode(.middle)
-                                    Spacer()
-                                    Button(copiedAlgorithm == digest.algorithm ? "Copied" : "Copy") {
-                                        NSPasteboard.general.clearContents()
-                                        NSPasteboard.general.setString(digest.value, forType: .string)
-                                        copiedAlgorithm = digest.algorithm
-                                    }
-                                    .controlSize(.small)
+                                }
+                            }
+                            Divider()
+                            CardFieldRow("Modified") {
+                                if let date = item.modifiedDate {
+                                    Text(date.formatted(date: .abbreviated, time: .shortened))
+                                        .font(.subheadline.monospacedDigit())
+                                } else {
+                                    Text("—")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            if let format = item.archiveFormat {
+                                Divider()
+                                CardFieldRow("Archive Mode") {
+                                    StatusPillBadge(
+                                        format.isEditable
+                                            ? String(localized: "Editable Archive")
+                                            : String(localized: "Read-Only Archive"),
+                                        color: format.isEditable ? .secondary : .orange
+                                    )
                                 }
                             }
                         }
-                        if let checksumError {
-                            Text(checksumError)
-                                .font(.caption)
-                                .foregroundStyle(.red)
+                    }
+
+                    if item.isRegularFile {
+                        ModernCard(title: "Checksums", systemImage: "number") {
+                            VStack(alignment: .leading, spacing: 8) {
+                                if digests.isEmpty {
+                                    HStack(spacing: 8) {
+                                        if isComputingChecksums {
+                                            ProgressView()
+                                                .controlSize(.small)
+                                            Text("Computing Checksums…")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        } else {
+                                            Button("Compute SHA-256, SHA-1 & CRC-32") {
+                                                startChecksumComputation()
+                                            }
+                                        }
+                                        Spacer()
+                                    }
+                                } else {
+                                    ForEach(digests) { digest in
+                                        HStack(spacing: 8) {
+                                            Text(digest.algorithm.displayName)
+                                                .font(.caption.weight(.semibold))
+                                                .foregroundStyle(.secondary)
+                                                .frame(width: 56, alignment: .leading)
+                                            Text(digest.value)
+                                                .font(.caption.monospaced())
+                                                .textSelection(.enabled)
+                                                .lineLimit(1)
+                                                .truncationMode(.middle)
+                                            Spacer()
+                                            Button(copiedAlgorithm == digest.algorithm ? "Copied" : "Copy") {
+                                                NSPasteboard.general.clearContents()
+                                                NSPasteboard.general.setString(digest.value, forType: .string)
+                                                copiedAlgorithm = digest.algorithm
+                                            }
+                                            .controlSize(.small)
+                                        }
+                                    }
+                                }
+
+                                if let checksumError {
+                                    ModernAlertBanner(message: checksumError)
+                                }
+                            }
                         }
                     }
                 }
+                .padding(.vertical, 1)
             }
-            .formStyle(.grouped)
+            .frame(minHeight: 180, maxHeight: .infinity)
 
             HStack {
                 Button("Reveal in Finder") {
@@ -117,21 +141,17 @@ struct LocalItemInfoSheet: View {
                 Button("Done") {
                     onDismiss()
                 }
+                .buttonStyle(BrandPrimaryButtonStyle())
                 .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(20)
-        .frame(width: 500, height: 380)
+        .padding(CrateLoomTheme.windowPadding)
+        .frame(width: 520, height: 420)
+        .background(CrateLoomTheme.canvasBackground)
         .onDisappear {
             checksumTask?.cancel()
             checksumTask = nil
         }
-    }
-
-    private var iconName: String {
-        if item.isDirectory { return "folder.fill" }
-        if item.isArchive { return "archivebox.fill" }
-        return "doc.fill"
     }
 
     private func startChecksumComputation() {

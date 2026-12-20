@@ -26,116 +26,143 @@ struct ArchiveInfoSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 12) {
-                Image(systemName: "info.circle.fill")
-                    .font(.title2)
-                    .foregroundStyle(.tint)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(contents.url.lastPathComponent)
-                        .font(.headline)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Text(contents.url.deletingLastPathComponent().path)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                Spacer()
+        VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
+            ModernWindowHeader(
+                icon: "archivebox.fill",
+                title: contents.url.lastPathComponent,
+                subtitle: contents.url.deletingLastPathComponent().path
+            ) {
+                StatusPillBadge(
+                    contents.format.rawValue.uppercased(),
+                    color: CrateLoomTheme.brandPrimary,
+                    isMonospaced: true
+                )
             }
 
-            Form {
-                Section("Archive Details") {
-                    LabeledContent("Format") {
-                        Text("\(contents.format.rawValue.uppercased()) · \(contents.isEditable ? String(localized: "Editable Archive") : String(localized: "Read-Only Archive"))")
-                    }
-                    LabeledContent("Entries") {
-                        Text(entryCountSummary)
-                            .monospacedDigit()
-                    }
-                    LabeledContent("Uncompressed Size") {
-                        Text(AppFormatters.formatBytes(overallStatistics.uncompressedSize))
-                            .monospacedDigit()
-                    }
-                    LabeledContent("Compressed Size") {
-                        if let compressed = overallStatistics.compressedSize {
-                            let sizeText = AppFormatters.formatBytes(compressed)
-                            if let ratio = overallStatistics.compressionRatioPercentage {
-                                Text("\(sizeText) (\(ratio)%)")
-                                    .monospacedDigit()
-                            } else {
-                                Text(sizeText).monospacedDigit()
-                            }
-                        } else {
-                            Text("—").foregroundStyle(.secondary)
-                        }
-                    }
-                    LabeledContent("Encryption") {
-                        Text(encryptionSummary)
-                    }
-                }
-
-                Section("Checksums") {
-                    if digests.isEmpty {
-                        HStack {
-                            if isComputingChecksums {
-                                ProgressView()
-                                    .controlSize(.small)
-                                Text("Computing Checksums…")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            } else {
-                                Button("Compute SHA-256, SHA-1 & CRC-32") {
-                                    startChecksumComputation()
+            ScrollView {
+                VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
+                    ModernCard(title: "Archive Details", systemImage: "info.circle") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            CardFieldRow("Format") {
+                                HStack(spacing: 6) {
+                                    Text(contents.format.rawValue.uppercased())
+                                        .font(.subheadline.monospaced().weight(.medium))
+                                    StatusPillBadge(
+                                        contents.isEditable
+                                            ? String(localized: "Editable Archive")
+                                            : String(localized: "Read-Only Archive"),
+                                        color: contents.isEditable ? .secondary : .orange
+                                    )
                                 }
                             }
-                            Spacer()
-                        }
-                    } else {
-                        ForEach(digests) { digest in
-                            HStack(spacing: 8) {
-                                Text(digest.algorithm.displayName)
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 56, alignment: .leading)
-                                Text(digest.value)
-                                    .font(.caption.monospaced())
-                                    .textSelection(.enabled)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                Spacer()
-                                Button(copiedAlgorithm == digest.algorithm ? "Copied" : "Copy") {
-                                    let pb = NSPasteboard.general
-                                    pb.clearContents()
-                                    pb.setString(digest.value, forType: .string)
-                                    copiedAlgorithm = digest.algorithm
+                            Divider()
+                            CardFieldRow("Entries") {
+                                Text(entryCountSummary)
+                                    .font(.subheadline.monospacedDigit())
+                            }
+                            Divider()
+                            CardFieldRow("Uncompressed Size") {
+                                Text(AppFormatters.formatBytes(overallStatistics.uncompressedSize))
+                                    .font(.subheadline.monospacedDigit())
+                            }
+                            Divider()
+                            CardFieldRow("Compressed Size") {
+                                if let compressed = overallStatistics.compressedSize {
+                                    let sizeText = AppFormatters.formatBytes(compressed)
+                                    if let ratio = overallStatistics.compressionRatioPercentage {
+                                        Text("\(sizeText) (\(ratio)%)")
+                                            .font(.subheadline.monospacedDigit())
+                                    } else {
+                                        Text(sizeText)
+                                            .font(.subheadline.monospacedDigit())
+                                    }
+                                } else {
+                                    Text("—")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
                                 }
-                                .controlSize(.small)
+                            }
+                            Divider()
+                            CardFieldRow("Encryption") {
+                                StatusPillBadge(
+                                    encryptionSummary,
+                                    systemImage: contents.hasEncryptedEntries
+                                        ? (isSessionUnlocked ? "lock.open.fill" : "lock.fill")
+                                        : nil,
+                                    color: contents.hasEncryptedEntries
+                                        ? (isSessionUnlocked ? .green : .orange)
+                                        : .secondary
+                                )
                             }
                         }
                     }
 
-                    if let checksumError {
-                        Text(checksumError)
-                            .font(.caption)
-                            .foregroundStyle(.red)
+                    ModernCard(title: "Checksums", systemImage: "number") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            if digests.isEmpty {
+                                HStack(spacing: 8) {
+                                    if isComputingChecksums {
+                                        ProgressView()
+                                            .controlSize(.small)
+                                        Text("Computing Checksums…")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    } else {
+                                        Button("Compute SHA-256, SHA-1 & CRC-32") {
+                                            startChecksumComputation()
+                                        }
+                                    }
+                                    Spacer()
+                                }
+                            } else {
+                                ForEach(digests) { digest in
+                                    HStack(spacing: 8) {
+                                        Text(digest.algorithm.displayName)
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.secondary)
+                                            .frame(width: 56, alignment: .leading)
+                                        Text(digest.value)
+                                            .font(.caption.monospaced())
+                                            .textSelection(.enabled)
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                        Spacer()
+                                        Button(copiedAlgorithm == digest.algorithm ? "Copied" : "Copy") {
+                                            let pb = NSPasteboard.general
+                                            pb.clearContents()
+                                            pb.setString(digest.value, forType: .string)
+                                            copiedAlgorithm = digest.algorithm
+                                        }
+                                        .controlSize(.small)
+                                    }
+                                }
+                            }
+
+                            if let checksumError {
+                                ModernAlertBanner(message: checksumError)
+                            }
+                        }
                     }
                 }
+                .padding(.vertical, 1)
             }
-            .formStyle(.grouped)
+            .frame(minHeight: 200, maxHeight: .infinity)
 
             HStack {
+                Button("Reveal in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([contents.url])
+                }
                 Spacer()
                 Button("Done") {
                     onDismiss()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(BrandPrimaryButtonStyle())
                 .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(20)
-        .frame(width: 520, height: 420)
+        .padding(CrateLoomTheme.windowPadding)
+        .frame(width: 540, height: 460)
+        .background(CrateLoomTheme.canvasBackground)
         .onDisappear {
             checksumTask?.cancel()
             checksumTask = nil

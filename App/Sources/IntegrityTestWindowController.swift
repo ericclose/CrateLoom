@@ -16,59 +16,53 @@ struct IntegrityTestReportSheet: View {
     let onDismiss: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                Image(systemName: report.allPassed ? "checkmark.shield.fill" : "exclamationmark.triangle.fill")
-                    .font(.title2)
-                    .foregroundStyle(report.allPassed ? .green : .red)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(report.allPassed
-                         ? String(localized: "Archive Integrity Test Passed")
-                         : String(localized: "Archive Integrity Test Failed"))
-                        .font(.headline)
-                    Text(report.results.count == 1
-                         ? report.results[0].archiveURL.lastPathComponent
-                         : String(localized: "\(report.results.count) Archives tested"))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                Spacer()
-            }
+        VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
+            ModernWindowHeader(
+                icon: report.allPassed ? "checkmark.shield.fill" : "exclamationmark.triangle.fill",
+                iconTint: report.allPassed ? .green : .red,
+                title: report.allPassed
+                    ? String(localized: "Archive Integrity Test Passed")
+                    : String(localized: "Archive Integrity Test Failed"),
+                subtitle: report.results.count == 1
+                    ? report.results[0].archiveURL.lastPathComponent
+                    : String(localized: "\(report.results.count) Archives tested")
+            )
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(report.results) { item in
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Image(systemName: item.passed ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                    .foregroundStyle(item.passed ? .green : .red)
-                                Text(item.archiveURL.lastPathComponent)
-                                    .font(.subheadline.weight(.semibold))
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                Spacer()
-                                if item.passed {
-                                    Text(item.verifiedEntryCount == 1
-                                         ? "1 Entry verified"
-                                         : "\(item.verifiedEntryCount) Entries verified")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                        ModernCard {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(spacing: 8) {
+                                    Image(systemName: item.passed ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                        .foregroundStyle(item.passed ? .green : .red)
+                                    Text(item.archiveURL.lastPathComponent)
+                                        .font(.subheadline.weight(.semibold))
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                    Spacer()
+                                    if item.passed {
+                                        StatusPillBadge(
+                                            item.verifiedEntryCount == 1
+                                                ? String(localized: "1 Entry verified")
+                                                : String(localized: "\(item.verifiedEntryCount) Entries verified"),
+                                            color: .green
+                                        )
+                                    }
+                                }
+                                if let details = item.errorDetails {
+                                    Text(details)
+                                        .font(.caption.monospaced())
+                                        .foregroundStyle(.red)
+                                        .textSelection(.enabled)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                             }
-                            if let details = item.errorDetails {
-                                Text(details)
-                                    .font(.caption.monospaced())
-                                    .foregroundStyle(.red)
-                                    .textSelection(.enabled)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
                         }
-                        .padding(10)
-                        .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 1)
             }
             .frame(minHeight: 140, maxHeight: .infinity)
 
@@ -77,12 +71,13 @@ struct IntegrityTestReportSheet: View {
                 Button("Done") {
                     onDismiss()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(BrandPrimaryButtonStyle())
                 .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(20)
-        .frame(minWidth: 480, idealWidth: 520, maxWidth: .infinity, minHeight: 240, idealHeight: 340, maxHeight: .infinity)
+        .padding(CrateLoomTheme.windowPadding)
+        .frame(minWidth: 480, idealWidth: 540, maxWidth: .infinity, minHeight: 260, idealHeight: 360, maxHeight: .infinity)
+        .background(CrateLoomTheme.canvasBackground)
     }
 }
 
@@ -136,7 +131,7 @@ final class IntegrityTestWindowController: NSObject, NSWindowDelegate {
         targetWindow.title = supportedArchives.count == 1
             ? String(localized: "Test Archive — \(firstArchive.lastPathComponent)")
             : String(localized: "Test \(supportedArchives.count) Archives")
-        targetWindow.minSize = NSSize(width: 480, height: 260)
+        targetWindow.contentMinSize = NSSize(width: 480, height: 260)
         targetWindow.setContentSize(NSSize(width: 540, height: 360))
         targetWindow.center()
         NSApplication.shared.activate(ignoringOtherApps: true)
@@ -186,64 +181,53 @@ private struct StandaloneIntegrityTestView: View {
             if let report {
                 IntegrityTestReportSheet(report: report, onDismiss: onClose)
             } else if let errorMessage {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 10) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.title2)
-                            .foregroundStyle(.red)
-                        Text("Archive Integrity Test Failed")
-                            .font(.headline)
+                VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
+                    ModernWindowHeader(
+                        icon: "exclamationmark.triangle.fill",
+                        iconTint: .red,
+                        title: String(localized: "Archive Integrity Test Failed"),
+                        subtitle: currentArchiveName ?? archiveURLs.first?.lastPathComponent
+                    )
+                    ScrollView {
+                        ModernAlertBanner(message: errorMessage)
                     }
-                    Text(errorMessage)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    .frame(minHeight: 44, maxHeight: .infinity)
                     HStack {
                         Spacer()
                         Button("Close", action: onClose)
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(BrandPrimaryButtonStyle())
                             .keyboardShortcut(.defaultAction)
                     }
                 }
-                .padding(20)
+                .padding(CrateLoomTheme.windowPadding)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(CrateLoomTheme.canvasBackground)
             } else {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 10) {
-                        Image(systemName: "checkmark.shield.fill")
-                            .font(.title2)
-                            .foregroundStyle(.tint)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(headerTitle)
-                                .font(.headline)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            Text(subtitle)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-                        Spacer()
-                    }
+                VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
+                    ModernWindowHeader(
+                        icon: "checkmark.shield.fill",
+                        title: headerTitle,
+                        subtitle: currentArchiveName
+                    )
 
-                    ProgressView(value: Double(progress.percentage), total: 100)
+                    ModernProgressCard(
+                        statusText: subtitle,
+                        percentage: progress.percentage,
+                        startDate: startDate,
+                        estimator: throughputEstimator
+                    )
+
+                    Spacer(minLength: 0)
 
                     HStack {
-                        ProgressMetricsText(
-                            startDate: startDate,
-                            percentage: progress.percentage,
-                            estimator: throughputEstimator
-                        )
                         Spacer()
-                        Text("\(progress.percentage)%")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
                         Button("Cancel", role: .cancel, action: onClose)
-                            .controlSize(.small)
+                            .controlSize(.regular)
                     }
                 }
-                .padding(20)
+                .padding(CrateLoomTheme.windowPadding)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(CrateLoomTheme.canvasBackground)
             }
         }
         .sheet(item: $passwordPrompt) { promptState in

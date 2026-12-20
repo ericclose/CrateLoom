@@ -38,7 +38,7 @@ struct FinderOnboardingBanner: View {
         HStack(spacing: 12) {
             Image(systemName: "sparkles.rectangle.stack")
                 .font(.title3)
-                .foregroundStyle(.tint)
+                .foregroundStyle(CrateLoomTheme.brandPrimary)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("Enable Finder Right-Click Menu")
@@ -54,6 +54,7 @@ struct FinderOnboardingBanner: View {
                 onOpenSettings()
             }
             .buttonStyle(.borderedProminent)
+            .tint(CrateLoomTheme.brandPrimary)
             .controlSize(.small)
 
             Button {
@@ -63,11 +64,12 @@ struct FinderOnboardingBanner: View {
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss")
             .help("Dismiss")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(.quaternary.opacity(0.6))
+        .background(CrateLoomTheme.brandTint)
     }
 }
 
@@ -77,48 +79,66 @@ struct FinderIntegrationSettingsView: View {
     @AppStorage(AppPreferences.quitWhenIdleEnabled) private var quitWhenIdleEnabled = true
 
     var body: some View {
-        Form {
-            Section("Finder Right-Click Integration") {
-                LabeledContent("Finder Sync Extension") {
-                    HStack(spacing: 8) {
-                        Image(systemName: status.isEnabled ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                            .foregroundStyle(status.isEnabled ? .green : .orange)
-                        Text(status.isEnabled ? String(localized: "Enabled") : String(localized: "Disabled"))
+        ScrollView {
+            VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
+                ModernCard(title: "Finder Right-Click Integration", systemImage: "sparkles.rectangle.stack") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        CardFieldRow("Finder Sync Extension") {
+                            StatusPillBadge(
+                                status.isEnabled
+                                    ? String(localized: "Enabled")
+                                    : String(localized: "Disabled"),
+                                systemImage: status.isEnabled ? "checkmark.circle.fill" : "exclamationmark.circle.fill",
+                                color: status.isEnabled ? .green : .orange
+                            )
+                        }
+
+                        HStack(spacing: 10) {
+                            Button("Open System Settings…") {
+                                status.openSystemSettings()
+                            }
+                            .buttonStyle(BrandPrimaryButtonStyle())
+
+                            Button("Refresh Status") {
+                                status.refresh()
+                            }
+                        }
+
+                        Text("When enabled, right-clicking files or folders in Finder shows \"Compress with CrateLoom…\" at the top level. Even when disabled, \"Compress with CrateLoom…\" is available under Finder's Services / Quick Actions submenu.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
 
-                HStack {
-                    Button("Open System Settings…") {
-                        status.openSystemSettings()
-                    }
-                    .buttonStyle(.borderedProminent)
-
-                    Button("Refresh Status") {
-                        status.refresh()
+                ModernCard(title: "In-Archive Editing", systemImage: "pencil.circle") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle("Automatically write back external edits on save", isOn: $autoWritebackEnabled)
+                            .toggleStyle(.switch)
+                            .tint(CrateLoomTheme.brandPrimary)
+                        Text("When disabled, CrateLoom displays an in-window banner to confirm updating the Archive after an external app saves changes in an Edit Workspace.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
 
-                Text("When enabled, right-clicking files or folders in Finder shows \"Compress with CrateLoom…\" at the top level. Even when disabled, \"Compress with CrateLoom…\" is available under Finder's Services / Quick Actions submenu.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                ModernCard(title: "Lifecycle", systemImage: "bolt.circle") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle("Quit Automatically When Idle", isOn: $quitWhenIdleEnabled)
+                            .toggleStyle(.switch)
+                            .tint(CrateLoomTheme.brandPrimary)
+                        Text("Automatically quit CrateLoom after a 3-second grace period once all windows are closed and no background tasks are running.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
-
-            Section("In-Archive Editing") {
-                Toggle("Automatically write back external edits on save", isOn: $autoWritebackEnabled)
-                Text("When disabled, CrateLoom displays an in-window banner to confirm updating the Archive after an external app saves changes in an Edit Workspace.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section("Lifecycle") {
-                Toggle("Quit Automatically When Idle", isOn: $quitWhenIdleEnabled)
-                Text("Automatically quit CrateLoom after a 3-second grace period once all windows are closed and no background tasks are running.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            .padding(CrateLoomTheme.windowPadding)
         }
-        .formStyle(.grouped)
-        .frame(width: 480, height: 400)
+        .frame(width: 520, height: 430)
+        .background(CrateLoomTheme.canvasBackground)
         .onAppear {
             status.refresh()
         }

@@ -81,8 +81,8 @@ final class ExtractionWindowController: NSObject, NSWindowDelegate {
         targetWindow.title = supportedArchives.count == 1
             ? String(localized: "Extracting \(firstArchive.lastPathComponent)")
             : String(localized: "Extracting \(supportedArchives.count) Archives")
-        targetWindow.minSize = NSSize(width: 420, height: 150)
-        targetWindow.setContentSize(NSSize(width: 460, height: 190))
+        targetWindow.contentMinSize = NSSize(width: 440, height: 210)
+        targetWindow.setContentSize(NSSize(width: 480, height: 220))
         targetWindow.center()
         NSApplication.shared.activate(ignoringOtherApps: true)
         targetWindow.makeKeyAndOrderFront(nil)
@@ -146,64 +146,51 @@ private struct StandaloneExtractionView: View {
     var body: some View {
         Group {
             if let errorMessage {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 10) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.title2)
-                            .foregroundStyle(.red)
-                        Text("Extraction Failed")
-                            .font(.headline)
+                VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
+                    ModernWindowHeader(
+                        icon: "exclamationmark.triangle.fill",
+                        iconTint: .red,
+                        title: String(localized: "Extraction Failed"),
+                        subtitle: currentArchiveName ?? archiveURLs.first?.lastPathComponent
+                    )
+                    ScrollView {
+                        ModernAlertBanner(message: errorMessage)
                     }
-                    Text(errorMessage)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    .frame(minHeight: 44, maxHeight: .infinity)
                     HStack {
                         Spacer()
                         Button("Close", action: onClose)
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(BrandPrimaryButtonStyle())
                             .keyboardShortcut(.defaultAction)
                     }
                 }
-                .padding(20)
+                .padding(CrateLoomTheme.windowPadding)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(CrateLoomTheme.canvasBackground)
             } else {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 10) {
-                        Image(systemName: "arrow.down.doc.fill")
-                            .font(.title2)
-                            .foregroundStyle(.tint)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(headerTitle)
-                                .font(.headline)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            Text(subtitle)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-                        Spacer()
-                    }
+                VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
+                    ModernWindowHeader(
+                        icon: "arrow.down.doc.fill",
+                        title: headerTitle,
+                        subtitle: currentArchiveName
+                    )
 
-                    ProgressView(value: Double(progress.percentage), total: 100)
+                    ModernProgressCard(
+                        statusText: subtitle,
+                        percentage: progress.percentage,
+                        startDate: startDate,
+                        estimator: throughputEstimator
+                    )
 
                     HStack {
-                        ProgressMetricsText(
-                            startDate: startDate,
-                            percentage: progress.percentage,
-                            estimator: throughputEstimator
-                        )
                         Spacer()
-                        Text("\(progress.percentage)%")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
                         Button("Cancel", role: .cancel, action: onClose)
-                            .controlSize(.small)
+                            .controlSize(.regular)
                     }
                 }
-                .padding(20)
+                .padding(CrateLoomTheme.windowPadding)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(CrateLoomTheme.canvasBackground)
             }
         }
         .sheet(item: $passwordPrompt) { promptState in

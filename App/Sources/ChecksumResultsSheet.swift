@@ -22,64 +22,64 @@ struct ChecksumResultsSheet: View {
     @State private var copiedKey: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                Image(systemName: "number.square.fill")
-                    .font(.title2)
-                    .foregroundStyle(.tint)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Checksums (\(report.algorithm == .all ? String(localized: "All") : report.algorithm.displayName))")
-                        .font(.headline)
-                    Text(report.results.count == 1
-                         ? report.results[0].fileURL.lastPathComponent
-                         : "\(report.results.count) files")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                Spacer()
-            }
+        VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
+            ModernWindowHeader(
+                icon: "number.square.fill",
+                title: String(localized: "Checksums (\(report.algorithm == .all ? String(localized: "All") : report.algorithm.displayName))"),
+                subtitle: report.results.count == 1
+                    ? report.results[0].fileURL.lastPathComponent
+                    : String(localized: "\(report.results.count) files")
+            )
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 10) {
                     ForEach(report.results) { item in
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text(item.fileURL.lastPathComponent)
-                                    .font(.subheadline.weight(.semibold))
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                Spacer()
-                                Text(AppFormatters.formatBytes(item.fileSize))
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                            }
-
-                            ForEach(item.digests) { digest in
-                                let key = "\(item.id)-\(digest.id)"
+                        ModernCard {
+                            VStack(alignment: .leading, spacing: 8) {
                                 HStack(spacing: 8) {
-                                    Text(digest.algorithm == .all ? String(localized: "All") : digest.algorithm.displayName)
-                                        .font(.caption.weight(.medium))
-                                        .foregroundStyle(.secondary)
-                                        .frame(width: 56, alignment: .leading)
-                                    Text(digest.value)
-                                        .font(.caption.monospaced())
-                                        .textSelection(.enabled)
+                                    SystemFileIconView(
+                                        image: SystemFileIconCache.shared.icon(forFileURL: item.fileURL),
+                                        size: 16
+                                    )
+                                    Text(item.fileURL.lastPathComponent)
+                                        .font(.subheadline.weight(.semibold))
                                         .lineLimit(1)
                                         .truncationMode(.middle)
                                     Spacer()
-                                    Button(copiedKey == key ? "Copied" : "Copy") {
-                                        copyToPasteboard(digest.value, key: key)
+                                    StatusPillBadge(
+                                        AppFormatters.formatBytes(item.fileSize),
+                                        color: .secondary,
+                                        isMonospaced: true
+                                    )
+                                }
+
+                                Divider()
+
+                                ForEach(item.digests) { digest in
+                                    let key = "\(item.id)-\(digest.id)"
+                                    HStack(spacing: 8) {
+                                        Text(digest.algorithm == .all ? String(localized: "All") : digest.algorithm.displayName)
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.secondary)
+                                            .frame(width: 56, alignment: .leading)
+                                        Text(digest.value)
+                                            .font(.caption.monospaced())
+                                            .textSelection(.enabled)
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                        Spacer()
+                                        Button(copiedKey == key ? "Copied" : "Copy") {
+                                            copyToPasteboard(digest.value, key: key)
+                                        }
+                                        .controlSize(.small)
                                     }
-                                    .controlSize(.small)
                                 }
                             }
                         }
-                        .padding(12)
-                        .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 1)
             }
             .frame(minHeight: 160, maxHeight: .infinity)
 
@@ -91,12 +91,13 @@ struct ChecksumResultsSheet: View {
                 Button("Done") {
                     onDismiss()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(BrandPrimaryButtonStyle())
                 .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(20)
-        .frame(minWidth: 480, idealWidth: 560, maxWidth: .infinity, minHeight: 260, idealHeight: 360, maxHeight: .infinity)
+        .padding(CrateLoomTheme.windowPadding)
+        .frame(minWidth: 480, idealWidth: 560, maxWidth: .infinity, minHeight: 280, idealHeight: 380, maxHeight: .infinity)
+        .background(CrateLoomTheme.canvasBackground)
     }
 
     private func copyToPasteboard(_ text: String, key: String) {
@@ -151,7 +152,7 @@ final class ChecksumWindowController: NSObject, NSWindowDelegate {
 
         let algLabel = algorithm == .all ? String(localized: "All") : algorithm.displayName
         targetWindow.title = String(localized: "Checksums (\(algLabel))")
-        targetWindow.minSize = NSSize(width: 480, height: 280)
+        targetWindow.contentMinSize = NSSize(width: 480, height: 280)
         targetWindow.setContentSize(NSSize(width: 560, height: 380))
         targetWindow.center()
         NSApplication.shared.activate(ignoringOtherApps: true)
@@ -177,6 +178,7 @@ private struct StandaloneChecksumView: View {
     @State private var report: ChecksumReport?
     @State private var progress = OperationProgress(percentage: 0)
     @State private var startDate = Date()
+    @State private var throughputEstimator = ThroughputEstimator(totalBytes: 0)
     @State private var errorMessage: String?
 
     var body: some View {
@@ -184,68 +186,63 @@ private struct StandaloneChecksumView: View {
             if let report {
                 ChecksumResultsSheet(report: report, onDismiss: onClose)
             } else if let errorMessage {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 10) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.title2)
-                            .foregroundStyle(.red)
-                        Text("Checksum Failed")
-                            .font(.headline)
+                VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
+                    ModernWindowHeader(
+                        icon: "exclamationmark.triangle.fill",
+                        iconTint: .red,
+                        title: String(localized: "Checksum Failed"),
+                        subtitle: urls.first?.lastPathComponent
+                    )
+                    ScrollView {
+                        ModernAlertBanner(message: errorMessage)
                     }
-                    Text(errorMessage)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    .frame(minHeight: 44, maxHeight: .infinity)
                     HStack {
                         Spacer()
                         Button("Close", action: onClose)
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(BrandPrimaryButtonStyle())
                             .keyboardShortcut(.defaultAction)
                     }
                 }
-                .padding(20)
+                .padding(CrateLoomTheme.windowPadding)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(CrateLoomTheme.canvasBackground)
             } else {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 10) {
-                        Image(systemName: "number.square.fill")
-                            .font(.title2)
-                            .foregroundStyle(.tint)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(algorithm == .all
-                                 ? String(localized: "Computing Checksums…")
-                                 : String(localized: "Computing \(algorithm.displayName) Checksum…"))
-                                .font(.headline)
-                            Text(progress.currentEntry ?? (urls.first?.lastPathComponent ?? ""))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-                        Spacer()
-                    }
+                VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
+                    ModernWindowHeader(
+                        icon: "number.square.fill",
+                        title: algorithm == .all
+                            ? String(localized: "Computing Checksums…")
+                            : String(localized: "Computing \(algorithm.displayName) Checksum…"),
+                        subtitle: urls.count == 1
+                            ? urls[0].lastPathComponent
+                            : String(localized: "\(urls.count) files")
+                    )
 
-                    ProgressView(value: Double(progress.percentage), total: 100)
+                    ModernProgressCard(
+                        statusText: progress.currentEntry ?? (urls.first?.lastPathComponent ?? ""),
+                        percentage: progress.percentage,
+                        startDate: startDate,
+                        estimator: throughputEstimator
+                    )
+
+                    Spacer(minLength: 0)
 
                     HStack {
-                        TimelineView(.periodic(from: startDate, by: 1)) { context in
-                            Text(ElapsedTimeFormatter.format(from: startDate, to: context.date))
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
                         Spacer()
-                        Text("\(progress.percentage)%")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
                         Button("Cancel", role: .cancel, action: onClose)
-                            .controlSize(.small)
+                            .controlSize(.regular)
                     }
                 }
-                .padding(20)
+                .padding(CrateLoomTheme.windowPadding)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(CrateLoomTheme.canvasBackground)
             }
         }
         .task {
+            let totalBytes = await ThroughputEstimator.computeTotalByteSize(of: urls)
             startDate = Date()
+            throughputEstimator = ThroughputEstimator(totalBytes: totalBytes)
             do {
                 let results = try await ArchiveEngine.computeChecksums(
                     for: urls,
@@ -253,6 +250,10 @@ private struct StandaloneChecksumView: View {
                     onProgress: { update in
                         Task { @MainActor in
                             progress = update
+                            throughputEstimator.update(
+                                percentage: update.percentage,
+                                elapsedSeconds: Date().timeIntervalSince(startDate)
+                            )
                         }
                     }
                 )
