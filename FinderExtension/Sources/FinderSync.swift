@@ -24,7 +24,7 @@ final class FinderSync: FIFinderSync {
         if FinderHandoff.areAllSupportedArchives(urls) {
             if urls.count == 1 {
                 let openItem = NSMenuItem(
-                    title: "Open with CrateLoom",
+                    title: String(localized: "Open with CrateLoom"),
                     action: #selector(openSelected(_:)),
                     keyEquivalent: ""
                 )
@@ -33,7 +33,7 @@ final class FinderSync: FIFinderSync {
             }
 
             let extractHereItem = NSMenuItem(
-                title: "Extract Here",
+                title: String(localized: "Extract Here"),
                 action: #selector(extractHereSelected(_:)),
                 keyEquivalent: ""
             )
@@ -45,9 +45,9 @@ final class FinderSync: FIFinderSync {
                 let folderName = Self.abbreviatedFilename(
                     ArchiveFormat.stripArchiveExtension(from: only.lastPathComponent)
                 )
-                extractToFolderTitle = "Extract to \"\(folderName)/\""
+                extractToFolderTitle = String(localized: "Extract to \"\(folderName)/\"")
             } else {
-                extractToFolderTitle = "Extract to Separate Folders"
+                extractToFolderTitle = String(localized: "Extract to Separate Folders")
             }
             let extractToFolderItem = NSMenuItem(
                 title: extractToFolderTitle,
@@ -58,7 +58,7 @@ final class FinderSync: FIFinderSync {
             submenu.addItem(extractToFolderItem)
 
             let extractToItem = NSMenuItem(
-                title: "Extract to…",
+                title: String(localized: "Extract to…"),
                 action: #selector(extractToSelected(_:)),
                 keyEquivalent: ""
             )
@@ -66,7 +66,7 @@ final class FinderSync: FIFinderSync {
             submenu.addItem(extractToItem)
 
             let testItem = NSMenuItem(
-                title: "Test Archive",
+                title: String(localized: "Test Archive"),
                 action: #selector(testArchivesSelected(_:)),
                 keyEquivalent: ""
             )
@@ -80,7 +80,7 @@ final class FinderSync: FIFinderSync {
             CompressionRequest.suggestedArchiveFilename(for: urls, format: .zip)
         )
         let quickZipItem = NSMenuItem(
-            title: "Compress to \"\(zipLabel)\"",
+            title: String(localized: "Compress to \"\(zipLabel)\""),
             action: #selector(quickCompressZipSelected(_:)),
             keyEquivalent: ""
         )
@@ -91,7 +91,7 @@ final class FinderSync: FIFinderSync {
             CompressionRequest.suggestedArchiveFilename(for: urls, format: .sevenZip)
         )
         let quickSevenZipItem = NSMenuItem(
-            title: "Compress to \"\(sevenZipLabel)\"",
+            title: String(localized: "Compress to \"\(sevenZipLabel)\""),
             action: #selector(quickCompressSevenZipSelected(_:)),
             keyEquivalent: ""
         )
@@ -99,7 +99,7 @@ final class FinderSync: FIFinderSync {
         submenu.addItem(quickSevenZipItem)
 
         let compressItem = NSMenuItem(
-            title: "Compress with Options…",
+            title: String(localized: "Compress with Options…"),
             action: #selector(compressSelected(_:)),
             keyEquivalent: ""
         )
@@ -109,8 +109,8 @@ final class FinderSync: FIFinderSync {
         parentItem.submenu = submenu
         rootMenu.addItem(parentItem)
 
-        let checksumParent = NSMenuItem(title: "Checksum", action: nil, keyEquivalent: "")
-        let checksumMenu = NSMenu(title: "Checksum")
+        let checksumParent = NSMenuItem(title: String(localized: "Checksum"), action: nil, keyEquivalent: "")
+        let checksumMenu = NSMenu(title: String(localized: "Checksum"))
         let checksumItems: [(ChecksumAlgorithm, Selector)] = [
             (.sha256, #selector(checksumSHA256Selected(_:))),
             (.sha1, #selector(checksumSHA1Selected(_:))),
@@ -118,8 +118,9 @@ final class FinderSync: FIFinderSync {
             (.all, #selector(checksumAllSelected(_:))),
         ]
         for (algorithm, selector) in checksumItems {
+            let title = algorithm == .all ? String(localized: "All") : algorithm.displayName
             let algItem = NSMenuItem(
-                title: algorithm.displayName,
+                title: title,
                 action: selector,
                 keyEquivalent: ""
             )

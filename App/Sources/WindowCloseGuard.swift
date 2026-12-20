@@ -68,11 +68,11 @@ struct WindowCloseGuard: NSViewRepresentable {
 
             let alert = NSAlert()
             alert.alertStyle = .warning
-            alert.messageText = "Unapplied Edits in Edit Workspace"
-            alert.informativeText = "One or more files opened in external apps have changes that have not been written back to the Archive."
-            alert.addButton(withTitle: "Update Archive & Close")
-            alert.addButton(withTitle: "Discard & Close")
-            alert.addButton(withTitle: "Cancel")
+            alert.messageText = String(localized: "Unapplied Edits in Edit Workspace")
+            alert.informativeText = String(localized: "One or more files opened in external apps have changes that have not been written back to the Archive.")
+            alert.addButton(withTitle: String(localized: "Update Archive & Close"))
+            alert.addButton(withTitle: String(localized: "Discard & Close"))
+            alert.addButton(withTitle: String(localized: "Cancel"))
 
             let response = alert.runModal()
             switch response {

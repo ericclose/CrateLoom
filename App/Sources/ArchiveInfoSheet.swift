@@ -16,15 +16,13 @@ struct ArchiveInfoSheet: View {
 
     private var encryptionSummary: String {
         if !contents.hasEncryptedEntries {
-            return "None"
+            return String(localized: "None")
         }
-        return isSessionUnlocked ? "Encrypted (Unlocked)" : "Encrypted (Locked)"
+        return isSessionUnlocked ? String(localized: "Encrypted (Unlocked)") : String(localized: "Encrypted (Locked)")
     }
 
     private var entryCountSummary: String {
-        let fileLabel = overallStatistics.fileCount == 1 ? "file" : "files"
-        let folderLabel = overallStatistics.folderCount == 1 ? "folder" : "folders"
-        return "\(overallStatistics.totalEntryCount) (\(overallStatistics.fileCount) \(fileLabel), \(overallStatistics.folderCount) \(folderLabel))"
+        String(localized: "\(overallStatistics.totalEntryCount) (\(overallStatistics.fileCount) files, \(overallStatistics.folderCount) folders)")
     }
 
     var body: some View {
@@ -50,7 +48,7 @@ struct ArchiveInfoSheet: View {
             Form {
                 Section("Archive Details") {
                     LabeledContent("Format") {
-                        Text("\(contents.format.rawValue.uppercased()) · \(contents.isEditable ? "Editable Archive" : "Read-Only Archive")")
+                        Text("\(contents.format.rawValue.uppercased()) · \(contents.isEditable ? String(localized: "Editable Archive") : String(localized: "Read-Only Archive"))")
                     }
                     LabeledContent("Entries") {
                         Text(entryCountSummary)

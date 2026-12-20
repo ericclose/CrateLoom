@@ -7,14 +7,14 @@ extension ArchiveBrowserViewModel {
     // MARK: - Extraction
 
     func presentExtractAllPanel() {
-        guard let destination = chooseDestinationDirectory(prompt: "Extract Here") else { return }
+        guard let destination = chooseDestinationDirectory(prompt: String(localized: "Extract Here")) else { return }
         startExtractAll(to: destination)
     }
 
     func presentExtractSelectedPanel(entryIDs: Set<ArchiveEntry.ID>) {
         let selected = entries(for: entryIDs)
         guard !selected.isEmpty,
-              let destination = chooseDestinationDirectory(prompt: "Extract Selected")
+              let destination = chooseDestinationDirectory(prompt: String(localized: "Extract Selected"))
         else { return }
         startExtractEntries(selected, to: destination)
     }
@@ -23,7 +23,7 @@ extension ArchiveBrowserViewModel {
         guard !isBusy, let activeSession = session else { return }
         let uncompressed = overallStatistics?.uncompressedSize ?? 0
         let expectedBytes = uncompressed > 0 ? uncompressed : (archiveFileSize ?? 0)
-        runBusyOperation(label: "Extracting…", expectedBytes: expectedBytes) { [weak self] in
+        runBusyOperation(label: String(localized: "Extracting…"), expectedBytes: expectedBytes) { [weak self] in
             guard let self else { return }
             do {
                 let extracted = try await activeSession.extractAll(
@@ -58,7 +58,7 @@ extension ArchiveBrowserViewModel {
     func startExtractEntries(_ selectedEntries: [ArchiveEntry], to destination: URL) {
         guard !isBusy, !selectedEntries.isEmpty, let activeSession = session else { return }
         let expectedBytes = Self.recursiveUncompressedBytes(of: selectedEntries)
-        runBusyOperation(label: "Extracting…", expectedBytes: expectedBytes) { [weak self] in
+        runBusyOperation(label: String(localized: "Extracting…"), expectedBytes: expectedBytes) { [weak self] in
             guard let self else { return }
             do {
                 let extracted = try await activeSession.extractEntries(
@@ -98,7 +98,7 @@ extension ArchiveBrowserViewModel {
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
-        panel.prompt = "Add to Archive"
+        panel.prompt = String(localized: "Add to Archive")
 
         if panel.runModal() == .OK, !panel.urls.isEmpty {
             addSources(panel.urls, into: targetDirectory)
@@ -109,7 +109,7 @@ extension ArchiveBrowserViewModel {
         guard !sources.isEmpty else { return }
         let encoding = selectedEncoding
         runEditableOperation(
-            label: "Adding to Archive…",
+            label: String(localized: "Adding to Archive…"),
             unlockMode: .unlockAndAddSources(sources: sources, targetDirectory: targetDirectory)
         ) { activeSession in
             let sourceBytes = await ThroughputEstimator.computeTotalByteSize(of: sources)
@@ -135,7 +135,7 @@ extension ArchiveBrowserViewModel {
         guard !entryPaths.isEmpty else { return }
         let encoding = selectedEncoding
         runEditableOperation(
-            label: "Deleting Entries…",
+            label: String(localized: "Deleting Entries…"),
             unlockMode: .unlockAndDeleteEntries(paths: entryPaths)
         ) { activeSession in
             try await activeSession.deleteEntries(
@@ -153,7 +153,7 @@ extension ArchiveBrowserViewModel {
     func renameEntry(at oldPath: String, to newName: String) {
         let encoding = selectedEncoding
         runEditableOperation(
-            label: "Renaming Entry…",
+            label: String(localized: "Renaming Entry…"),
             unlockMode: .unlockAndRenameEntry(oldPath: oldPath, newName: newName)
         ) { activeSession in
             try await activeSession.renameEntry(
@@ -167,7 +167,7 @@ extension ArchiveBrowserViewModel {
     func createFolder(named name: String, in targetDirectory: String) {
         let encoding = selectedEncoding
         runEditableOperation(
-            label: "Creating Folder…",
+            label: String(localized: "Creating Folder…"),
             unlockMode: .unlockAndCreateFolder(name: name, targetDirectory: targetDirectory)
         ) { activeSession in
             try await activeSession.createFolder(
@@ -205,7 +205,7 @@ extension ArchiveBrowserViewModel {
     func writeBackEdit(for entryPath: String) {
         guard !isBusy, let targetSession = sessionStack.rootLayer?.session ?? session else { return }
         let encoding = sessionStack.rootLayer?.contents.filenameEncoding ?? selectedEncoding
-        runBusyOperation(label: "Updating Archive…") { [weak self] in
+        runBusyOperation(label: String(localized: "Updating Archive…")) { [weak self] in
             guard let self else { return }
             do {
                 let updated = try await targetSession.writeBackEdit(
@@ -244,7 +244,7 @@ extension ArchiveBrowserViewModel {
     func writeBackAllPendingEdits() async -> Bool {
         guard let targetSession = sessionStack.rootLayer?.session ?? session else { return true }
         isBusy = true
-        busyLabel = "Updating Archive…"
+        busyLabel = String(localized: "Updating Archive…")
         defer {
             isBusy = false
             busyLabel = ""

@@ -18,25 +18,25 @@ struct BrowserSidebarView: View {
         return [
             SidebarShortcut(
                 id: "home",
-                title: "Home",
+                title: String(localized: "Home"),
                 systemImage: "house",
                 url: home
             ),
             SidebarShortcut(
                 id: "desktop",
-                title: "Desktop",
+                title: String(localized: "Desktop"),
                 systemImage: "menubar.dock.rectangle",
                 url: home.appendingPathComponent("Desktop", isDirectory: true)
             ),
             SidebarShortcut(
                 id: "downloads",
-                title: "Downloads",
+                title: String(localized: "Downloads"),
                 systemImage: "arrow.down.circle",
                 url: home.appendingPathComponent("Downloads", isDirectory: true)
             ),
             SidebarShortcut(
                 id: "documents",
-                title: "Documents",
+                title: String(localized: "Documents"),
                 systemImage: "doc",
                 url: home.appendingPathComponent("Documents", isDirectory: true)
             ),
@@ -80,7 +80,7 @@ struct BrowserSidebarView: View {
                         Button {
                             guard FileManager.default.fileExists(atPath: archiveURL.path) else {
                                 recentArchives.remove(archiveURL)
-                                viewModel.errorMessage = "\"\(archiveURL.lastPathComponent)\" could not be found and was removed from Recent Archives."
+                                viewModel.errorMessage = String(localized: "\"\(archiveURL.lastPathComponent)\" could not be found and was removed from Recent Archives.")
                                 return
                             }
                             Task {

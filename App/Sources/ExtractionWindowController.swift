@@ -32,7 +32,7 @@ final class ExtractionWindowController: NSObject, NSWindowDelegate {
         if promptForDestination {
             NSApplication.shared.activate(ignoringOtherApps: true)
             guard let picked = chooseDestinationDirectory(
-                prompt: "Extract",
+                prompt: String(localized: "Extract"),
                 initialDirectory: firstArchive.deletingLastPathComponent()
             ) else {
                 AppIdleQuitCoordinator.shared.evaluate()
@@ -79,8 +79,8 @@ final class ExtractionWindowController: NSObject, NSWindowDelegate {
         }
 
         targetWindow.title = supportedArchives.count == 1
-            ? "Extracting \(firstArchive.lastPathComponent)"
-            : "Extracting \(supportedArchives.count) Archives"
+            ? String(localized: "Extracting \(firstArchive.lastPathComponent)")
+            : String(localized: "Extracting \(supportedArchives.count) Archives")
         targetWindow.minSize = NSSize(width: 420, height: 150)
         targetWindow.setContentSize(NSSize(width: 460, height: 190))
         targetWindow.center()
@@ -128,9 +128,9 @@ private struct StandaloneExtractionView: View {
 
     private var headerTitle: String {
         if archiveURLs.count == 1, let first = archiveURLs.first {
-            return "Extracting \(first.lastPathComponent)…"
+            return String(localized: "Extracting \(first.lastPathComponent)…")
         }
-        return "Extracting \(archiveURLs.count) Archives…"
+        return String(localized: "Extracting \(archiveURLs.count) Archives…")
     }
 
     private var subtitle: String {
@@ -312,7 +312,7 @@ private struct StandaloneExtractionView: View {
                 enteredPassword = supplied
                 passwordError = nil
             } catch ArchiveEngineError.wrongPassword {
-                passwordError = "Incorrect password. Please try again."
+                passwordError = String(localized: "Incorrect password. Please try again.")
                 guard let supplied = await promptForPassword(for: archiveURL, errorMessage: passwordError) else {
                     return []
                 }

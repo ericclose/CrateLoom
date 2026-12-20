@@ -28,7 +28,7 @@ struct ChecksumResultsSheet: View {
                     .font(.title2)
                     .foregroundStyle(.tint)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Checksums (\(report.algorithm.displayName))")
+                    Text("Checksums (\(report.algorithm == .all ? String(localized: "All") : report.algorithm.displayName))")
                         .font(.headline)
                     Text(report.results.count == 1
                          ? report.results[0].fileURL.lastPathComponent
@@ -58,7 +58,7 @@ struct ChecksumResultsSheet: View {
                             ForEach(item.digests) { digest in
                                 let key = "\(item.id)-\(digest.id)"
                                 HStack(spacing: 8) {
-                                    Text(digest.algorithm.displayName)
+                                    Text(digest.algorithm == .all ? String(localized: "All") : digest.algorithm.displayName)
                                         .font(.caption.weight(.medium))
                                         .foregroundStyle(.secondary)
                                         .frame(width: 56, alignment: .leading)
@@ -149,7 +149,8 @@ final class ChecksumWindowController: NSObject, NSWindowDelegate {
             targetWindow = newWindow
         }
 
-        targetWindow.title = "Checksums (\(algorithm.displayName))"
+        let algLabel = algorithm == .all ? String(localized: "All") : algorithm.displayName
+        targetWindow.title = String(localized: "Checksums (\(algLabel))")
         targetWindow.minSize = NSSize(width: 480, height: 280)
         targetWindow.setContentSize(NSSize(width: 560, height: 380))
         targetWindow.center()

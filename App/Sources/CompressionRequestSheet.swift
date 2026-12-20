@@ -13,7 +13,7 @@ struct CompressionRequestSheet: View {
         if viewModel.request.sources.count == 1, let first = viewModel.request.sources.first {
             return first.lastPathComponent
         }
-        return "\(viewModel.request.sources.count) items selected"
+        return String(localized: "\(viewModel.request.sources.count) items selected")
     }
 
     var body: some View {
@@ -54,20 +54,20 @@ struct CompressionRequestSheet: View {
                 }
 
                 Picker("Format", selection: $viewModel.request.format) {
-                    Section(CompressionFormatGroup.popular.title) {
+                    Section(LocalizedStringKey(CompressionFormatGroup.popular.title)) {
                         ForEach(CompressionFormat.formats(in: .popular)) { format in
-                            Text(format.displayName).tag(format)
+                            Text(LocalizedStringKey(format.displayName)).tag(format)
                         }
                     }
-                    Section(CompressionFormatGroup.tarVariants.title) {
+                    Section(LocalizedStringKey(CompressionFormatGroup.tarVariants.title)) {
                         ForEach(CompressionFormat.formats(in: .tarVariants)) { format in
-                            Text(format.displayName).tag(format)
+                            Text(LocalizedStringKey(format.displayName)).tag(format)
                         }
                     }
                     if viewModel.canUseSingleFileFormats {
-                        Section(CompressionFormatGroup.singleFileStreams.title) {
+                        Section(LocalizedStringKey(CompressionFormatGroup.singleFileStreams.title)) {
                             ForEach(CompressionFormat.formats(in: .singleFileStreams)) { format in
-                                Text(format.displayName).tag(format)
+                                Text(LocalizedStringKey(format.displayName)).tag(format)
                             }
                         }
                     }
@@ -77,7 +77,7 @@ struct CompressionRequestSheet: View {
 
                 Picker("Compression Level", selection: $viewModel.request.compressionLevel) {
                     ForEach(CompressionLevel.allCases) { level in
-                        Text(level.displayName).tag(level)
+                        Text(LocalizedStringKey(level.displayName)).tag(level)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -326,7 +326,7 @@ final class CompressionWindowController: NSObject, NSWindowDelegate {
 
         present(
             rootView: AnyView(rootView),
-            title: "Create Archive",
+            title: String(localized: "Create Archive"),
             contentSize: NSSize(width: 500, height: 580),
             resizable: true
         )
@@ -351,7 +351,7 @@ final class CompressionWindowController: NSObject, NSWindowDelegate {
 
         present(
             rootView: AnyView(rootView),
-            title: "Compressing \(archiveFilename)",
+            title: String(localized: "Compressing \(archiveFilename)"),
             contentSize: NSSize(width: 440, height: 150),
             resizable: false
         )
@@ -431,7 +431,7 @@ private struct StandaloneQuickCompressionView: View {
         if request.sources.count == 1, let first = request.sources.first {
             return first.lastPathComponent
         }
-        return "\(request.sources.count) items"
+        return String(localized: "\(request.sources.count) items")
     }
 
     var body: some View {

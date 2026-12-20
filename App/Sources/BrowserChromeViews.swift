@@ -21,12 +21,12 @@ struct LocalStatusBar: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             } else if isFiltered {
-                Text("Showing \(items.count) of \(totalItemCount) \(totalItemCount == 1 ? "item" : "items")")
+                Text("Showing \(items.count) of \(totalItemCount) items")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             } else {
-                Text("\(items.count) \(items.count == 1 ? "item" : "items") (\(folderCount) \(folderCount == 1 ? "folder" : "folders"), \(archiveCount) \(archiveCount == 1 ? "Archive" : "Archives"))")
+                Text("\(items.count) items (\(folderCount) folders, \(archiveCount) Archives)")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -97,31 +97,28 @@ struct ArchiveStatusBar: View {
 
     private func entrySummary(overall: ArchiveStatistics) -> String {
         if !selection.isEmpty {
-            return "\(selection.count) of \(overall.totalEntryCount) selected"
+            return String(localized: "\(selection.count) of \(overall.totalEntryCount) selected")
         }
-        let entryWord = overall.totalEntryCount == 1 ? "Entry" : "Entries"
-        let fileWord = overall.fileCount == 1 ? "file" : "files"
-        let folderWord = overall.folderCount == 1 ? "folder" : "folders"
-        return "\(overall.totalEntryCount) \(entryWord) (\(overall.fileCount) \(fileWord), \(overall.folderCount) \(folderWord))"
+        return String(localized: "\(overall.totalEntryCount) Entries (\(overall.fileCount) files, \(overall.folderCount) folders)")
     }
 
     private func compressedSummary(stats: ArchiveStatistics) -> String {
         guard let compressed = stats.compressedSize else {
-            return "Compressed: —"
+            return String(localized: "Compressed: —")
         }
         let sizeText = AppFormatters.formatBytes(compressed)
         if let ratio = stats.compressionRatioPercentage {
-            return "Compressed: \(sizeText) (\(ratio)%)"
+            return String(localized: "Compressed: \(sizeText) (\(ratio)%)")
         }
-        return "Compressed: \(sizeText)"
+        return String(localized: "Compressed: \(sizeText)")
     }
 
     private var statusBadge: String {
         var parts = [contents.format.rawValue.uppercased()]
         if contents.hasEncryptedEntries {
-            parts.append(isSessionUnlocked ? "Encrypted (Unlocked)" : "Encrypted")
+            parts.append(isSessionUnlocked ? String(localized: "Encrypted (Unlocked)") : String(localized: "Encrypted"))
         }
-        parts.append(contents.isEditable ? "Editable" : "Read-Only")
+        parts.append(contents.isEditable ? String(localized: "Editable") : String(localized: "Read-Only"))
         return parts.joined(separator: " · ")
     }
 }

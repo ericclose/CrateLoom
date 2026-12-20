@@ -132,8 +132,8 @@ final class IntegrityTestWindowController: NSObject, NSWindowDelegate {
         }
 
         targetWindow.title = supportedArchives.count == 1
-            ? "Test Archive — \(firstArchive.lastPathComponent)"
-            : "Test \(supportedArchives.count) Archives"
+            ? String(localized: "Test Archive — \(firstArchive.lastPathComponent)")
+            : String(localized: "Test \(supportedArchives.count) Archives")
         targetWindow.minSize = NSSize(width: 480, height: 260)
         targetWindow.setContentSize(NSSize(width: 540, height: 360))
         targetWindow.center()
@@ -167,9 +167,9 @@ private struct StandaloneIntegrityTestView: View {
 
     private var headerTitle: String {
         if archiveURLs.count == 1, let first = archiveURLs.first {
-            return "Testing \(first.lastPathComponent)…"
+            return String(localized: "Testing \(first.lastPathComponent)…")
         }
-        return "Testing \(archiveURLs.count) Archives…"
+        return String(localized: "Testing \(archiveURLs.count) Archives…")
     }
 
     private var subtitle: String {
@@ -326,7 +326,7 @@ private struct StandaloneIntegrityTestView: View {
                 enteredPassword = supplied
                 passwordError = nil
             } catch ArchiveEngineError.wrongPassword {
-                passwordError = "Incorrect password. Please try again."
+                passwordError = String(localized: "Incorrect password. Please try again.")
                 guard let supplied = await promptForPassword(for: archiveURL, errorMessage: passwordError) else {
                     return nil
                 }

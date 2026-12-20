@@ -66,7 +66,7 @@ private struct QuickLookArchiveCardView: View {
                 archiveName: archiveName,
                 format: format,
                 archiveFileSize: archiveFileSize,
-                message: "Encrypted Archive — Open in CrateLoom to unlock"
+                message: LocalizedStringKey("Encrypted Archive — Open in CrateLoom to unlock")
             )
         case .openInAppFallback(let archiveName, let format, let archiveFileSize, let reason):
             placeholderView(
@@ -75,7 +75,7 @@ private struct QuickLookArchiveCardView: View {
                 archiveName: archiveName,
                 format: format,
                 archiveFileSize: archiveFileSize,
-                message: reason
+                message: LocalizedStringKey(reason)
             )
         }
     }
@@ -86,7 +86,7 @@ private struct QuickLookArchiveCardView: View {
         archiveName: String,
         format: ArchiveFormat,
         archiveFileSize: UInt64?,
-        message: String
+        message: LocalizedStringKey
     ) -> some View {
         VStack(spacing: 14) {
             Image(systemName: icon)
@@ -153,7 +153,7 @@ private struct QuickLookArchiveCardView: View {
             HStack(spacing: 16) {
                 metricItem(
                     label: "Entries",
-                    value: "\(summary.totalEntryCount) (\(summary.fileCount) \(summary.fileCount == 1 ? "file" : "files"), \(summary.folderCount) \(summary.folderCount == 1 ? "folder" : "folders"))"
+                    value: String(localized: "\(summary.totalEntryCount) (\(summary.fileCount) files, \(summary.folderCount) folders)")
                 )
                 Divider().frame(height: 24)
                 metricItem(
@@ -219,7 +219,7 @@ private struct QuickLookArchiveCardView: View {
                     Image(systemName: "ellipsis.circle")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Text("and \(summary.truncatedCount) more \(summary.truncatedCount == 1 ? "Entry" : "Entries"). Open in CrateLoom to browse all.")
+                    Text("and \(summary.truncatedCount) more Entries. Open in CrateLoom to browse all.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
@@ -232,7 +232,7 @@ private struct QuickLookArchiveCardView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func metricItem(label: String, value: String) -> some View {
+    private func metricItem(label: LocalizedStringKey, value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label)
                 .font(.caption2)
@@ -251,7 +251,7 @@ private struct QuickLookArchiveCardView: View {
             .background(.quaternary, in: Capsule())
     }
 
-    private func statusPill(_ text: String, color: Color) -> some View {
+    private func statusPill(_ text: LocalizedStringKey, color: Color) -> some View {
         Text(text)
             .font(.caption2.weight(.medium))
             .padding(.horizontal, 6)

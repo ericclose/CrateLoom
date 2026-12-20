@@ -13,11 +13,11 @@ enum SplitVolumePreset: String, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .off: return "Off"
+        case .off: return String(localized: "Off")
         case .mb100: return "100 MB"
         case .mb500: return "500 MB"
         case .gb1: return "1 GB"
-        case .custom: return "Custom…"
+        case .custom: return String(localized: "Custom…")
         }
     }
 }
@@ -193,7 +193,7 @@ final class CompressionSheetViewModel: Identifiable {
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
         panel.directoryURL = request.destinationDirectory
-        panel.prompt = "Choose"
+        panel.prompt = String(localized: "Choose")
 
         if panel.runModal() == .OK, let url = panel.url {
             request.destinationDirectory = url
@@ -247,7 +247,7 @@ final class CompressionSheetViewModel: Identifiable {
                     try Task.checkCancellation()
                     let itemBytes = await ThroughputEstimator.computeTotalByteSize(of: itemRequest.sources)
                     try Task.checkCancellation()
-                    let label = "Compressing \(index + 1) of \(items.count): \(itemRequest.outputURL.lastPathComponent)…"
+                    let label = String(localized: "Compressing \(index + 1) of \(items.count): \(itemRequest.outputURL.lastPathComponent)…")
                     let progressCallback = await MainActor.run { () -> (@Sendable (CompressionProgress) -> Void) in
                         self.progressGeneration &+= 1
                         let token = self.progressGeneration

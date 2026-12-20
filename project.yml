@@ -1,6 +1,7 @@
 name: CrateLoom
 options:
   bundleIdPrefix: com.crateloom
+  developmentLanguage: en
   deploymentTarget:
     macOS: "14.0"
   xcodeVersion: "16.0"
@@ -17,6 +18,7 @@ targets:
     sources:
       - path: App/Sources
       - path: App/Resources/Assets.xcassets
+      - path: App/Resources/Localizable.xcstrings
     info:
       path: App/Resources/Info.plist
       properties:
@@ -188,6 +190,7 @@ targets:
     deploymentTarget: "14.0"
     sources:
       - path: FinderExtension/Sources
+      - path: FinderExtension/Resources/Localizable.xcstrings
     info:
       path: FinderExtension/Resources/Info.plist
       properties:
@@ -218,6 +221,7 @@ targets:
     deploymentTarget: "14.0"
     sources:
       - path: QuickLookExtension/Sources
+      - path: QuickLookExtension/Resources/Localizable.xcstrings
     info:
       path: QuickLookExtension/Resources/Info.plist
       properties:

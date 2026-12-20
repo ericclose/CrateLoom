@@ -99,7 +99,7 @@ final class ArchiveBrowserViewModel {
             return archiveURL.lastPathComponent
         case .localDirectory(let dirURL):
             if dirURL == navigator.homeDirectory {
-                return "Home"
+                return String(localized: "Home")
             }
             return dirURL.path == "/" ? "/" : dirURL.lastPathComponent
         }
@@ -122,7 +122,7 @@ final class ArchiveBrowserViewModel {
 
     func openLocalDirectory(_ url: URL, recordHistory: Bool = true) async {
         guard !isBusy else {
-            errorMessage = "Another operation is currently in progress. Please wait for it to finish."
+            errorMessage = String(localized: "Another operation is currently in progress. Please wait for it to finish.")
             return
         }
         if session != nil && !pendingModifiedEdits.isEmpty {
@@ -176,7 +176,7 @@ final class ArchiveBrowserViewModel {
 
     private func navigateHistory(to target: UnifiedBrowserLocation, isBack: Bool) async {
         guard !isBusy else {
-            errorMessage = "Another operation is currently in progress. Please wait for it to finish."
+            errorMessage = String(localized: "Another operation is currently in progress. Please wait for it to finish.")
             return
         }
         let generationBefore = navigationGeneration
@@ -236,7 +236,7 @@ final class ArchiveBrowserViewModel {
                 navigator.navigateToArchiveDirectory(directoryPath, recordHistory: !sessionStack.isNested)
             } else if sessionStack.layers.contains(where: { $0.session.archiveURL.standardizedFileURL == archiveURL.standardizedFileURL }) {
                 guard !isBusy else {
-                    errorMessage = "Another operation is currently in progress. Please wait for it to finish."
+                    errorMessage = String(localized: "Another operation is currently in progress. Please wait for it to finish.")
                     return
                 }
                 guard let popped = sessionStack.popToArchive(matching: archiveURL),
@@ -275,7 +275,7 @@ final class ArchiveBrowserViewModel {
 
     func openNestedArchive(_ entry: ArchiveEntry) async {
         guard !isBusy else {
-            errorMessage = "Another operation is currently in progress. Please wait for it to finish."
+            errorMessage = String(localized: "Another operation is currently in progress. Please wait for it to finish.")
             return
         }
         guard entry.isNestedArchive, let parentSession = session else { return }
@@ -357,7 +357,7 @@ final class ArchiveBrowserViewModel {
 
     private func popNestedArchiveLayer() async {
         guard !isBusy else {
-            errorMessage = "Another operation is currently in progress. Please wait for it to finish."
+            errorMessage = String(localized: "Another operation is currently in progress. Please wait for it to finish.")
             return
         }
         guard let (popped, restoredParentDir) = sessionStack.popNested(),
@@ -456,7 +456,7 @@ final class ArchiveBrowserViewModel {
         navigation: ArchiveNavigationBehavior = .push()
     ) async {
         guard !isBusy else {
-            errorMessage = "Another operation is currently in progress. Please wait for it to finish."
+            errorMessage = String(localized: "Another operation is currently in progress. Please wait for it to finish.")
             return
         }
 
@@ -584,7 +584,7 @@ final class ArchiveBrowserViewModel {
             isUnlocking = false
         } catch ArchiveEngineError.wrongPassword {
             isUnlocking = false
-            prompt.errorMessage = "Incorrect password. Please try again."
+            prompt.errorMessage = String(localized: "Incorrect password. Please try again.")
             passwordPrompt = prompt
             return
         } catch {
@@ -682,7 +682,7 @@ final class ArchiveBrowserViewModel {
     func testCurrentArchive() {
         guard !isBusy, let activeSession = session else { return }
         let expectedBytes = archiveFileSize ?? overallStatistics?.uncompressedSize ?? 0
-        runBusyOperation(label: "Testing Archive Integrity…", expectedBytes: expectedBytes) { [weak self] in
+        runBusyOperation(label: String(localized: "Testing Archive Integrity…"), expectedBytes: expectedBytes) { [weak self] in
             guard let self else { return }
             do {
                 let result = try await activeSession.testIntegrity { update in
@@ -757,11 +757,11 @@ final class ArchiveBrowserViewModel {
     private func confirmUnappliedEditsBeforeSwitch() async -> Bool {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Unapplied Edits in Edit Workspace"
-        alert.informativeText = "Leaving this Archive will close the current Archive Session and discard unapplied external edits."
-        alert.addButton(withTitle: "Update Archive & Continue")
-        alert.addButton(withTitle: "Discard & Continue")
-        alert.addButton(withTitle: "Cancel")
+        alert.messageText = String(localized: "Unapplied Edits in Edit Workspace")
+        alert.informativeText = String(localized: "Leaving this Archive will close the current Archive Session and discard unapplied external edits.")
+        alert.addButton(withTitle: String(localized: "Update Archive & Continue"))
+        alert.addButton(withTitle: String(localized: "Discard & Continue"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
 
         switch alert.runModal() {
         case .alertFirstButtonReturn:
@@ -811,7 +811,7 @@ final class ArchiveBrowserViewModel {
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = Self.supportedContentTypes
-        panel.prompt = "Open"
+        panel.prompt = String(localized: "Open")
 
         if panel.runModal() == .OK, let url = panel.url {
             Task {
