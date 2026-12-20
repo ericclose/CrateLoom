@@ -174,7 +174,8 @@ extension ArchiveEngine {
         password: String? = nil
     ) async throws {
         let trimmed = try Self.validateEntryName(newName)
-        _ = try requireEditableFormat(for: archiveURL)
+        let format = try requireEditableFormat(for: archiveURL)
+        let canonicalArchiveURL = archiveURL.resolvingSymlinksInPath().standardizedFileURL
 
         let normalizedOld = SevenZipListingParser.normalizePath(oldPath)
         let parent = (normalizedOld as NSString).deletingLastPathComponent
@@ -182,6 +183,20 @@ extension ArchiveEngine {
         guard newPath != normalizedOld else { return }
 
         try await performAtomicEdit(on: archiveURL) { tempArchiveURL in
+            if format == .zip && (password == nil || password?.isEmpty == true) {
+                let renamedInProcess = try await Task.detached(priority: .userInitiated) {
+                    try InProcessZipRenamer.tryRename(
+                        from: normalizedOld,
+                        to: newPath,
+                        sourceArchiveURL: canonicalArchiveURL,
+                        tempArchiveURL: tempArchiveURL
+                    )
+                }.value
+                if renamedInProcess {
+                    return
+                }
+            }
+
             var args = ["rn"]
             if let password, !password.isEmpty {
                 args.append("-p\(password)")

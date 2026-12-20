@@ -152,6 +152,121 @@ struct StructuralEditingTests {
         let names = Set(finalContents.rootEntries.map(\.name))
         #expect(names == Set(["seed.txt", "file-1.txt", "file-2.txt", "file-3.txt", "file-4.txt"]))
     }
+
+    @Test("Fast in-process ZIP rename handles same-length, length-changing, nested folder, and Unicode renames without spawning 7zz and passes 7zz integrity check")
+    func fastInProcessZipRenameWithoutSevenZip() async throws {
+        let sevenZip = try TestSupport.locateSevenZip()
+        let tempDir = try TestSupport.makeTempDir(prefix: "FastZipRename")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let docsDir = tempDir.appendingPathComponent("docs", isDirectory: true)
+        let subDir = docsDir.appendingPathComponent("sub", isDirectory: true)
+        try FileManager.default.createDirectory(at: subDir, withIntermediateDirectories: true)
+
+        let alphaPayload = Data("alpha payload content".utf8)
+        let betaPayload = Data((0..<131_072).map { UInt8($0 & 0xFF) })
+        let keepPayload = Data("untouched sibling file".utf8)
+
+        try alphaPayload.write(to: subDir.appendingPathComponent("alpha.txt"))
+        try betaPayload.write(to: docsDir.appendingPathComponent("beta.bin"))
+        try keepPayload.write(to: tempDir.appendingPathComponent("keep.txt"))
+
+        let realEngine = ArchiveEngine(sevenZipURL: sevenZip)
+        let zipURL = try await realEngine.compress(
+            CompressionRequest(
+                sources: [docsDir, tempDir.appendingPathComponent("keep.txt")],
+                destinationDirectory: tempDir,
+                archiveName: "fastrename",
+                format: .zip
+            )
+        )
+
+        // Point engine at a nonexistent 7zz path to prove all three renames execute 100% in-process.
+        let offlineEngine = ArchiveEngine(sevenZipURL: URL(fileURLWithPath: "/nonexistent/7zz"))
+
+        // 1. Same-length in-place rename
+        try await offlineEngine.renameEntry(at: "docs/sub/alpha.txt", to: "omega.txt", in: zipURL)
+        // 2. Longer multi-byte Unicode rename
+        try await offlineEngine.renameEntry(at: "docs/sub/omega.txt", to: "文档_重命名_🚀.txt", in: zipURL)
+        // 3. Shorter nested folder rename (updates folder + all descendants)
+        try await offlineEngine.renameEntry(at: "docs", to: "d", in: zipURL)
+
+        // Verify with real 7zz integrity check!
+        let integrity = try await realEngine.testArchive(at: zipURL)
+        #expect(integrity.passed)
+
+        let opened = try await realEngine.openArchive(at: zipURL)
+        #expect(opened.entry(for: "d/sub/文档_重命名_🚀.txt") != nil)
+        #expect(opened.entry(for: "d/beta.bin") != nil)
+        #expect(opened.entry(for: "keep.txt") != nil)
+        #expect(opened.entry(for: "docs") == nil)
+
+        // Extract and verify byte-for-byte payload integrity.
+        let outDir = tempDir.appendingPathComponent("out", isDirectory: true)
+        let extractedRoots = try await realEngine.extractAll(from: zipURL, to: outDir, strategy: .smart)
+        let extractedBase = try #require(extractedRoots.first)
+        #expect(try Data(contentsOf: extractedBase.appendingPathComponent("d/sub/文档_重命名_🚀.txt")) == alphaPayload)
+        #expect(try Data(contentsOf: extractedBase.appendingPathComponent("d/beta.bin")) == betaPayload)
+        #expect(try Data(contentsOf: extractedBase.appendingPathComponent("keep.txt")) == keepPayload)
+    }
+
+    @Test("Encrypted and ZIP64 ZIPs fall back cleanly to 7zz without mutating the archive on bailout")
+    func encryptedAndZip64Fallback() async throws {
+        let sevenZip = try TestSupport.locateSevenZip()
+        let tempDir = try TestSupport.makeTempDir(prefix: "ZipRenameFallback")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let noteURL = tempDir.appendingPathComponent("secret.txt")
+        let notePayload = Data("top secret text".utf8)
+        try notePayload.write(to: noteURL)
+
+        let engine = ArchiveEngine(sevenZipURL: sevenZip)
+        let encryptedZip = try await engine.compress(
+            CompressionRequest(
+                sources: [noteURL],
+                destinationDirectory: tempDir,
+                archiveName: "encrypted",
+                format: .zip,
+                encryption: ArchiveEncryption(password: "pass123", encryptHeaders: false)
+            )
+        )
+
+        // Direct in-process renamer must decline encrypted ZIPs cleanly.
+        let probeCopy = tempDir.appendingPathComponent("probe.zip")
+        try FileManager.default.copyItem(at: encryptedZip, to: probeCopy)
+        let handled = try InProcessZipRenamer.tryRename(
+            from: "secret.txt",
+            to: "renamed.txt",
+            sourceArchiveURL: encryptedZip,
+            tempArchiveURL: probeCopy
+        )
+        #expect(!handled)
+
+        // Full renameEntry transparently falls back to 7zz and succeeds.
+        try await engine.renameEntry(at: "secret.txt", to: "renamed.txt", in: encryptedZip, password: "pass123")
+        let integrity = try await engine.testArchive(at: encryptedZip, password: "pass123")
+        #expect(integrity.passed)
+        let contents = try await engine.openArchive(at: encryptedZip, password: "pass123")
+        #expect(contents.entry(for: "renamed.txt") != nil)
+
+        // Synthetic ZIP64 EOCD sentinel (entryCount == 0xFFFF) must also decline cleanly without mutating file.
+        var zip64Stub = Data(repeating: 0, count: 42)
+        zip64Stub[20] = 0x50; zip64Stub[21] = 0x4B; zip64Stub[22] = 0x05; zip64Stub[23] = 0x06 // EOCD
+        zip64Stub[28] = 0xFF; zip64Stub[29] = 0xFF // disk entries sentinel
+        zip64Stub[30] = 0xFF; zip64Stub[31] = 0xFF // total entries sentinel
+        let zip64URL = tempDir.appendingPathComponent("zip64.zip")
+        let zip64Temp = tempDir.appendingPathComponent("zip64-temp.zip")
+        try zip64Stub.write(to: zip64URL)
+        try zip64Stub.write(to: zip64Temp)
+        let handledZip64 = try InProcessZipRenamer.tryRename(
+            from: "a.txt",
+            to: "b.txt",
+            sourceArchiveURL: zip64URL,
+            tempArchiveURL: zip64Temp
+        )
+        #expect(!handledZip64)
+        #expect(try Data(contentsOf: zip64Temp) == zip64Stub)
+    }
 }
 
 private final class SkipPromptCounter: @unchecked Sendable {
