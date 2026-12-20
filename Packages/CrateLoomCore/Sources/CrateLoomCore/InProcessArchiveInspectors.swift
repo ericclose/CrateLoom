@@ -274,15 +274,16 @@ enum InProcessTarReader {
                         }
                         return false
                     }
+                    guard let headerSize = parseSize(header, range: 124..<136) else {
+                        if !sawValidHeader {
+                            parseFailed = true
+                        }
+                        return false
+                    }
                     sawValidHeader = true
                     scannedCount += 1
                     if scannedCount > maxScannedEntries {
                         isPartial = true
-                        return false
-                    }
-
-                    guard let headerSize = parseSize(header, range: 124..<136) else {
-                        parseFailed = !sawValidHeader
                         return false
                     }
                     let typeflag = header[156]
@@ -419,7 +420,7 @@ enum InProcessTarReader {
 
     /// Parses a 12-byte TAR size/mtime field supporting both ASCII octal and GNU base-256 binary encoding.
     static func parseSize(_ data: Data, range: Range<Int>) -> UInt64? {
-        guard range.lowerBound >= 0, range.upperBound <= data.count, !range.isEmpty else {
+        guard range.lowerBound >= data.startIndex, range.upperBound <= data.endIndex, !range.isEmpty else {
             return nil
         }
         let firstByte = data[range.lowerBound]
@@ -1217,14 +1218,14 @@ enum InProcessSevenZipInspector {
         }
 
         mutating func readBytes(_ count: Int) -> [UInt8]? {
-            guard count >= 0, offset + count <= data.count else { return nil }
+            guard count >= 0, count <= data.count - offset else { return nil }
             let slice = Array(data[offset..<(offset + count)])
             offset += count
             return slice
         }
 
         mutating func readData(_ count: Int) -> Data? {
-            guard count >= 0, offset + count <= data.count else { return nil }
+            guard count >= 0, count <= data.count - offset else { return nil }
             let slice = data.subdata(in: offset..<(offset + count))
             offset += count
             return slice
@@ -1251,7 +1252,7 @@ enum InProcessSevenZipInspector {
         }
 
         mutating func skip(_ count: Int) -> Bool {
-            guard count >= 0, offset + count <= data.count else { return false }
+            guard count >= 0, count <= data.count - offset else { return false }
             offset += count
             return true
         }

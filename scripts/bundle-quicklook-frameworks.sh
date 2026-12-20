@@ -27,8 +27,17 @@ find_dylib() {
   return 1
 }
 
-LIBLZMA_SRC="$(find_dylib "liblzma.5.dylib" "xz")"
-LIBZSTD_SRC="$(find_dylib "libzstd.1.dylib" "zstd")"
+LIBLZMA_SRC="$(find_dylib "liblzma.5.dylib" "xz" || true)"
+if [[ -z "${LIBLZMA_SRC}" || ! -f "${LIBLZMA_SRC}" ]]; then
+  echo "error: liblzma.5.dylib not found. Install xz via Homebrew." >&2
+  exit 1
+fi
+
+LIBZSTD_SRC="$(find_dylib "libzstd.1.dylib" "zstd" || true)"
+if [[ -z "${LIBZSTD_SRC}" || ! -f "${LIBZSTD_SRC}" ]]; then
+  echo "error: libzstd.1.dylib not found. Install zstd via Homebrew." >&2
+  exit 1
+fi
 
 mkdir -p "${DEST_DIR}"
 

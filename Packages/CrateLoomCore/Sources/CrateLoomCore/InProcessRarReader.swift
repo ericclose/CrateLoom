@@ -395,7 +395,7 @@ enum InProcessRarReader {
         }
 
         mutating func readBytes(_ count: Int) -> Data? {
-            guard count >= 0, offset + count <= data.count else { return nil }
+            guard count >= 0, count <= data.count - offset else { return nil }
             let slice = data.subdata(in: offset..<(offset + count))
             offset += count
             return slice

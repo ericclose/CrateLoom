@@ -213,15 +213,21 @@ private struct QuickLookArchiveCardView: View {
                 .listStyle(.inset)
             }
 
-            if summary.truncatedCount > 0 {
+            if summary.isPartialPreview || summary.truncatedCount > 0 {
                 Divider()
                 HStack(spacing: 6) {
                     Image(systemName: "ellipsis.circle")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Text("and \(summary.truncatedCount) more Entries. Open in CrateLoom to browse all.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    if summary.isPartialPreview {
+                        Text("Partial preview — Open in CrateLoom to browse all Entries.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("and \(summary.truncatedCount) more Entries. Open in CrateLoom to browse all.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                     Spacer()
                 }
                 .padding(.horizontal, 16)

@@ -91,6 +91,9 @@ verify_app_bundle() {
   for ql_lib in liblzma.5.dylib libzstd.1.dylib; do
     local ql_lib_path="${ql_appex}/Contents/Frameworks/${ql_lib}"
     [[ -f "${ql_lib_path}" ]] || { echo "FAIL: Quick Look embedded ${ql_lib} missing at ${ql_lib_path}" >&2; exit 1; }
+    local ql_lib_arch
+    ql_lib_arch="$(file "${ql_lib_path}")"
+    [[ "${ql_lib_arch}" == *"arm64"* ]] || { echo "FAIL: Quick Look embedded ${ql_lib} is not arm64: ${ql_lib_arch}" >&2; exit 1; }
     check_binary_linkage "${ql_lib_path}"
     codesign --verify --strict "${ql_lib_path}"
   done

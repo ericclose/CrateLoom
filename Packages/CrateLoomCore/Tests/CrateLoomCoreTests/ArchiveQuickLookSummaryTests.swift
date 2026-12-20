@@ -685,4 +685,90 @@ struct ArchiveQuickLookSummaryTests {
             #expect(partialSummary.isPartialPreview == true)
         }
     }
+
+    @Test("Drains trailing decompressed output beyond 64 KB chunk boundary and rejects corrupt/overflow inputs")
+    func drainsLargeCompressedTarOutputAndRejectsMalformedInputs() async throws {
+        let engine = ArchiveEngine(
+            sevenZipURL: try TestSupport.locateSevenZip(),
+            zstdURL: try TestSupport.locateZstd()
+        )
+        let fixture = try TestSupport.makeTempDir(prefix: "CrateLoom-QL-Hardening")
+        defer { try? FileManager.default.removeItem(at: fixture) }
+
+        // 1. Highly compressible TAR (> 160 KB uncompressed, < 4 KB compressed) ensures gzip/bzip2/xz/zstd
+        //    all drain buffered output beyond the 64 KB chunk boundary so the final Entry is never dropped.
+        let drainDir = fixture.appendingPathComponent("drain", isDirectory: true)
+        try FileManager.default.createDirectory(at: drainDir, withIntermediateDirectories: true)
+        try Data(repeating: 0x41, count: 160 * 1024).write(to: drainDir.appendingPathComponent("01-big-zeros.bin"))
+        try Data("tail marker".utf8).write(to: drainDir.appendingPathComponent("02-tail-entry.txt"))
+
+        for (compFmt, expectedFmt) in [
+            (CompressionFormat.tarGz, ArchiveFormat.tarGz),
+            (CompressionFormat.tarBz2, ArchiveFormat.tarBz2),
+            (CompressionFormat.tarXz, ArchiveFormat.tarXz),
+            (CompressionFormat.tarZst, ArchiveFormat.tarZst),
+        ] {
+            let url = try await engine.compress(
+                CompressionRequest(
+                    sources: [drainDir],
+                    destinationDirectory: fixture,
+                    archiveName: "drain-\(expectedFmt.rawValue)",
+                    format: compFmt
+                )
+            )
+            let state = try await ArchiveQuickLookSummaryBuilder.inspect(archiveURL: url, engine: nil)
+            guard case .loaded(let summary) = state else {
+                Issue.record("Expected .loaded for >64KB uncompressed \(expectedFmt.rawValue), got \(state)")
+                return
+            }
+            #expect(summary.isPartialPreview == false)
+            #expect(summary.entries.contains { $0.path == "drain/01-big-zeros.bin" && $0.uncompressedSize == 160 * 1024 })
+            #expect(summary.entries.contains { $0.path == "drain/02-tail-entry.txt" && $0.uncompressedSize == 11 })
+        }
+
+        // 2. Corrupt compressed TAR files must return .openInAppFallback cleanly (never false .loaded)
+        for ext in ["tar.gz", "tar.bz2", "tar.xz", "tar.zst"] {
+            let badURL = fixture.appendingPathComponent("corrupt.\(ext)")
+            try Data([0x1F, 0x8B, 0x08, 0x00, 0xDE, 0xAD, 0xBE, 0xEF, 0xFF, 0xFF]).write(to: badURL)
+            let state = try await ArchiveQuickLookSummaryBuilder.inspect(archiveURL: badURL, engine: nil)
+            guard case .openInAppFallback = state else {
+                Issue.record("Expected .openInAppFallback for corrupt .\(ext), got \(state)")
+                return
+            }
+        }
+
+        // 3. Crafted ZIP64 with zip64EOCDOffset = UInt64.max - 10 must not overflow/crash
+        func appendLE16(_ data: inout Data, _ value: UInt16) {
+            var le = value.littleEndian
+            withUnsafeBytes(of: &le) { data.append(contentsOf: $0) }
+        }
+        func appendLE32(_ data: inout Data, _ value: UInt32) {
+            var le = value.littleEndian
+            withUnsafeBytes(of: &le) { data.append(contentsOf: $0) }
+        }
+        func appendLE64(_ data: inout Data, _ value: UInt64) {
+            var le = value.littleEndian
+            withUnsafeBytes(of: &le) { data.append(contentsOf: $0) }
+        }
+        var craftedZip64 = Data()
+        appendLE32(&craftedZip64, 0x07064b50) // ZIP64 EOCD Locator
+        appendLE32(&craftedZip64, 0)
+        appendLE64(&craftedZip64, UInt64.max - 10) // Overflowing offset
+        appendLE32(&craftedZip64, 1)
+        appendLE32(&craftedZip64, 0x06054b50) // Classic EOCD
+        appendLE16(&craftedZip64, 0)
+        appendLE16(&craftedZip64, 0)
+        appendLE16(&craftedZip64, 0xFFFF)
+        appendLE16(&craftedZip64, 0xFFFF)
+        appendLE32(&craftedZip64, 0xFFFF_FFFF)
+        appendLE32(&craftedZip64, 0xFFFF_FFFF)
+        appendLE16(&craftedZip64, 0)
+        let badZip64URL = fixture.appendingPathComponent("overflow-zip64.zip")
+        try craftedZip64.write(to: badZip64URL)
+        let badZip64State = try await ArchiveQuickLookSummaryBuilder.inspect(archiveURL: badZip64URL, engine: nil)
+        guard case .openInAppFallback = badZip64State else {
+            Issue.record("Expected .openInAppFallback for overflowing ZIP64, got \(badZip64State)")
+            return
+        }
+    }
 }

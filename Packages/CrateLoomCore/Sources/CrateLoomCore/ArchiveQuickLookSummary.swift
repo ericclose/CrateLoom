@@ -289,7 +289,9 @@ private enum InProcessZipReader {
                 return nil
             }
             let zip64EOCDOffset = readUInt64LE(locator, at: 8)
-            guard zip64EOCDOffset + 56 <= fileSize,
+            let (zip64EOCDEnd, zip64Overflow) = zip64EOCDOffset.addingReportingOverflow(56)
+            guard !zip64Overflow,
+                  zip64EOCDEnd <= fileSize,
                   (try? handle.seek(toOffset: zip64EOCDOffset)) != nil,
                   let zip64EOCD = try? handle.read(upToCount: 56),
                   zip64EOCD.count == 56,
