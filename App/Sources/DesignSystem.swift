@@ -1,0 +1,403 @@
+import AppKit
+import CrateLoomCore
+import SwiftUI
+
+/// Centralized visual tokens for CrateLoom's modern card design system (Scheme B),
+/// anchored on the Material Design 3 indigo palette and adaptive to Light & Dark appearances.
+enum CrateLoomTheme {
+    static let brandPrimary = Color(red: 0.31, green: 0.35, blue: 0.90)
+    static let brandSecondary = Color(red: 0.44, green: 0.38, blue: 0.95)
+
+    static let brandGradient = LinearGradient(
+        colors: [brandPrimary, brandSecondary],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
+
+    static let brandTint = brandPrimary.opacity(0.12)
+
+    static let canvasNSColor = NSColor(name: nil) { appearance in
+        if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
+            return NSColor(srgbRed: 0.095, green: 0.100, blue: 0.122, alpha: 1.0)
+        }
+        return NSColor(srgbRed: 0.955, green: 0.960, blue: 0.978, alpha: 1.0)
+    }
+
+    static let cardNSColor = NSColor(name: nil) { appearance in
+        if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
+            return NSColor(srgbRed: 0.138, green: 0.145, blue: 0.178, alpha: 1.0)
+        }
+        return NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
+    }
+
+    static let subtleSurfaceNSColor = NSColor(name: nil) { appearance in
+        if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
+            return NSColor(srgbRed: 0.180, green: 0.190, blue: 0.232, alpha: 1.0)
+        }
+        return NSColor(srgbRed: 0.925, green: 0.933, blue: 0.960, alpha: 1.0)
+    }
+
+    static let cardBorderNSColor = NSColor(name: nil) { appearance in
+        if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
+            return NSColor.white.withAlphaComponent(0.09)
+        }
+        return NSColor.black.withAlphaComponent(0.075)
+    }
+
+    static var canvasBackground: Color { Color(nsColor: canvasNSColor) }
+    static var cardBackground: Color { Color(nsColor: cardNSColor) }
+    static var subtleSurface: Color { Color(nsColor: subtleSurfaceNSColor) }
+    static var cardBorder: Color { Color(nsColor: cardBorderNSColor) }
+
+    static let cornerRadiusCard: CGFloat = 12
+    static let cornerRadiusControl: CGFloat = 8
+    static let windowPadding: CGFloat = 20
+    static let cardPadding: CGFloat = 14
+    static let sectionSpacing: CGFloat = 12
+}
+
+/// Elevated rounded card container with optional header label and trailing accessory.
+struct ModernCard<Content: View>: View {
+    let title: LocalizedStringKey?
+    let systemImage: String?
+    let content: Content
+
+    init(
+        title: LocalizedStringKey? = nil,
+        systemImage: String? = nil,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.title = title
+        self.systemImage = systemImage
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let title {
+                HStack(spacing: 6) {
+                    if let systemImage {
+                        Image(systemName: systemImage)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(CrateLoomTheme.brandPrimary)
+                    }
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: 0)
+                }
+            }
+            content
+        }
+        .padding(CrateLoomTheme.cardPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: CrateLoomTheme.cornerRadiusCard, style: .continuous)
+                .fill(CrateLoomTheme.cardBackground)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: CrateLoomTheme.cornerRadiusCard, style: .continuous)
+                .strokeBorder(CrateLoomTheme.cardBorder, lineWidth: 1)
+        )
+        .shadow(color: Color.black.opacity(0.035), radius: 5, x: 0, y: 2)
+    }
+}
+
+/// Unified window and sheet header with a branded gradient icon badge, title, subtitle, and optional trailing pill.
+struct ModernWindowHeader<Trailing: View>: View {
+    let icon: String
+    let iconTint: Color?
+    let title: String
+    let subtitle: String?
+    let trailing: Trailing
+
+    init(
+        icon: String,
+        iconTint: Color? = nil,
+        title: String,
+        subtitle: String? = nil,
+        @ViewBuilder trailing: () -> Trailing = { EmptyView() }
+    ) {
+        self.icon = icon
+        self.iconTint = iconTint
+        self.title = title
+        self.subtitle = subtitle
+        self.trailing = trailing()
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                if let iconTint {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(iconTint.opacity(0.16))
+                    Image(systemName: icon)
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(iconTint)
+                } else {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(CrateLoomTheme.brandGradient)
+                    Image(systemName: icon)
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+            }
+            .frame(width: 38, height: 38)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+
+            Spacer(minLength: 8)
+            trailing
+        }
+    }
+}
+
+/// Branded indigo gradient primary button style with hover and press feedback.
+struct BrandPrimaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: CrateLoomTheme.cornerRadiusControl, style: .continuous)
+                    .fill(CrateLoomTheme.brandGradient)
+                    .opacity(isEnabled ? (configuration.isPressed ? 0.85 : (isHovered ? 0.94 : 1.0)) : 0.42)
+            )
+            .scaleEffect(configuration.isPressed && isEnabled ? 0.98 : 1.0)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .onHover { hovering in
+                isHovered = hovering
+            }
+    }
+}
+
+/// Compact semantic capsule badge for format tags, read-only/unlocked status, and active rule counts.
+struct StatusPillBadge: View {
+    let text: String
+    let systemImage: String?
+    let color: Color
+    let isMonospaced: Bool
+
+    init(
+        _ text: String,
+        systemImage: String? = nil,
+        color: Color = CrateLoomTheme.brandPrimary,
+        isMonospaced: Bool = false
+    ) {
+        self.text = text
+        self.systemImage = systemImage
+        self.color = color
+        self.isMonospaced = isMonospaced
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if let systemImage {
+                Image(systemName: systemImage)
+                    .font(.caption2.weight(.semibold))
+            }
+            Text(text)
+                .font(isMonospaced ? .caption2.monospaced().weight(.semibold) : .caption.weight(.medium))
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(color.opacity(0.14), in: Capsule())
+        .foregroundStyle(color)
+    }
+}
+
+/// Unified modern progress card combining a branded progress bar, status subtitle, throughput/ETA metrics, and percentage.
+struct ModernProgressCard: View {
+    let statusText: String
+    let percentage: Int
+    let startDate: Date?
+    let estimator: ThroughputEstimator
+
+    var body: some View {
+        ModernCard {
+            VStack(alignment: .leading, spacing: 8) {
+                ProgressView(value: Double(percentage), total: 100)
+                    .tint(CrateLoomTheme.brandPrimary)
+
+                HStack(spacing: 10) {
+                    Text(statusText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 6)
+                    if let startDate {
+                        ProgressMetricsText(
+                            startDate: startDate,
+                            percentage: percentage,
+                            estimator: estimator
+                        )
+                    }
+                    Text("\(percentage)%")
+                        .font(.caption.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(CrateLoomTheme.brandPrimary)
+                        .layoutPriority(1)
+                }
+            }
+        }
+    }
+}
+
+/// Refined inline status/error banner with semantic accent styling.
+struct ModernAlertBanner: View {
+    let systemImage: String
+    let message: String
+    let tint: Color
+
+    init(systemImage: String = "exclamationmark.triangle.fill", message: String, tint: Color = .red) {
+        self.systemImage = systemImage
+        self.message = message
+        self.tint = tint
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: systemImage)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(tint)
+                .padding(.top, 1)
+            Text(message)
+                .font(.caption)
+                .foregroundStyle(tint)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(
+            RoundedRectangle(cornerRadius: CrateLoomTheme.cornerRadiusControl, style: .continuous)
+                .fill(tint.opacity(0.10))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: CrateLoomTheme.cornerRadiusControl, style: .continuous)
+                .strokeBorder(tint.opacity(0.22), lineWidth: 1)
+        )
+    }
+}
+
+/// Branded empty-state placeholder for empty folders, empty Archives, or empty search results.
+struct ModernEmptyStateView<Actions: View>: View {
+    let systemImage: String
+    let title: LocalizedStringKey
+    let subtitle: String?
+    let actions: Actions
+
+    init(
+        systemImage: String,
+        title: LocalizedStringKey,
+        subtitle: String? = nil,
+        @ViewBuilder actions: () -> Actions = { EmptyView() }
+    ) {
+        self.systemImage = systemImage
+        self.title = title
+        self.subtitle = subtitle
+        self.actions = actions()
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            ZStack {
+                Circle()
+                    .fill(CrateLoomTheme.brandTint)
+                    .frame(width: 56, height: 56)
+                Image(systemName: systemImage)
+                    .font(.system(size: 24, weight: .medium))
+                    .foregroundStyle(CrateLoomTheme.brandPrimary)
+            }
+            VStack(spacing: 4) {
+                Text(title)
+                    .font(.headline)
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+            }
+            actions
+        }
+        .padding(28)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Branded drag-and-drop overlay displayed when dragging files into the browser window.
+struct ModernDropOverlay: View {
+    let title: String
+    let systemImage: String
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .strokeBorder(CrateLoomTheme.brandPrimary, style: StrokeStyle(lineWidth: 2, dash: [8, 5]))
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(CrateLoomTheme.brandPrimary.opacity(0.08))
+            )
+            .overlay {
+                HStack(spacing: 10) {
+                    Image(systemName: systemImage)
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(CrateLoomTheme.brandPrimary)
+                    Text(title)
+                        .font(.headline)
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .background(
+                    Capsule()
+                        .fill(CrateLoomTheme.cardBackground)
+                        .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 4)
+                )
+                .overlay(
+                    Capsule()
+                        .strokeBorder(CrateLoomTheme.brandPrimary.opacity(0.25), lineWidth: 1)
+                )
+            }
+            .padding(14)
+    }
+}
+
+/// Helper row for aligned label + control pairs inside a `ModernCard`.
+struct CardFieldRow<Content: View>: View {
+    let label: LocalizedStringKey
+    let content: Content
+
+    init(_ label: LocalizedStringKey, @ViewBuilder content: () -> Content) {
+        self.label = label
+        self.content = content()
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Text(label)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .frame(width: 118, alignment: .leading)
+            content
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}

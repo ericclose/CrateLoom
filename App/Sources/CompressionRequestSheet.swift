@@ -17,154 +17,246 @@ struct CompressionRequestSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Image(systemName: "archivebox.fill")
-                    .font(.title2)
-                    .foregroundStyle(.tint)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Create Archive")
-                        .font(.headline)
-                    Text(sourceSummary)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+        VStack(spacing: 0) {
+            ModernWindowHeader(
+                icon: "archivebox.fill",
+                title: String(localized: "Create Archive"),
+                subtitle: sourceSummary
+            ) {
+                StatusPillBadge(
+                    viewModel.request.format.fileExtension.uppercased(),
+                    color: CrateLoomTheme.brandPrimary,
+                    isMonospaced: true
+                )
             }
+            .padding(.horizontal, CrateLoomTheme.windowPadding)
+            .padding(.top, 18)
+            .padding(.bottom, 14)
 
-            Form {
-                if viewModel.canUseSeparateArchivesMode {
-                    Picker("Archive Mode", selection: $viewModel.isSeparateArchivesMode) {
-                        Text("Single Archive").tag(false)
-                        Text("Separate Archives (\(viewModel.request.sources.count) items)").tag(true)
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
+                    outputSettingsCard
+
+                    if !viewModel.request.format.isSingleFileStream {
+                        filteringCard
+                            .transition(.opacity.combined(with: .move(edge: .top)))
                     }
+
+                    if viewModel.canUseSplitVolumes {
+                        splitVolumesCard
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
+
+                    if viewModel.request.format.supportsEncryption {
+                        encryptionCard
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
+
+                    if viewModel.isCompressing {
+                        ModernProgressCard(
+                            statusText: viewModel.separateProgressLabel
+                                ?? viewModel.progress.currentEntry
+                                ?? String(localized: "Preparing…"),
+                            percentage: viewModel.progress.percentage,
+                            startDate: viewModel.compressionStartDate,
+                            estimator: viewModel.throughputEstimator
+                        )
+                    }
+
+                    if let errorMessage = viewModel.errorMessage {
+                        ModernAlertBanner(message: errorMessage)
+                    }
+                }
+                .padding(.horizontal, CrateLoomTheme.windowPadding)
+                .padding(.vertical, 14)
+                .animation(.easeInOut(duration: 0.18), value: viewModel.request.format)
+                .animation(.easeInOut(duration: 0.18), value: viewModel.isEncryptionEnabled)
+                .animation(.easeInOut(duration: 0.18), value: viewModel.splitPreset)
+            }
+            .frame(minHeight: 280, maxHeight: .infinity)
+
+            Divider()
+
+            footerBar
+                .padding(.horizontal, CrateLoomTheme.windowPadding)
+                .padding(.vertical, 14)
+        }
+        .background(CrateLoomTheme.canvasBackground)
+        .frame(minWidth: 500, idealWidth: 520, maxWidth: .infinity, minHeight: 480, idealHeight: 600, maxHeight: .infinity)
+        .interactiveDismissDisabled(viewModel.isCompressing)
+    }
+
+    private var outputSettingsCard: some View {
+        ModernCard(title: "Archive Settings", systemImage: "slider.horizontal.3") {
+            VStack(alignment: .leading, spacing: 10) {
+                if viewModel.canUseSeparateArchivesMode {
+                    CardFieldRow("Archive Mode") {
+                        Picker("Archive Mode", selection: $viewModel.isSeparateArchivesMode) {
+                            Text("Single Archive").tag(false)
+                            Text("Separate Archives (\(viewModel.request.sources.count) items)").tag(true)
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .disabled(viewModel.isCompressing)
+                    }
+                }
+
+                if !viewModel.isSeparateArchivesMode {
+                    CardFieldRow("Archive Name") {
+                        TextField(
+                            "Archive Name",
+                            text: Binding(
+                                get: { viewModel.request.archiveName },
+                                set: { viewModel.updateArchiveName($0) }
+                            )
+                        )
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .disabled(viewModel.isCompressing)
+                    }
+                }
+
+                CardFieldRow("Format") {
+                    Picker("Format", selection: $viewModel.request.format) {
+                        Section(LocalizedStringKey(CompressionFormatGroup.popular.title)) {
+                            ForEach(CompressionFormat.formats(in: .popular)) { format in
+                                Text(LocalizedStringKey(format.displayName)).tag(format)
+                            }
+                        }
+                        Section(LocalizedStringKey(CompressionFormatGroup.tarVariants.title)) {
+                            ForEach(CompressionFormat.formats(in: .tarVariants)) { format in
+                                Text(LocalizedStringKey(format.displayName)).tag(format)
+                            }
+                        }
+                        if viewModel.canUseSingleFileFormats {
+                            Section(LocalizedStringKey(CompressionFormatGroup.singleFileStreams.title)) {
+                                ForEach(CompressionFormat.formats(in: .singleFileStreams)) { format in
+                                    Text(LocalizedStringKey(format.displayName)).tag(format)
+                                }
+                            }
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .disabled(viewModel.isCompressing)
+                }
+
+                CardFieldRow("Compression Level") {
+                    Picker("Compression Level", selection: $viewModel.request.compressionLevel) {
+                        ForEach(CompressionLevel.allCases) { level in
+                            Text(LocalizedStringKey(level.displayName)).tag(level)
+                        }
+                    }
+                    .labelsHidden()
                     .pickerStyle(.segmented)
                     .disabled(viewModel.isCompressing)
                 }
 
-                if !viewModel.isSeparateArchivesMode {
-                    TextField(
-                        "Archive Name",
-                        text: Binding(
-                            get: { viewModel.request.archiveName },
-                            set: { viewModel.updateArchiveName($0) }
-                        )
-                    )
-                    .disabled(viewModel.isCompressing)
-                }
-
-                Picker("Format", selection: $viewModel.request.format) {
-                    Section(LocalizedStringKey(CompressionFormatGroup.popular.title)) {
-                        ForEach(CompressionFormat.formats(in: .popular)) { format in
-                            Text(LocalizedStringKey(format.displayName)).tag(format)
-                        }
-                    }
-                    Section(LocalizedStringKey(CompressionFormatGroup.tarVariants.title)) {
-                        ForEach(CompressionFormat.formats(in: .tarVariants)) { format in
-                            Text(LocalizedStringKey(format.displayName)).tag(format)
-                        }
-                    }
-                    if viewModel.canUseSingleFileFormats {
-                        Section(LocalizedStringKey(CompressionFormatGroup.singleFileStreams.title)) {
-                            ForEach(CompressionFormat.formats(in: .singleFileStreams)) { format in
-                                Text(LocalizedStringKey(format.displayName)).tag(format)
-                            }
-                        }
-                    }
-                }
-                .pickerStyle(.menu)
-                .disabled(viewModel.isCompressing)
-
-                Picker("Compression Level", selection: $viewModel.request.compressionLevel) {
-                    ForEach(CompressionLevel.allCases) { level in
-                        Text(LocalizedStringKey(level.displayName)).tag(level)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .disabled(viewModel.isCompressing)
-
-                LabeledContent("Destination") {
+                CardFieldRow("Destination") {
                     HStack(spacing: 8) {
                         Text(viewModel.request.destinationDirectory.path)
+                            .font(.caption)
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .foregroundStyle(.secondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(CrateLoomTheme.subtleSurface)
+                            )
                         Button("Choose…") {
                             viewModel.chooseDestinationDirectory()
                         }
+                        .controlSize(.small)
                         .disabled(viewModel.isCompressing)
                     }
                 }
+            }
+        }
+    }
 
-                if !viewModel.request.format.isSingleFileStream {
-                    Toggle("Exclude macOS metadata (.DS_Store, __MACOSX, ._*)", isOn: $viewModel.request.excludeMacOSMetadata)
-                        .disabled(viewModel.isCompressing)
+    private var filteringCard: some View {
+        ModernCard(title: "Filtering", systemImage: "line.3.horizontal.decrease.circle") {
+            VStack(alignment: .leading, spacing: 10) {
+                Toggle("Exclude macOS metadata (.DS_Store, __MACOSX, ._*)", isOn: $viewModel.request.excludeMacOSMetadata)
+                    .toggleStyle(.checkbox)
+                    .disabled(viewModel.isCompressing)
 
-                    DisclosureGroup(isExpanded: $isExclusionRulesExpanded) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
-                                GridRow {
-                                    exclusionPresetToggle(.git)
-                                    exclusionPresetToggle(.nodeModules)
-                                }
-                                GridRow {
-                                    exclusionPresetToggle(.buildArtifacts)
-                                    exclusionPresetToggle(.pythonCache)
-                                }
+                Divider()
+
+                DisclosureGroup(isExpanded: $isExclusionRulesExpanded) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
+                            GridRow {
+                                exclusionPresetToggle(.git)
+                                exclusionPresetToggle(.nodeModules)
                             }
-
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Custom glob patterns")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                TextField(
-                                    "Custom glob patterns",
-                                    text: $viewModel.customExclusionInput,
-                                    prompt: Text("*.log, *.tmp, coverage"),
-                                    axis: .vertical
-                                )
-                                .labelsHidden()
-                                .textFieldStyle(.roundedBorder)
-                                .lineLimit(2...4)
-                                .disabled(viewModel.isCompressing)
-                                Text("Separate patterns with commas or new lines (Option+Return). Applies to this Compression Request only.")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                            GridRow {
+                                exclusionPresetToggle(.buildArtifacts)
+                                exclusionPresetToggle(.pythonCache)
                             }
                         }
-                        .padding(.top, 6)
-                    } label: {
-                        HStack(spacing: 8) {
-                            Text("Exclusion Rules")
-                            let count = viewModel.activeExclusionRules.count
-                            if count > 0 {
-                                Text("\(count) active")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 1)
-                                    .background(.quaternary, in: Capsule())
-                            }
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Custom glob patterns")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            TextField(
+                                "Custom glob patterns",
+                                text: $viewModel.customExclusionInput,
+                                prompt: Text("*.log, *.tmp, coverage"),
+                                axis: .vertical
+                            )
+                            .labelsHidden()
+                            .textFieldStyle(.roundedBorder)
+                            .lineLimit(2...4)
+                            .disabled(viewModel.isCompressing)
+                            Text("Separate patterns with commas or new lines (Option+Return). Applies to this Compression Request only.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.top, 8)
+                } label: {
+                    HStack(spacing: 8) {
+                        Text("Exclusion Rules")
+                            .font(.subheadline.weight(.medium))
+                        let count = viewModel.activeExclusionRules.count
+                        if count > 0 {
+                            StatusPillBadge(
+                                String(localized: "\(count) active"),
+                                color: CrateLoomTheme.brandPrimary
+                            )
                         }
                     }
                 }
+            }
+        }
+    }
 
-                Section {
+    private var splitVolumesCard: some View {
+        ModernCard(title: "Split Archive", systemImage: "square.split.2x1") {
+            VStack(alignment: .leading, spacing: 10) {
+                CardFieldRow("Split to volumes") {
                     Picker("Split to volumes", selection: $viewModel.splitPreset) {
                         ForEach(SplitVolumePreset.allCases) { preset in
                             Text(preset.displayName).tag(preset)
                         }
                     }
+                    .labelsHidden()
                     .pickerStyle(.menu)
-                    .disabled(viewModel.isCompressing || !viewModel.canUseSplitVolumes)
+                    .disabled(viewModel.isCompressing)
+                }
 
-                    if !viewModel.canUseSplitVolumes {
-                        Text("Split Archive volumes are available for ZIP and 7-Zip formats.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else if viewModel.splitPreset == .custom {
+                if viewModel.splitPreset == .custom {
+                    CardFieldRow("Volume Size") {
                         HStack(spacing: 8) {
                             TextField("Volume Size", text: $viewModel.customSplitValue)
+                                .labelsHidden()
                                 .textFieldStyle(.roundedBorder)
                                 .frame(width: 100)
                                 .disabled(viewModel.isCompressing)
@@ -177,105 +269,79 @@ struct CompressionRequestSheet: View {
                             .disabled(viewModel.isCompressing)
                             Spacer()
                         }
-                        if viewModel.hasInvalidCustomSplitSize {
-                            Text("Enter a positive whole number for the volume size.")
-                                .font(.caption)
-                                .foregroundStyle(.red)
-                        }
                     }
-                }
-
-                Section {
-                    Toggle("Encrypt with AES-256 password", isOn: $viewModel.isEncryptionEnabled)
-                        .disabled(viewModel.isCompressing || !viewModel.request.format.supportsEncryption)
-
-                    if !viewModel.request.format.supportsEncryption {
-                        Text("Encryption is available for ZIP and 7-Zip formats.")
+                    if viewModel.hasInvalidCustomSplitSize {
+                        Text("Enter a positive whole number for the volume size.")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.red)
                     }
-
-                    if viewModel.isEncryptionEnabled && viewModel.request.format.supportsEncryption {
-                        SecureField("Password", text: $viewModel.password)
-                            .disabled(viewModel.isCompressing)
-                        SecureField("Confirm Password", text: $viewModel.confirmPassword)
-                            .disabled(viewModel.isCompressing)
-
-                        if viewModel.passwordMismatch {
-                            Text("Passwords do not match.")
-                                .font(.caption)
-                                .foregroundStyle(.red)
-                        }
-
-                        if viewModel.request.format.supportsHeaderEncryption {
-                            Toggle("Encrypt filenames (Header Encryption)", isOn: $viewModel.encryptHeaders)
-                                .disabled(viewModel.isCompressing)
-                        }
-                    }
-                }
-            }
-            .formStyle(.grouped)
-
-            if viewModel.isCompressing {
-                VStack(alignment: .leading, spacing: 6) {
-                    ProgressView(value: Double(viewModel.progress.percentage), total: 100)
-                    HStack(spacing: 10) {
-                        Text(viewModel.separateProgressLabel ?? viewModel.progress.currentEntry ?? String(localized: "Preparing…"))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Spacer()
-                        if let startDate = viewModel.compressionStartDate {
-                            ProgressMetricsText(
-                                startDate: startDate,
-                                percentage: viewModel.progress.percentage,
-                                estimator: viewModel.throughputEstimator
-                            )
-                        }
-                        Text("\(viewModel.progress.percentage)%")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .layoutPriority(1)
-                    }
-                }
-            }
-
-            if let errorMessage = viewModel.errorMessage {
-                Text(errorMessage)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .lineLimit(3)
-            }
-
-            HStack {
-                Spacer()
-                if viewModel.isCompressing {
-                    Button("Cancel", role: .cancel) {
-                        viewModel.cancelCompression()
-                    }
-                } else {
-                    Button("Cancel", role: .cancel) {
-                        onDismiss()
-                    }
-                    .keyboardShortcut(.cancelAction)
-
-                    Button(viewModel.isSeparateArchivesMode
-                           ? String(localized: "Create \(viewModel.request.sources.count) Archives")
-                           : String(localized: "Compress")) {
-                        viewModel.startCompression { createdURLs in
-                            onCreated(createdURLs)
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!viewModel.canStart)
                 }
             }
         }
-        .padding(20)
-        .frame(minWidth: 480, idealWidth: 500, maxWidth: .infinity, minHeight: 480, idealHeight: 580, maxHeight: .infinity)
-        .interactiveDismissDisabled(viewModel.isCompressing)
+    }
+
+    private var encryptionCard: some View {
+        ModernCard(title: "Encryption", systemImage: "lock.shield") {
+            VStack(alignment: .leading, spacing: 10) {
+                Toggle("Encrypt with AES-256 password", isOn: $viewModel.isEncryptionEnabled)
+                    .toggleStyle(.checkbox)
+                    .disabled(viewModel.isCompressing)
+
+                if viewModel.isEncryptionEnabled {
+                    CardFieldRow("Password") {
+                        SecureField("Password", text: $viewModel.password)
+                            .labelsHidden()
+                            .textFieldStyle(.roundedBorder)
+                            .disabled(viewModel.isCompressing)
+                    }
+                    CardFieldRow("Confirm Password") {
+                        SecureField("Confirm Password", text: $viewModel.confirmPassword)
+                            .labelsHidden()
+                            .textFieldStyle(.roundedBorder)
+                            .disabled(viewModel.isCompressing)
+                    }
+
+                    if viewModel.passwordMismatch {
+                        Text("Passwords do not match.")
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+
+                    if viewModel.request.format.supportsHeaderEncryption {
+                        Toggle("Encrypt filenames (Header Encryption)", isOn: $viewModel.encryptHeaders)
+                            .toggleStyle(.checkbox)
+                            .disabled(viewModel.isCompressing)
+                    }
+                }
+            }
+        }
+    }
+
+    private var footerBar: some View {
+        HStack {
+            Spacer()
+            if viewModel.isCompressing {
+                Button("Cancel", role: .cancel) {
+                    viewModel.cancelCompression()
+                }
+            } else {
+                Button("Cancel", role: .cancel) {
+                    onDismiss()
+                }
+                .keyboardShortcut(.cancelAction)
+
+                Button(viewModel.isSeparateArchivesMode
+                       ? String(localized: "Create \(viewModel.request.sources.count) Archives")
+                       : String(localized: "Compress")) {
+                    viewModel.startCompression { createdURLs in
+                        onCreated(createdURLs)
+                    }
+                }
+                .buttonStyle(BrandPrimaryButtonStyle())
+                .keyboardShortcut(.defaultAction)
+                .disabled(!viewModel.canStart)
+            }
+        }
     }
 
     private func exclusionPresetToggle(_ preset: ExclusionRulePreset) -> some View {
@@ -329,7 +395,7 @@ final class CompressionWindowController: NSObject, NSWindowDelegate {
         present(
             rootView: AnyView(rootView),
             title: String(localized: "Create Archive"),
-            contentSize: NSSize(width: 500, height: 580),
+            contentSize: NSSize(width: 520, height: 600),
             resizable: true
         )
     }
@@ -354,7 +420,7 @@ final class CompressionWindowController: NSObject, NSWindowDelegate {
         present(
             rootView: AnyView(rootView),
             title: String(localized: "Compressing \(archiveFilename)"),
-            contentSize: NSSize(width: 440, height: 150),
+            contentSize: NSSize(width: 460, height: 185),
             resizable: false
         )
     }
@@ -407,7 +473,9 @@ final class CompressionWindowController: NSObject, NSWindowDelegate {
         }
 
         targetWindow.title = title
-        targetWindow.minSize = resizable ? NSSize(width: 480, height: 460) : contentSize
+        targetWindow.titlebarAppearsTransparent = true
+        targetWindow.backgroundColor = CrateLoomTheme.canvasNSColor
+        targetWindow.minSize = resizable ? NSSize(width: 500, height: 480) : contentSize
         targetWindow.setContentSize(contentSize)
         targetWindow.center()
         NSApplication.shared.activate(ignoringOtherApps: true)
@@ -440,66 +508,54 @@ private struct StandaloneQuickCompressionView: View {
         Group {
             if let errorMessage {
                 VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 10) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.title2)
-                            .foregroundStyle(.red)
-                        Text("Compression Failed")
-                            .font(.headline)
-                    }
-                    Text(errorMessage)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    ModernWindowHeader(
+                        icon: "exclamationmark.triangle.fill",
+                        iconTint: .red,
+                        title: String(localized: "Compression Failed"),
+                        subtitle: archiveFilename
+                    )
+                    ModernAlertBanner(message: errorMessage)
                     HStack {
                         Spacer()
                         Button("Close", action: onClose)
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(BrandPrimaryButtonStyle())
                             .keyboardShortcut(.defaultAction)
                     }
                 }
-                .padding(20)
+                .padding(CrateLoomTheme.windowPadding)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 10) {
-                        Image(systemName: "archivebox.fill")
-                            .font(.title2)
-                            .foregroundStyle(.tint)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Compressing \(archiveFilename)…")
-                                .font(.headline)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            Text(progress.currentEntry ?? sourceSummary)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-                        Spacer()
+                    ModernWindowHeader(
+                        icon: "archivebox.fill",
+                        title: String(localized: "Compressing \(archiveFilename)…"),
+                        subtitle: sourceSummary
+                    ) {
+                        StatusPillBadge(
+                            request.format.fileExtension.uppercased(),
+                            color: CrateLoomTheme.brandPrimary,
+                            isMonospaced: true
+                        )
                     }
 
-                    ProgressView(value: Double(progress.percentage), total: 100)
+                    ModernProgressCard(
+                        statusText: progress.currentEntry ?? sourceSummary,
+                        percentage: progress.percentage,
+                        startDate: startDate,
+                        estimator: throughputEstimator
+                    )
 
                     HStack {
-                        ProgressMetricsText(
-                            startDate: startDate,
-                            percentage: progress.percentage,
-                            estimator: throughputEstimator
-                        )
                         Spacer()
-                        Text("\(progress.percentage)%")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .layoutPriority(1)
                         Button("Cancel", role: .cancel, action: onClose)
                             .controlSize(.small)
                     }
                 }
-                .padding(20)
+                .padding(CrateLoomTheme.windowPadding)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .background(CrateLoomTheme.canvasBackground)
         .task {
             let totalBytes = await ThroughputEstimator.computeTotalByteSize(of: request.sources)
             guard !Task.isCancelled else { return }

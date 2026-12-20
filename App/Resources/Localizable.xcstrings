@@ -528,6 +528,23 @@
         }
       }
     },
+    "Archive Settings": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archive Settings"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "压缩包设置"
+          }
+        }
+      }
+    },
     "Auto (UTF-8 / GB18030)": {
       "extractionState": "manual",
       "localizations": {
@@ -2381,6 +2398,23 @@
         }
       }
     },
+    "Filtering": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filtering"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "过滤与排除"
+          }
+        }
+      }
+    },
     "Finder Right-Click Integration": {
       "extractionState": "manual",
       "localizations": {
@@ -4094,6 +4128,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "智能解压整个压缩包"
+          }
+        }
+      }
+    },
+    "Split Archive": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Split Archive"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分卷压缩"
           }
         }
       }
