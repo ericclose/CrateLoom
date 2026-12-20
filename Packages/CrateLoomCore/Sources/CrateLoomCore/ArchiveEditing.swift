@@ -16,7 +16,7 @@ extension ArchiveEngine {
 
         try await performAtomicEdit(on: archiveURL) { tempArchiveURL in
             let currentContents = try await openArchive(at: tempArchiveURL, password: password)
-            var existingPaths = Self.collectAllPaths(in: currentContents.rootEntries)
+            var existingPaths = currentContents.allEntryIDs
             let normalizedTarget = SevenZipListingParser.normalizePath(targetDirectoryPath)
 
             let fm = FileManager.default
@@ -321,17 +321,6 @@ extension ArchiveEngine {
             chunkHandler = nil
         }
         return (tracker, chunkHandler)
-    }
-
-    private static func collectAllPaths(in entries: [ArchiveEntry]) -> Set<String> {
-        var result: Set<String> = []
-        for entry in entries {
-            result.insert(entry.path)
-            if let children = entry.children {
-                result.formUnion(collectAllPaths(in: children))
-            }
-        }
-        return result
     }
 
     private static func uniqueEntryName(

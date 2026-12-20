@@ -4,8 +4,90 @@ import Foundation
 /// Seeks past file payloads without loading them into memory.
 enum InProcessTarReader {
     private static let blockSize = 512
+    private static let readBufferSize = 64 * 1024
     private static let maxMetadataPayloadBytes = 1024 * 1024 // 1 MB safety cap for PAX / GNU LongName
     private static let maxScannedEntries = 500_000
+
+    /// Sequential 64 KB buffered reader over `FileHandle`.
+    /// Small reads and payload skips stay inside the in-memory buffer (zero syscalls);
+    /// skips past buffered bytes fall back to a single `seek(toOffset:)`.
+    private struct BufferedFileReader {
+        let handle: FileHandle
+        let fileSize: UInt64
+        private var buffer = Data()
+        private var bufferCursor = 0
+        private(set) var offset: UInt64 = 0
+
+        init(handle: FileHandle, fileSize: UInt64) {
+            self.handle = handle
+            self.fileSize = fileSize
+        }
+
+        mutating func readExact(_ count: Int) -> Data? {
+            guard count >= 0 else { return nil }
+            guard count > 0 else { return Data() }
+            guard offset <= fileSize, UInt64(count) <= fileSize - offset else { return nil }
+
+            let available = buffer.count - bufferCursor
+            if available >= count {
+                let end = bufferCursor + count
+                let result = Data(buffer[bufferCursor..<end])
+                bufferCursor = end
+                offset += UInt64(count)
+                return result
+            }
+
+            var out = Data()
+            out.reserveCapacity(count)
+            if available > 0 {
+                out.append(buffer[bufferCursor..<buffer.count])
+                buffer.removeAll(keepingCapacity: true)
+                bufferCursor = 0
+            }
+
+            while out.count < count {
+                let remaining = count - out.count
+                if remaining >= InProcessTarReader.readBufferSize {
+                    guard let chunk = try? handle.read(upToCount: remaining), !chunk.isEmpty else {
+                        return nil
+                    }
+                    out.append(chunk)
+                } else {
+                    guard let chunk = try? handle.read(upToCount: InProcessTarReader.readBufferSize), !chunk.isEmpty else {
+                        return nil
+                    }
+                    let take = min(remaining, chunk.count)
+                    out.append(chunk[chunk.startIndex..<(chunk.startIndex + take)])
+                    if take < chunk.count {
+                        buffer = chunk
+                        bufferCursor = take
+                    }
+                }
+            }
+
+            offset += UInt64(count)
+            return out
+        }
+
+        mutating func seek(to newOffset: UInt64) -> Bool {
+            guard newOffset <= fileSize else { return false }
+            if newOffset == offset { return true }
+            if newOffset > offset {
+                let delta = newOffset - offset
+                let available = UInt64(buffer.count - bufferCursor)
+                if delta <= available {
+                    bufferCursor += Int(delta)
+                    offset = newOffset
+                    return true
+                }
+            }
+            guard (try? handle.seek(toOffset: newOffset)) != nil else { return false }
+            buffer.removeAll(keepingCapacity: true)
+            bufferCursor = 0
+            offset = newOffset
+            return true
+        }
+    }
 
     static func readContents(
         at url: URL,
@@ -22,7 +104,7 @@ enum InProcessTarReader {
         }
         guard (try? handle.seek(toOffset: 0)) != nil else { return nil }
 
-        var offset: UInt64 = 0
+        var reader = BufferedFileReader(handle: handle, fileSize: fileSize)
         var flatEntries: [ArchiveEntry] = []
         var pendingLongName: String?
         var pendingPaxPath: String?
@@ -31,14 +113,10 @@ enum InProcessTarReader {
         var sawZeroBlock = false
         var scannedCount = 0
 
-        while offset + UInt64(blockSize) <= fileSize, scannedCount < maxScannedEntries {
-            guard (try? handle.seek(toOffset: offset)) != nil,
-                  let header = try? handle.read(upToCount: blockSize),
-                  header.count == blockSize
-            else {
+        while reader.offset + UInt64(blockSize) <= fileSize, scannedCount < maxScannedEntries {
+            guard let header = reader.readExact(blockSize) else {
                 break
             }
-            offset += UInt64(blockSize)
 
             if isAllZero(header) {
                 // End-of-archive marker (standard TAR ends with two 512-byte zero blocks).
@@ -61,8 +139,9 @@ enum InProcessTarReader {
 
             // Handle metadata extension headers first.
             if typeflag == 0x4C { // 'L' — GNU LongName
+                let payloadStart = reader.offset
                 if headerSize <= UInt64(maxMetadataPayloadBytes),
-                   let payload = readPayload(from: handle, at: offset, length: Int(headerSize))
+                   let payload = reader.readExact(Int(headerSize))
                 {
                     let trimmed = trimTrailingNULs(payload)
                     let decoded = String(data: trimmed, encoding: .utf8)
@@ -72,16 +151,18 @@ enum InProcessTarReader {
                         pendingLongName = decoded
                     }
                 }
-                guard let nextOffset = advancePastPayload(from: offset, payloadSize: headerSize, fileSize: fileSize) else {
+                guard let nextOffset = advancePastPayload(from: payloadStart, payloadSize: headerSize, fileSize: fileSize),
+                      reader.seek(to: nextOffset)
+                else {
                     break
                 }
-                offset = nextOffset
                 continue
             }
 
             if typeflag == 0x78 { // 'x' — PAX Extended Header for next entry
+                let payloadStart = reader.offset
                 if headerSize <= UInt64(maxMetadataPayloadBytes),
-                   let payload = readPayload(from: handle, at: offset, length: Int(headerSize))
+                   let payload = reader.readExact(Int(headerSize))
                 {
                     let pax = parsePaxRecords(payload)
                     if let paxPath = pax["path"], !paxPath.isEmpty {
@@ -91,18 +172,20 @@ enum InProcessTarReader {
                         pendingPaxSize = paxSize
                     }
                 }
-                guard let nextOffset = advancePastPayload(from: offset, payloadSize: headerSize, fileSize: fileSize) else {
+                guard let nextOffset = advancePastPayload(from: payloadStart, payloadSize: headerSize, fileSize: fileSize),
+                      reader.seek(to: nextOffset)
+                else {
                     break
                 }
-                offset = nextOffset
                 continue
             }
 
             if typeflag == 0x67 || typeflag == 0x4B || typeflag == 0x56 { // 'g' PAX global, 'K' GNU LongLink, 'V' volume
-                guard let nextOffset = advancePastPayload(from: offset, payloadSize: headerSize, fileSize: fileSize) else {
+                guard let nextOffset = advancePastPayload(from: reader.offset, payloadSize: headerSize, fileSize: fileSize),
+                      reader.seek(to: nextOffset)
+                else {
                     break
                 }
-                offset = nextOffset
                 continue
             }
 
@@ -143,10 +226,11 @@ enum InProcessTarReader {
 
             // Advance past payload data (using effectiveSize in case PAX overrode an 8GB+ size).
             let skipSize = isDirectory ? 0 : effectiveSize
-            guard let nextOffset = advancePastPayload(from: offset, payloadSize: skipSize, fileSize: fileSize) else {
+            guard let nextOffset = advancePastPayload(from: reader.offset, payloadSize: skipSize, fileSize: fileSize),
+                  reader.seek(to: nextOffset)
+            else {
                 break
             }
-            offset = nextOffset
         }
 
         guard sawValidHeader || (sawZeroBlock && fileSize % UInt64(blockSize) == 0) else {
@@ -747,17 +831,6 @@ enum InProcessTarReader {
             end -= 1
         }
         return data.subdata(in: 0..<end)
-    }
-
-    private static func readPayload(from handle: FileHandle, at offset: UInt64, length: Int) -> Data? {
-        guard length > 0 else { return Data() }
-        guard (try? handle.seek(toOffset: offset)) != nil,
-              let data = try? handle.read(upToCount: length),
-              data.count == length
-        else {
-            return nil
-        }
-        return data
     }
 
     private static func advancePastPayload(from offset: UInt64, payloadSize: UInt64, fileSize: UInt64) -> UInt64? {

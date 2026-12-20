@@ -20,7 +20,7 @@ enum InProcessStreamingDecompressor {
         case lzma2(properties: [UInt8])
     }
 
-    private static let chunkBytes = 64 * 1024
+    private static let chunkBytes = 512 * 1024
     private static let maxSevenZipHeaderBytes = 32 * 1024 * 1024
 
     /// Streams decompressed 64 KB chunks from `url` to `onChunk`.

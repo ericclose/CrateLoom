@@ -47,7 +47,23 @@ public extension ArchiveContents {
         guard !selectedIDs.isEmpty else {
             return ArchiveStatistics(fileCount: 0, folderCount: 0, uncompressedSize: 0, compressedSize: nil)
         }
-        return Self.accumulateMatching(entries: rootEntries, selectedIDs: selectedIDs)
+        var acc = Accumulator()
+        func walkAllDescendants(_ list: [ArchiveEntry]) {
+            for entry in list {
+                acc.visit(entry)
+                if let children = entry.children {
+                    walkAllDescendants(children)
+                }
+            }
+        }
+        for id in selectedIDs {
+            guard let matched = entry(for: id) else { continue }
+            acc.visit(matched)
+            if let children = matched.children {
+                walkAllDescendants(children)
+            }
+        }
+        return acc.finalize()
     }
 
     private static func accumulateAll(entries: [ArchiveEntry]) -> ArchiveStatistics {
@@ -61,38 +77,6 @@ public extension ArchiveContents {
             }
         }
         walk(entries)
-        return acc.finalize()
-    }
-
-    private static func accumulateMatching(
-        entries: [ArchiveEntry],
-        selectedIDs: Set<ArchiveEntry.ID>
-    ) -> ArchiveStatistics {
-        var acc = Accumulator()
-
-        func walkAllDescendants(_ list: [ArchiveEntry]) {
-            for entry in list {
-                acc.visit(entry)
-                if let children = entry.children {
-                    walkAllDescendants(children)
-                }
-            }
-        }
-
-        func search(_ list: [ArchiveEntry]) {
-            for entry in list {
-                if selectedIDs.contains(entry.id) {
-                    acc.visit(entry)
-                    if let children = entry.children {
-                        walkAllDescendants(children)
-                    }
-                } else if let children = entry.children {
-                    search(children)
-                }
-            }
-        }
-
-        search(entries)
         return acc.finalize()
     }
 

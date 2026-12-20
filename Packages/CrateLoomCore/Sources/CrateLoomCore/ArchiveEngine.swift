@@ -181,10 +181,15 @@ public struct ArchiveContents: Sendable, Equatable {
     public let rootEntries: [ArchiveEntry]
     public let isReadOnlyOverride: Bool
     private let entriesByID: [ArchiveEntry.ID: ArchiveEntry]
+    let flatSearchIndex: [(lowercasedPath: String, entry: ArchiveEntry)]
 
     public var isEditable: Bool { !isReadOnlyOverride && format.isEditable }
     public var hasEncryptedEntries: Bool {
         rootEntries.contains(where: \.containsEncryptedDescendant)
+    }
+
+    var allEntryIDs: Set<ArchiveEntry.ID> {
+        Set(entriesByID.keys)
     }
 
     public func entry(for id: ArchiveEntry.ID) -> ArchiveEntry? {
@@ -199,19 +204,24 @@ public struct ArchiveContents: Sendable, Equatable {
             && lhs.isReadOnlyOverride == rhs.isReadOnlyOverride
     }
 
-    private static func buildIndex(from entries: [ArchiveEntry]) -> [ArchiveEntry.ID: ArchiveEntry] {
-        var index: [ArchiveEntry.ID: ArchiveEntry] = [:]
-        index.reserveCapacity(entries.count)
+    private static func buildIndexes(
+        from entries: [ArchiveEntry]
+    ) -> ([ArchiveEntry.ID: ArchiveEntry], [(lowercasedPath: String, entry: ArchiveEntry)]) {
+        var byID: [ArchiveEntry.ID: ArchiveEntry] = [:]
+        var flat: [(lowercasedPath: String, entry: ArchiveEntry)] = []
+        byID.reserveCapacity(entries.count)
+        flat.reserveCapacity(entries.count)
         func visit(_ list: [ArchiveEntry]) {
             for entry in list {
-                index[entry.id] = entry
+                byID[entry.id] = entry
+                flat.append((entry.path.lowercased(), entry))
                 if let children = entry.children {
                     visit(children)
                 }
             }
         }
         visit(entries)
-        return index
+        return (byID, flat)
     }
 
     public init(
@@ -226,7 +236,9 @@ public struct ArchiveContents: Sendable, Equatable {
         self.filenameEncoding = filenameEncoding
         self.rootEntries = rootEntries
         self.isReadOnlyOverride = isReadOnlyOverride
-        self.entriesByID = Self.buildIndex(from: rootEntries)
+        let (byID, flat) = Self.buildIndexes(from: rootEntries)
+        self.entriesByID = byID
+        self.flatSearchIndex = flat
     }
 }
 

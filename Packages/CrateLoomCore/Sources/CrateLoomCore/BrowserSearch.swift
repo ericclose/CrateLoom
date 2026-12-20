@@ -1,30 +1,19 @@
 import Foundation
 
 public extension ArchiveContents {
-    /// Recursively searches all Entries in this Archive by filename and relative path (case-insensitive).
+    /// Searches all Entries in this Archive by filename and relative path (case-insensitive)
+    /// using the pre-lowercased flat search index built when the Archive was opened.
     func searchEntries(matching query: String) -> [ArchiveEntry] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
 
+        let needle = trimmed.lowercased()
         var matches: [ArchiveEntry] = []
-        collectMatchingEntries(from: rootEntries, query: trimmed, into: &matches)
+        for item in flatSearchIndex where item.lowercasedPath.contains(needle) {
+            matches.append(item.entry)
+        }
         return matches.sorted { lhs, rhs in
             lhs.path.localizedStandardCompare(rhs.path) == .orderedAscending
-        }
-    }
-
-    private func collectMatchingEntries(
-        from entries: [ArchiveEntry],
-        query: String,
-        into matches: inout [ArchiveEntry]
-    ) {
-        for entry in entries {
-            if entry.path.localizedCaseInsensitiveContains(query) {
-                matches.append(entry)
-            }
-            if let children = entry.children, !children.isEmpty {
-                collectMatchingEntries(from: children, query: query, into: &matches)
-            }
         }
     }
 }

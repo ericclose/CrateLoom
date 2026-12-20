@@ -644,6 +644,7 @@ private struct BrowserObserversModifier: ViewModifier {
     @Binding var cachedArchiveEntries: [ArchiveEntry]
     @Binding var isShowingInfoSheet: Bool
     let recomputeDisplayedItems: () -> Void
+    @State private var searchDebounceTask: Task<Void, Never>?
 
     func body(content: Content) -> some View {
         content
@@ -675,8 +676,20 @@ private struct BrowserObserversModifier: ViewModifier {
                 }
                 recomputeDisplayedItems()
             }
-            .onChange(of: searchText) { _, _ in
-                recomputeDisplayedItems()
+            .onChange(of: searchText) { _, newValue in
+                searchDebounceTask?.cancel()
+                if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    recomputeDisplayedItems()
+                } else {
+                    searchDebounceTask = Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(80))
+                        guard !Task.isCancelled else { return }
+                        recomputeDisplayedItems()
+                    }
+                }
+            }
+            .onDisappear {
+                searchDebounceTask?.cancel()
             }
             .onChange(of: viewModel.localItems) { _, _ in
                 recomputeDisplayedItems()

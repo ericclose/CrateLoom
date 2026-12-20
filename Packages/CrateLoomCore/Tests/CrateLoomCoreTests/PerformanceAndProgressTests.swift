@@ -214,6 +214,106 @@ struct PerformanceAndProgressTests {
         #expect(snapshot.contains { $0.percentage == 42 })
         #expect(snapshot.last?.percentage == 100)
     }
+
+    @Test("Buffered InProcessTarReader reads small in-buffer files, >64 KB seek files, and long-path metadata accurately")
+    func bufferedTarReaderSmallLargeAndLongPaths() async throws {
+        let sevenZip = try TestSupport.locateSevenZip()
+        let tempDir = try TestSupport.makeTempDir(prefix: "BufferedTar")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let root = tempDir.appendingPathComponent("bundle", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+
+        // 150 small files -> tests sequential in-memory buffer reads and in-buffer skips across multiple 64 KB refills.
+        let smallDir = root.appendingPathComponent("small", isDirectory: true)
+        try FileManager.default.createDirectory(at: smallDir, withIntermediateDirectories: true)
+        for index in 0..<150 {
+            let url = smallDir.appendingPathComponent(String(format: "item_%03d.txt", index))
+            try Data("payload-\(index)\n".utf8).write(to: url)
+        }
+
+        // One >64 KB payload -> forces cross-buffer seek(to:).
+        let largeURL = root.appendingPathComponent("large.bin")
+        let largePayload = Data(repeating: 0x5A, count: 200_000)
+        try largePayload.write(to: largeURL)
+
+        // Deeply nested path (>140 chars) -> exercises PAX / GNU LongName metadata payload + padding skip.
+        let longSubdir = root
+            .appendingPathComponent("very_long_directory_segment_alpha_0123456789", isDirectory: true)
+            .appendingPathComponent("very_long_directory_segment_beta_0123456789", isDirectory: true)
+            .appendingPathComponent("very_long_directory_segment_gamma_0123456789", isDirectory: true)
+        try FileManager.default.createDirectory(at: longSubdir, withIntermediateDirectories: true)
+        let longFile = longSubdir.appendingPathComponent("deep_target_document_name_for_pax_test.txt")
+        try Data("long path content".utf8).write(to: longFile)
+
+        // Create TAR via 7zz, then read strictly in-process via InProcessTarReader.
+        let buildEngine = ArchiveEngine(sevenZipURL: sevenZip)
+        let tarURL = try await buildEngine.compress(
+            CompressionRequest(
+                sources: [root],
+                destinationDirectory: tempDir,
+                archiveName: "buffered",
+                format: .tar
+            )
+        )
+
+        let contents = try #require(InProcessTarReader.readContents(at: tarURL))
+        #expect(contents.entry(for: "bundle/small/item_000.txt")?.uncompressedSize == 10)
+        #expect(contents.entry(for: "bundle/small/item_149.txt")?.uncompressedSize == 12)
+        #expect(contents.entry(for: "bundle/large.bin")?.uncompressedSize == 200_000)
+        let expectedLongPath = "bundle/very_long_directory_segment_alpha_0123456789/very_long_directory_segment_beta_0123456789/very_long_directory_segment_gamma_0123456789/deep_target_document_name_for_pax_test.txt"
+        #expect(contents.entry(for: expectedLongPath)?.uncompressedSize == 17)
+        #expect(contents.overallStatistics().fileCount == 152)
+    }
+
+    @Test("Indexed selectionStatistics, allEntryIDs, and pre-lowercased searchEntries scale cleanly on large trees")
+    func indexedSelectionStatsAndFastSearch() {
+        var flatEntries: [ArchiveEntry] = []
+        flatEntries.reserveCapacity(5_000)
+        for dirIndex in 0..<50 {
+            for fileIndex in 0..<100 {
+                let path = "Module_\(dirIndex)/Sub/File_\(fileIndex).swift"
+                flatEntries.append(
+                    ArchiveEntry(
+                        path: path,
+                        name: "File_\(fileIndex).swift",
+                        isDirectory: false,
+                        uncompressedSize: 100,
+                        compressedSize: 40,
+                        modifiedDate: nil
+                    )
+                )
+            }
+        }
+
+        let tree = EntryTreeBuilder.build(from: flatEntries)
+        let contents = ArchiveContents(
+            url: URL(fileURLWithPath: "/tmp/large.zip"),
+            format: .zip,
+            rootEntries: tree
+        )
+
+        // 50 top folders + 50 sub folders + 5,000 files = 5,100 total IDs.
+        #expect(contents.allEntryIDs.count == 5_100)
+
+        // Selecting a parent folder + one of its descendants + an unrelated file + a nonexistent ID.
+        let stats = contents.selectionStatistics(for: [
+            "Module_0",
+            "Module_0/Sub/File_42.swift",
+            "Module_1/Sub/File_0.swift",
+            "does/not/exist"
+        ])
+        #expect(stats.folderCount == 2) // Module_0 and Module_0/Sub
+        #expect(stats.fileCount == 101) // 100 in Module_0 + 1 in Module_1
+        #expect(stats.uncompressedSize == 10_100)
+        #expect(stats.compressedSize == 4_040)
+
+        // Case-insensitive search uses pre-lowercased flatSearchIndex.
+        let matches = contents.searchEntries(matching: "MODULE_49/SUB/FILE_9")
+        // Matches File_9.swift and File_90..File_99.swift -> 11 files
+        #expect(matches.count == 11)
+        #expect(matches.first?.path == "Module_49/Sub/File_9.swift")
+    }
 }
 
 private final class ProgressCollector: @unchecked Sendable {
