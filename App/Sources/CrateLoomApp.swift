@@ -203,14 +203,20 @@ final class BrowserWindowController {
     }
 
     @discardableResult
-    func openNewWindow(initialArchiveURL: URL? = nil) -> ArchiveBrowserViewModel {
+    func openNewWindow(
+        initialArchiveURL: URL? = nil,
+        initialDirectoryURL: URL? = nil
+    ) -> ArchiveBrowserViewModel {
         AppIdleQuitCoordinator.shared.cancelPendingTermination()
-        let viewModel = ArchiveBrowserViewModel(loadInitialHome: initialArchiveURL == nil)
+        let loadDefaultHome = initialArchiveURL == nil && initialDirectoryURL == nil
+        let viewModel = ArchiveBrowserViewModel(loadInitialHome: loadDefaultHome)
         let rootView = ArchiveBrowserView(viewModel: viewModel)
         let hostingController = NSHostingController(rootView: rootView)
 
         let window = NSWindow(contentViewController: hostingController)
-        window.title = initialArchiveURL?.lastPathComponent ?? String(localized: "Home")
+        window.title = initialArchiveURL?.lastPathComponent
+            ?? initialDirectoryURL?.lastPathComponent
+            ?? String(localized: "Home")
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
         window.toolbarStyle = .unified
         window.setContentSize(NSSize(width: 1000, height: 620))
@@ -240,6 +246,10 @@ final class BrowserWindowController {
         if let initialArchiveURL {
             Task {
                 await viewModel.openArchive(at: initialArchiveURL)
+            }
+        } else if let initialDirectoryURL {
+            Task {
+                await viewModel.openLocalDirectory(initialDirectoryURL)
             }
         }
 
@@ -341,6 +351,10 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
         NSUpdateDynamicServices()
         AppIdleQuitCoordinator.shared.startObserving()
 
+        if handleUITestingLaunchArguments() {
+            return
+        }
+
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
             Task { @MainActor in
                 guard let self, !self.handledExternalLaunchAction else { return }
@@ -355,6 +369,68 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
             }
         }
     }
+
+    @MainActor
+    private func handleUITestingLaunchArguments() -> Bool {
+        let args = ProcessInfo.processInfo.arguments
+        guard args.contains("--uitesting") else { return false }
+
+        handledExternalLaunchAction = true
+        AppIdleQuitCoordinator.shared.cancelPendingTermination()
+        UserDefaults.standard.set(false, forKey: AppPreferences.quitWhenIdleEnabled)
+        UserDefaults.standard.set(true, forKey: "hasDismissedFinderOnboarding")
+        UserDefaults.standard.set(false, forKey: AppPreferences.revealOutputInFinder)
+
+        func argumentValue(after flag: String) -> String? {
+            guard let idx = args.firstIndex(of: flag), idx + 1 < args.count else { return nil }
+            return args[idx + 1]
+        }
+
+        if let dirPath = argumentValue(after: "--uitesting-dir") {
+            let dirURL = URL(fileURLWithPath: dirPath, isDirectory: true)
+            BrowserWindowController.shared.openNewWindow(initialDirectoryURL: dirURL)
+            return true
+        }
+
+        if let archivePath = argumentValue(after: "--uitesting-open") {
+            let archiveURL = URL(fileURLWithPath: archivePath)
+            BrowserWindowController.shared.openNewWindow(initialArchiveURL: archiveURL)
+            return true
+        }
+
+        if let compressPath = argumentValue(after: "--uitesting-compress") {
+            let sourceURL = URL(fileURLWithPath: compressPath)
+            if let request = try? CompressionRequest.makeDefault(for: [sourceURL]) {
+                CompressionWindowController.shared.presentOptions(request: request)
+            }
+            return true
+        }
+
+        if let convertPath = argumentValue(after: "--uitesting-convert") {
+            let archiveURL = URL(fileURLWithPath: convertPath)
+            ArchiveConversionWindowController.shared.present(archiveURLs: [archiveURL])
+            return true
+        }
+
+        if args.contains("--uitesting-settings") {
+            let hosting = NSHostingController(rootView: FinderIntegrationSettingsView())
+            let window = NSWindow(contentViewController: hosting)
+            window.title = String(localized: "Settings")
+            window.styleMask = [.titled, .closable]
+            window.setContentSize(NSSize(width: 540, height: 340))
+            window.center()
+            NSApplication.shared.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+            Self.uiTestSettingsWindow = window
+            return true
+        }
+
+        BrowserWindowController.shared.openNewWindow()
+        return true
+    }
+
+    @MainActor
+    private static var uiTestSettingsWindow: NSWindow?
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         AppIdleQuitCoordinator.shared.cancelPendingTermination()

@@ -271,3 +271,34 @@ targets:
         script: |
           "${SRCROOT}/scripts/bundle-quicklook-frameworks.sh"
         basedOnDependencyAnalysis: false
+
+  CrateLoomUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: UITests/Sources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.crateloom.app.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "6.0"
+        ARCHS: arm64
+        ONLY_ACTIVE_ARCH: YES
+        TEST_TARGET_NAME: CrateLoom
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
+    dependencies:
+      - target: CrateLoom
+
+schemes:
+  CrateLoom:
+    build:
+      targets:
+        CrateLoom: all
+        CrateLoomUITests: [test]
+    test:
+      config: Debug
+      targets:
+        - CrateLoomUITests

@@ -316,6 +316,7 @@ private struct ArchiveConversionView: View {
                         .buttonStyle(BrandPrimaryButtonStyle())
                         .keyboardShortcut(.defaultAction)
                         .disabled(validationError != nil)
+                        .accessibilityIdentifier(AccessibilityID.convertSubmitButton)
                     }
                     .padding(.horizontal, CrateLoomTheme.windowPadding)
                     .padding(.vertical, 12)

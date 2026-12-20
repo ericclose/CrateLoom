@@ -105,6 +105,7 @@ struct FinderIntegrationSettingsView: View {
                 }
         }
         .frame(width: 540, height: 340)
+        .accessibilityIdentifier(AccessibilityID.settingsTabView)
         .onAppear {
             status.refresh()
             refreshPreviewCacheSize()

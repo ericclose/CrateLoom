@@ -375,6 +375,7 @@ struct CompressionRequestSheet: View {
                 .buttonStyle(BrandPrimaryButtonStyle())
                 .keyboardShortcut(.defaultAction)
                 .disabled(!viewModel.canStart)
+                .accessibilityIdentifier(AccessibilityID.compressSubmitButton)
             }
         }
     }

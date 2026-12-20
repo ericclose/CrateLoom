@@ -120,6 +120,7 @@ private struct ArchiveEntriesNSTableView: NSViewRepresentable {
         tableView.allowsEmptySelection = true
         tableView.allowsColumnReordering = false
         tableView.allowsColumnResizing = true
+        tableView.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
         tableView.rowHeight = 26
         tableView.intercellSpacing = NSSize(width: 8, height: 2)
         tableView.setDraggingSourceOperationMask(.copy, forLocal: false)
@@ -128,29 +129,29 @@ private struct ArchiveEntriesNSTableView: NSViewRepresentable {
 
         let nameColumn = NSTableColumn(identifier: ColumnID.name)
         nameColumn.title = String(localized: "Name")
-        nameColumn.width = 360
-        nameColumn.minWidth = 220
+        nameColumn.width = 240
+        nameColumn.minWidth = 160
         nameColumn.resizingMask = [.autoresizingMask, .userResizingMask]
         nameColumn.sortDescriptorPrototype = NSSortDescriptor(key: SortKey.name, ascending: true)
 
         let sizeColumn = NSTableColumn(identifier: ColumnID.size)
         sizeColumn.title = String(localized: "Size")
-        sizeColumn.width = 100
-        sizeColumn.minWidth = 80
+        sizeColumn.width = 86
+        sizeColumn.minWidth = 72
         sizeColumn.headerCell.alignment = .right
         sizeColumn.sortDescriptorPrototype = NSSortDescriptor(key: SortKey.size, ascending: true)
 
         let compressedColumn = NSTableColumn(identifier: ColumnID.compressed)
         compressedColumn.title = String(localized: "Compressed")
-        compressedColumn.width = 100
-        compressedColumn.minWidth = 80
+        compressedColumn.width = 90
+        compressedColumn.minWidth = 76
         compressedColumn.headerCell.alignment = .right
         compressedColumn.sortDescriptorPrototype = NSSortDescriptor(key: SortKey.compressed, ascending: true)
 
         let modifiedColumn = NSTableColumn(identifier: ColumnID.modified)
         modifiedColumn.title = String(localized: "Modified")
-        modifiedColumn.width = 170
-        modifiedColumn.minWidth = 130
+        modifiedColumn.width = 140
+        modifiedColumn.minWidth = 120
         modifiedColumn.sortDescriptorPrototype = NSSortDescriptor(key: SortKey.modified, ascending: true)
 
         tableView.addTableColumn(nameColumn)
