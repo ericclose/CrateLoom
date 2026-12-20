@@ -47,7 +47,8 @@ jobs:
 
       - name: Install build tools (XcodeGen, Zstandard) and pinned 7-Zip
         run: |
-          brew install xcodegen zstd
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+          command -v zstd >/dev/null 2>&1 || brew install zstd
           source scripts/7zz-pin.env
           TARBALL="${RUNNER_TEMP}/7zz-mac.tar.xz"
           EXTRACT_DIR="${RUNNER_TEMP}/7zz-pinned"

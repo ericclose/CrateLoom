@@ -283,11 +283,15 @@ final class CrateLoomE2ETests: XCTestCase {
     }
 
     private func runSevenZip(_ arguments: [String], currentDirectory: URL? = nil) throws {
-        let candidates = [
+        var candidates: [String] = []
+        if let envPath = ProcessInfo.processInfo.environment["SEVENZIP_SOURCE"], !envPath.isEmpty {
+            candidates.append(envPath)
+        }
+        candidates.append(contentsOf: [
             "/opt/homebrew/opt/sevenzip/libexec/7zz",
             "/opt/homebrew/bin/7zz",
             "/usr/local/bin/7zz",
-        ]
+        ])
         guard let binary = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
             throw XCTSkip("7zz helper not found for UI test fixture generation")
         }

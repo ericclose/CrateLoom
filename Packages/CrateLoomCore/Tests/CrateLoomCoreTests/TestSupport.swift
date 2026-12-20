@@ -3,11 +3,15 @@ import zlib
 
 enum TestSupport {
     static func locateSevenZip() throws -> URL {
-        let candidates = [
+        var candidates: [String] = []
+        if let envPath = ProcessInfo.processInfo.environment["SEVENZIP_SOURCE"], !envPath.isEmpty {
+            candidates.append(envPath)
+        }
+        candidates.append(contentsOf: [
             "/opt/homebrew/opt/sevenzip/libexec/7zz",
             "/opt/homebrew/bin/7zz",
             "/usr/local/bin/7zz",
-        ]
+        ])
         for path in candidates where FileManager.default.isExecutableFile(atPath: path) {
             return URL(fileURLWithPath: path)
         }
@@ -15,11 +19,15 @@ enum TestSupport {
     }
 
     static func locateZstd() throws -> URL {
-        let candidates = [
+        var candidates: [String] = []
+        if let envPath = ProcessInfo.processInfo.environment["ZSTD_SOURCE"], !envPath.isEmpty {
+            candidates.append(envPath)
+        }
+        candidates.append(contentsOf: [
             "/opt/homebrew/opt/zstd/bin/zstd",
             "/opt/homebrew/bin/zstd",
             "/usr/local/bin/zstd",
-        ]
+        ])
         for path in candidates where FileManager.default.isExecutableFile(atPath: path) {
             return URL(fileURLWithPath: path)
         }
