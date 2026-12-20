@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 struct SevenZipProcessResult: Sendable {
@@ -34,6 +35,10 @@ enum SevenZipRunner {
             throw ArchiveEngineError.zstdNotFound(resolvedSecondURL)
         }
 
+        let pauseController = OperationPauseController.current
+        if let pauseController {
+            await pauseController.waitIfPaused()
+        }
         try Task.checkCancellation()
 
         let firstBox = LockedProcessBox()
@@ -112,7 +117,9 @@ enum SevenZipRunner {
                         return
                     }
                     try first.run()
+                    pauseController?.register(first)
                     try second.run()
+                    pauseController?.register(second)
                     try? bridgePipe.fileHandleForWriting.close()
                     try? bridgePipe.fileHandleForReading.close()
                     if firstBox.isCancelled {
@@ -120,10 +127,20 @@ enum SevenZipRunner {
                         secondBox.cancelAndTerminate()
                     }
                 } catch {
+                    pauseController?.unregister(first)
+                    pauseController?.unregister(second)
                     firstStderrPipe.fileHandleForReading.readabilityHandler = nil
                     secondStdoutPipe.fileHandleForReading.readabilityHandler = nil
-                    if first.isRunning { first.terminate() }
-                    if second.isRunning { second.terminate() }
+                    if first.isRunning {
+                        let pid = first.processIdentifier
+                        if pid > 0 { kill(pid, SIGCONT) }
+                        first.terminate()
+                    }
+                    if second.isRunning {
+                        let pid = second.processIdentifier
+                        if pid > 0 { kill(pid, SIGCONT) }
+                        second.terminate()
+                    }
                     try? bridgePipe.fileHandleForWriting.close()
                     try? bridgePipe.fileHandleForReading.close()
                     continuation.resume(throwing: error)
@@ -131,6 +148,8 @@ enum SevenZipRunner {
                 }
 
                 processGroup.notify(queue: .global(qos: .userInitiated)) {
+                    pauseController?.unregister(first)
+                    pauseController?.unregister(second)
                     readGroup.notify(queue: .global(qos: .userInitiated)) {
                         if firstBox.isCancelled || secondBox.isCancelled {
                             continuation.resume(throwing: CancellationError())
@@ -164,6 +183,10 @@ enum SevenZipRunner {
             throw ArchiveEngineError.sevenZipNotFound(executableURL)
         }
 
+        let pauseController = OperationPauseController.current
+        if let pauseController {
+            await pauseController.waitIfPaused()
+        }
         try Task.checkCancellation()
 
         let processBox = LockedProcessBox()
@@ -215,6 +238,7 @@ enum SevenZipRunner {
                 }
 
                 process.terminationHandler = { proc in
+                    pauseController?.unregister(proc)
                     readGroup.notify(queue: .global(qos: .userInitiated)) {
                         if processBox.isCancelled {
                             continuation.resume(throwing: CancellationError())
@@ -242,11 +266,15 @@ enum SevenZipRunner {
                         return
                     }
                     try process.run()
+                    pauseController?.register(process)
                     // Handle cancellation that raced between setAndCheckCancelled and process.run()
                     if processBox.isCancelled, process.isRunning {
+                        let pid = process.processIdentifier
+                        if pid > 0 { kill(pid, SIGCONT) }
                         process.terminate()
                     }
                 } catch {
+                    pauseController?.unregister(process)
                     teardownPipes()
                     continuation.resume(throwing: error)
                 }
@@ -313,6 +341,10 @@ private final class LockedProcessBox: @unchecked Sendable {
         let running = process
         lock.unlock()
         if let running, running.isRunning {
+            let pid = running.processIdentifier
+            if pid > 0 {
+                kill(pid, SIGCONT)
+            }
             running.terminate()
         }
     }

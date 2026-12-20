@@ -342,13 +342,15 @@ extension ArchiveBrowserViewModel {
         if let start = operationStartDate {
             operationThroughputEstimator.update(
                 percentage: update.percentage,
-                elapsedSeconds: Date().timeIntervalSince(start)
+                elapsedSeconds: operationPauseController.activeElapsedSeconds(since: start)
             )
         }
     }
 
     func setOperationExpectedBytes(_ bytes: UInt64) {
-        operationStartDate = Date()
+        let now = Date()
+        operationStartDate = now
+        operationPauseController.resetElapsedClock(at: now)
         operationThroughputEstimator = ThroughputEstimator(totalBytes: bytes)
     }
 
@@ -357,6 +359,9 @@ extension ArchiveBrowserViewModel {
         expectedBytes: UInt64 = 0,
         _ operation: @escaping @MainActor () async -> Void
     ) {
+        let controller = OperationPauseController()
+        operationPauseController = controller
+        isOperationPaused = false
         isBusy = true
         busyLabel = label
         errorMessage = nil
@@ -366,6 +371,7 @@ extension ArchiveBrowserViewModel {
         activeOperationTask = Task {
             defer {
                 isBusy = false
+                isOperationPaused = false
                 busyLabel = ""
                 operationStartDate = nil
                 operationThroughputEstimator = ThroughputEstimator(totalBytes: 0)
@@ -373,7 +379,9 @@ extension ArchiveBrowserViewModel {
                 drainAutoWritebackIfNeeded()
                 AppIdleQuitCoordinator.shared.evaluate()
             }
-            await operation()
+            await OperationPauseController.withController(controller) {
+                await operation()
+            }
         }
     }
 

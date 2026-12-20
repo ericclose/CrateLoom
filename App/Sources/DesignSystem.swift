@@ -233,20 +233,29 @@ struct StatusPillBadge: View {
     }
 }
 
-/// Unified modern progress card combining a branded progress bar, status subtitle, throughput/ETA metrics, and percentage.
+/// Unified modern progress card combining a branded progress bar, status subtitle, throughput/ETA metrics, percentage, and optional Paused badge.
 struct ModernProgressCard: View {
     let statusText: String
     let percentage: Int
     let startDate: Date?
     let estimator: ThroughputEstimator
+    var pauseController: OperationPauseController? = nil
+    var isPaused: Bool = false
 
     var body: some View {
         ModernCard {
             VStack(alignment: .leading, spacing: 8) {
                 ProgressView(value: Double(percentage), total: 100)
-                    .tint(CrateLoomTheme.brandPrimary)
+                    .tint(isPaused ? .orange : CrateLoomTheme.brandPrimary)
 
                 HStack(spacing: 10) {
+                    if isPaused {
+                        StatusPillBadge(
+                            String(localized: "Paused"),
+                            systemImage: "pause.fill",
+                            color: .orange
+                        )
+                    }
                     Text(statusText)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -257,12 +266,14 @@ struct ModernProgressCard: View {
                         ProgressMetricsText(
                             startDate: startDate,
                             percentage: percentage,
-                            estimator: estimator
+                            estimator: estimator,
+                            pauseController: pauseController,
+                            isPaused: isPaused
                         )
                     }
                     Text("\(percentage)%")
                         .font(.caption.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(CrateLoomTheme.brandPrimary)
+                        .foregroundStyle(isPaused ? .orange : CrateLoomTheme.brandPrimary)
                         .layoutPriority(1)
                 }
             }

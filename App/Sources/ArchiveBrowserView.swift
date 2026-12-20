@@ -495,7 +495,15 @@ struct ArchiveBrowserView: View {
                 Divider()
                 HStack(spacing: 12) {
                     ProgressView(value: Double(viewModel.operationProgress.percentage), total: 100)
+                        .tint(viewModel.isOperationPaused ? .orange : CrateLoomTheme.brandPrimary)
                         .frame(width: 180)
+                    if viewModel.isOperationPaused {
+                        StatusPillBadge(
+                            String(localized: "Paused"),
+                            systemImage: "pause.fill",
+                            color: .orange
+                        )
+                    }
                     Text(viewModel.operationProgress.currentEntry ?? viewModel.busyLabel)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -506,13 +514,19 @@ struct ArchiveBrowserView: View {
                         ProgressMetricsText(
                             startDate: startDate,
                             percentage: viewModel.operationProgress.percentage,
-                            estimator: viewModel.operationThroughputEstimator
+                            estimator: viewModel.operationThroughputEstimator,
+                            pauseController: viewModel.operationPauseController,
+                            isPaused: viewModel.isOperationPaused
                         )
                     }
                     Text("\(viewModel.operationProgress.percentage)%")
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(viewModel.isOperationPaused ? .orange : .secondary)
                         .layoutPriority(1)
+                    Button(viewModel.isOperationPaused ? String(localized: "Resume") : String(localized: "Pause")) {
+                        viewModel.toggleOperationPause()
+                    }
+                    .controlSize(.small)
                     Button("Cancel") {
                         viewModel.cancelActiveOperation()
                     }

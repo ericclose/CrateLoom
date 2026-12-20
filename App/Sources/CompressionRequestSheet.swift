@@ -62,7 +62,9 @@ struct CompressionRequestSheet: View {
                                 ?? String(localized: "Preparing…"),
                             percentage: viewModel.progress.percentage,
                             startDate: viewModel.compressionStartDate,
-                            estimator: viewModel.throughputEstimator
+                            estimator: viewModel.throughputEstimator,
+                            pauseController: viewModel.pauseController,
+                            isPaused: viewModel.isPaused
                         )
                     }
 
@@ -351,6 +353,9 @@ struct CompressionRequestSheet: View {
         HStack {
             Spacer()
             if viewModel.isCompressing {
+                Button(viewModel.isPaused ? String(localized: "Resume") : String(localized: "Pause")) {
+                    viewModel.togglePause()
+                }
                 Button("Cancel", role: .cancel) {
                     viewModel.cancelCompression()
                 }
@@ -524,6 +529,8 @@ private struct StandaloneQuickCompressionView: View {
     @State private var startDate = Date()
     @State private var throughputEstimator = ThroughputEstimator(totalBytes: 0)
     @State private var errorMessage: String?
+    @State private var pauseController = OperationPauseController()
+    @State private var isPaused = false
 
     private var archiveFilename: String {
         "\(request.archiveName).\(request.format.fileExtension)"
@@ -577,13 +584,30 @@ private struct StandaloneQuickCompressionView: View {
                         statusText: progress.currentEntry ?? sourceSummary,
                         percentage: progress.percentage,
                         startDate: startDate,
-                        estimator: throughputEstimator
+                        estimator: throughputEstimator,
+                        pauseController: pauseController,
+                        isPaused: isPaused
                     )
 
-                    HStack {
+                    HStack(spacing: 8) {
                         Spacer()
-                        Button("Cancel", role: .cancel, action: onClose)
-                            .controlSize(.small)
+                        Button(isPaused ? String(localized: "Resume") : String(localized: "Pause")) {
+                            if isPaused {
+                                pauseController.resume()
+                                isPaused = false
+                            } else {
+                                pauseController.pause()
+                                isPaused = true
+                            }
+                        }
+                        .controlSize(.small)
+
+                        Button("Cancel", role: .cancel) {
+                            pauseController.resumeAllForCancellation()
+                            isPaused = false
+                            onClose()
+                        }
+                        .controlSize(.small)
                     }
                 }
                 .padding(CrateLoomTheme.windowPadding)
@@ -592,29 +616,35 @@ private struct StandaloneQuickCompressionView: View {
         }
         .background(CrateLoomTheme.canvasBackground)
         .task {
-            let totalBytes = await ThroughputEstimator.computeTotalByteSize(of: request.sources)
-            guard !Task.isCancelled else { return }
-            startDate = Date()
-            throughputEstimator = ThroughputEstimator(totalBytes: totalBytes)
-            do {
-                let sevenZipURL = try ArchiveEngine.resolveSevenZipURL()
-                let zstdURL = try? ArchiveEngine.resolveZstdURL()
-                let engine = ArchiveEngine(sevenZipURL: sevenZipURL, zstdURL: zstdURL)
-                let createdURL = try await engine.compress(request) { update in
-                    Task { @MainActor in
-                        progress = update
-                        throughputEstimator.update(
-                            percentage: update.percentage,
-                            elapsedSeconds: Date().timeIntervalSince(startDate)
-                        )
+            await OperationPauseController.withController(pauseController) {
+                let totalBytes = await ThroughputEstimator.computeTotalByteSize(of: request.sources)
+                guard !Task.isCancelled else { return }
+                startDate = Date()
+                pauseController.resetElapsedClock(at: startDate)
+                throughputEstimator = ThroughputEstimator(totalBytes: totalBytes)
+                do {
+                    let sevenZipURL = try ArchiveEngine.resolveSevenZipURL()
+                    let zstdURL = try? ArchiveEngine.resolveZstdURL()
+                    let engine = ArchiveEngine(sevenZipURL: sevenZipURL, zstdURL: zstdURL)
+                    let createdURL = try await engine.compress(request) { update in
+                        Task { @MainActor in
+                            progress = update
+                            throughputEstimator.update(
+                                percentage: update.percentage,
+                                elapsedSeconds: pauseController.activeElapsedSeconds(since: startDate)
+                            )
+                        }
                     }
+                    onComplete(createdURL)
+                } catch is CancellationError {
+                    // Closed by user
+                } catch {
+                    errorMessage = error.localizedDescription
                 }
-                onComplete(createdURL)
-            } catch is CancellationError {
-                // Closed by user
-            } catch {
-                errorMessage = error.localizedDescription
             }
+        }
+        .onDisappear {
+            pauseController.resumeAllForCancellation()
         }
     }
 }

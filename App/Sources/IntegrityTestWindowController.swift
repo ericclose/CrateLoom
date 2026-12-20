@@ -163,6 +163,8 @@ private struct StandaloneIntegrityTestView: View {
     @State private var currentArchiveName: String?
     @State private var passwordPrompt: PasswordPromptState?
     @State private var errorMessage: String?
+    @State private var pauseController = OperationPauseController()
+    @State private var isPaused = false
 
     private var headerTitle: String {
         if archiveURLs.count == 1, let first = archiveURLs.first {
@@ -216,15 +218,26 @@ private struct StandaloneIntegrityTestView: View {
                         statusText: subtitle,
                         percentage: progress.percentage,
                         startDate: startDate,
-                        estimator: throughputEstimator
+                        estimator: throughputEstimator,
+                        pauseController: pauseController,
+                        isPaused: isPaused
                     )
 
                     Spacer(minLength: 0)
 
-                    HStack {
+                    HStack(spacing: 8) {
                         Spacer()
-                        Button("Cancel", role: .cancel, action: onClose)
-                            .controlSize(.regular)
+                        Button(isPaused ? String(localized: "Resume") : String(localized: "Pause")) {
+                            togglePause()
+                        }
+                        .controlSize(.regular)
+
+                        Button("Cancel", role: .cancel) {
+                            pauseController.resumeAllForCancellation()
+                            isPaused = false
+                            onClose()
+                        }
+                        .controlSize(.regular)
                     }
                 }
                 .padding(CrateLoomTheme.windowPadding)
@@ -245,7 +258,22 @@ private struct StandaloneIntegrityTestView: View {
             )
         }
         .task {
-            await runIntegrityTests()
+            await OperationPauseController.withController(pauseController) {
+                await runIntegrityTests()
+            }
+        }
+        .onDisappear {
+            pauseController.resumeAllForCancellation()
+        }
+    }
+
+    private func togglePause() {
+        if isPaused {
+            pauseController.resume()
+            isPaused = false
+        } else {
+            pauseController.pause()
+            isPaused = true
         }
     }
 
@@ -290,6 +318,7 @@ private struct StandaloneIntegrityTestView: View {
             let token = UUID()
             progressToken = token
             startDate = Date()
+            pauseController.resetElapsedClock(at: startDate)
             progress = OperationProgress(percentage: 0)
             throughputEstimator = ThroughputEstimator(totalBytes: archiveBytes)
             do {
@@ -302,7 +331,7 @@ private struct StandaloneIntegrityTestView: View {
                             progress = update
                             throughputEstimator.update(
                                 percentage: update.percentage,
-                                elapsedSeconds: Date().timeIntervalSince(startDate)
+                                elapsedSeconds: pauseController.activeElapsedSeconds(since: startDate)
                             )
                         }
                     }

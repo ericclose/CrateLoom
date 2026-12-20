@@ -81,6 +81,8 @@ final class CompressionSheetViewModel: Identifiable {
     private var baseArchiveName: String
     private var hasCustomArchiveName = false
     private(set) var isCompressing = false
+    private(set) var isPaused = false
+    private(set) var pauseController = OperationPauseController()
     private(set) var progress = CompressionProgress(percentage: 0)
     private(set) var separateProgressLabel: String?
     private(set) var compressionStartDate: Date?
@@ -220,6 +222,10 @@ final class CompressionSheetViewModel: Identifiable {
         snapshot.splitVolumeSize = resolvedSplitVolumeSize
         snapshot.exclusionRules = request.format.isSingleFileStream ? [] : activeExclusionRules
 
+        let controller = OperationPauseController()
+        pauseController = controller
+        isPaused = false
+
         let runSeparate = isSeparateArchivesMode && canUseSeparateArchivesMode
         let makeProgressCallback: @MainActor (UInt64) -> (@Sendable (CompressionProgress) -> Void) = { [weak self] token in
             { [weak self] update in
@@ -229,7 +235,7 @@ final class CompressionSheetViewModel: Identifiable {
                     if let start = self.compressionStartDate {
                         self.throughputEstimator.update(
                             percentage: update.percentage,
-                            elapsedSeconds: Date().timeIntervalSince(start)
+                            elapsedSeconds: self.pauseController.activeElapsedSeconds(since: start)
                         )
                     }
                 }
@@ -238,41 +244,47 @@ final class CompressionSheetViewModel: Identifiable {
 
         let finalSnapshot = snapshot
         let task = Task { [engineProvider] () -> [URL] in
-            let engine = try engineProvider()
-            if runSeparate {
-                let items = try finalSnapshot.expandIntoSeparateRequests()
-                var created: [URL] = []
-                created.reserveCapacity(items.count)
-                for (index, itemRequest) in items.enumerated() {
+            try await OperationPauseController.withController(controller) {
+                let engine = try engineProvider()
+                if runSeparate {
+                    let items = try finalSnapshot.expandIntoSeparateRequests()
+                    var created: [URL] = []
+                    created.reserveCapacity(items.count)
+                    for (index, itemRequest) in items.enumerated() {
+                        try Task.checkCancellation()
+                        let itemBytes = await ThroughputEstimator.computeTotalByteSize(of: itemRequest.sources)
+                        try Task.checkCancellation()
+                        let label = String(localized: "Compressing \(index + 1) of \(items.count): \(itemRequest.outputURL.lastPathComponent)…")
+                        let progressCallback = await MainActor.run { () -> (@Sendable (CompressionProgress) -> Void) in
+                            self.progressGeneration &+= 1
+                            let token = self.progressGeneration
+                            self.separateProgressLabel = label
+                            self.progress = CompressionProgress(percentage: 0)
+                            let now = Date()
+                            self.compressionStartDate = now
+                            self.pauseController.resetElapsedClock(at: now)
+                            self.throughputEstimator = ThroughputEstimator(totalBytes: itemBytes)
+                            return makeProgressCallback(token)
+                        }
+                        let outputURL = try await engine.compress(itemRequest, onProgress: progressCallback)
+                        created.append(outputURL)
+                    }
+                    return created
+                } else {
+                    let totalBytes = await ThroughputEstimator.computeTotalByteSize(of: finalSnapshot.sources)
                     try Task.checkCancellation()
-                    let itemBytes = await ThroughputEstimator.computeTotalByteSize(of: itemRequest.sources)
-                    try Task.checkCancellation()
-                    let label = String(localized: "Compressing \(index + 1) of \(items.count): \(itemRequest.outputURL.lastPathComponent)…")
                     let progressCallback = await MainActor.run { () -> (@Sendable (CompressionProgress) -> Void) in
                         self.progressGeneration &+= 1
                         let token = self.progressGeneration
-                        self.separateProgressLabel = label
-                        self.progress = CompressionProgress(percentage: 0)
-                        self.compressionStartDate = Date()
-                        self.throughputEstimator = ThroughputEstimator(totalBytes: itemBytes)
+                        let now = Date()
+                        self.compressionStartDate = now
+                        self.pauseController.resetElapsedClock(at: now)
+                        self.throughputEstimator = ThroughputEstimator(totalBytes: totalBytes)
                         return makeProgressCallback(token)
                     }
-                    let outputURL = try await engine.compress(itemRequest, onProgress: progressCallback)
-                    created.append(outputURL)
+                    let outputURL = try await engine.compress(finalSnapshot, onProgress: progressCallback)
+                    return [outputURL]
                 }
-                return created
-            } else {
-                let totalBytes = await ThroughputEstimator.computeTotalByteSize(of: finalSnapshot.sources)
-                try Task.checkCancellation()
-                let progressCallback = await MainActor.run { () -> (@Sendable (CompressionProgress) -> Void) in
-                    self.progressGeneration &+= 1
-                    let token = self.progressGeneration
-                    self.compressionStartDate = Date()
-                    self.throughputEstimator = ThroughputEstimator(totalBytes: totalBytes)
-                    return makeProgressCallback(token)
-                }
-                let outputURL = try await engine.compress(finalSnapshot, onProgress: progressCallback)
-                return [outputURL]
             }
         }
         activeTask = task
@@ -280,6 +292,7 @@ final class CompressionSheetViewModel: Identifiable {
         Task {
             defer {
                 isCompressing = false
+                isPaused = false
                 separateProgressLabel = nil
                 compressionStartDate = nil
                 throughputEstimator = ThroughputEstimator(totalBytes: 0)
@@ -298,7 +311,20 @@ final class CompressionSheetViewModel: Identifiable {
         }
     }
 
+    func togglePause() {
+        guard isCompressing else { return }
+        if isPaused {
+            pauseController.resume()
+            isPaused = false
+        } else {
+            pauseController.pause()
+            isPaused = true
+        }
+    }
+
     func cancelCompression() {
+        pauseController.resumeAllForCancellation()
+        isPaused = false
         activeTask?.cancel()
     }
 

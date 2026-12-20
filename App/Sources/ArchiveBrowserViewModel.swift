@@ -28,6 +28,8 @@ final class ArchiveBrowserViewModel {
     private(set) var isLoading = false
     private(set) var isUnlocking = false
     var isBusy = false
+    var isOperationPaused = false
+    var operationPauseController = OperationPauseController()
     var busyLabel = ""
     var operationProgress = OperationProgress(percentage: 0)
     var operationStartDate: Date?
@@ -843,12 +845,27 @@ final class ArchiveBrowserViewModel {
         pendingModifiedEdits = []
     }
 
+    func toggleOperationPause() {
+        guard isBusy else { return }
+        if isOperationPaused {
+            operationPauseController.resume()
+            isOperationPaused = false
+        } else {
+            operationPauseController.pause()
+            isOperationPaused = true
+        }
+    }
+
     func cancelActiveOperation() {
+        operationPauseController.resumeAllForCancellation()
+        isOperationPaused = false
         activeOperationTask?.cancel()
     }
 
     func closeSession() {
         navigationGeneration &+= 1
+        operationPauseController.resumeAllForCancellation()
+        isOperationPaused = false
         activeOperationTask?.cancel()
         activeOperationTask = nil
         localListingTask?.cancel()

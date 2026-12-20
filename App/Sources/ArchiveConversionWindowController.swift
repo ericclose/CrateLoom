@@ -105,6 +105,8 @@ private struct ArchiveConversionView: View {
     @State private var progressToken = UUID()
     @State private var passwordPrompt: PasswordPromptState?
     @State private var errorMessage: String?
+    @State private var pauseController = OperationPauseController()
+    @State private var isPaused = false
 
     init(
         archiveURLs: [URL],
@@ -191,14 +193,22 @@ private struct ArchiveConversionView: View {
                         statusText: progress.currentEntry ?? currentArchiveName ?? "",
                         percentage: progress.percentage,
                         startDate: startDate,
-                        estimator: throughputEstimator
+                        estimator: throughputEstimator,
+                        pauseController: pauseController,
+                        isPaused: isPaused
                     )
 
                     Spacer(minLength: 0)
 
-                    HStack {
+                    HStack(spacing: 8) {
                         Spacer()
+                        Button(isPaused ? String(localized: "Resume") : String(localized: "Pause")) {
+                            togglePause()
+                        }
+
                         Button("Cancel", role: .cancel) {
+                            pauseController.resumeAllForCancellation()
+                            isPaused = false
                             conversionTask?.cancel()
                             onClose()
                         }
@@ -326,7 +336,18 @@ private struct ArchiveConversionView: View {
             )
         }
         .onDisappear {
+            pauseController.resumeAllForCancellation()
             conversionTask?.cancel()
+        }
+    }
+
+    private func togglePause() {
+        if isPaused {
+            pauseController.resume()
+            isPaused = false
+        } else {
+            pauseController.pause()
+            isPaused = true
         }
     }
 
@@ -350,7 +371,9 @@ private struct ArchiveConversionView: View {
             : nil
 
         conversionTask = Task {
-            await runConversion(targetEncryption: targetEncryption)
+            await OperationPauseController.withController(pauseController) {
+                await runConversion(targetEncryption: targetEncryption)
+            }
         }
     }
 
@@ -406,6 +429,7 @@ private struct ArchiveConversionView: View {
             let token = UUID()
             progressToken = token
             startDate = Date()
+            pauseController.resetElapsedClock(at: startDate)
             progress = OperationProgress(percentage: 0)
             throughputEstimator = ThroughputEstimator(totalBytes: expectedBytes)
 
@@ -426,7 +450,7 @@ private struct ArchiveConversionView: View {
                         progress = update
                         throughputEstimator.update(
                             percentage: update.percentage,
-                            elapsedSeconds: Date().timeIntervalSince(startDate)
+                            elapsedSeconds: pauseController.activeElapsedSeconds(since: startDate)
                         )
                     }
                 }
