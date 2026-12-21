@@ -51,6 +51,10 @@ struct ArchiveBrowserView: View {
         viewModel.localItems(for: localSelection)
     }
 
+    private var selectedLocalArchives: [LocalFileItem] {
+        selectedLocalItems.filter(\.isArchive)
+    }
+
     private var trimmedSearchQuery: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -436,6 +440,71 @@ struct ArchiveBrowserView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
                 .background(.bar)
+            }
+
+            if let contents = viewModel.contents {
+                BrowserActionDock(
+                    mode: .archive(
+                        contents: contents,
+                        selection: archiveSelection,
+                        previewableEntry: viewModel.previewableEntry(for: archiveSelection),
+                        isBusy: viewModel.isBusy,
+                        onExtractAll: {
+                            viewModel.presentExtractAllPanel()
+                        },
+                        onExtractSelected: {
+                            viewModel.presentExtractSelectedPanel(entryIDs: archiveSelection)
+                        },
+                        onPreview: { entry in
+                            Task { await viewModel.previewEntry(entry) }
+                        },
+                        onTest: {
+                            viewModel.testCurrentArchive()
+                        },
+                        onAddFiles: {
+                            viewModel.presentAddFilesPanel(targetDirectory: viewModel.currentArchiveDirectoryPath)
+                        }
+                    )
+                )
+            } else {
+                BrowserActionDock(
+                    mode: .local(
+                        selectedItems: selectedLocalItems,
+                        selectedArchives: selectedLocalArchives,
+                        isBusy: viewModel.isBusy,
+                        onCompress: {
+                            if selectedLocalItems.isEmpty {
+                                presentCompressPanel()
+                            } else {
+                                presentCompressionSheet(for: selectedLocalItems.map(\.url))
+                            }
+                        },
+                        onExtractHere: {
+                            ExtractionWindowController.shared.present(
+                                archiveURLs: selectedLocalArchives.map(\.url),
+                                promptForDestination: false,
+                                strategy: .smart
+                            )
+                        },
+                        onExtractTo: {
+                            ExtractionWindowController.shared.present(
+                                archiveURLs: selectedLocalArchives.map(\.url),
+                                promptForDestination: true,
+                                strategy: .smart
+                            )
+                        },
+                        onTestArchives: {
+                            IntegrityTestWindowController.shared.present(
+                                archiveURLs: selectedLocalArchives.map(\.url)
+                            )
+                        },
+                        onConvertArchives: {
+                            ArchiveConversionWindowController.shared.present(
+                                archiveURLs: selectedLocalArchives.map(\.url)
+                            )
+                        }
+                    )
+                )
             }
 
             Divider()
