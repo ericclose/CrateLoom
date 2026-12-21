@@ -45,4 +45,9 @@ enum AccessibilityID {
     static let onboardingFinishButton = "OnboardingFinishButton"
     static let onboardingSkipButton = "OnboardingSkipButton"
     static let onboardingExternalStorageToggle = "OnboardingExternalStorageToggle"
+    static let settingsFileProviderHelpButton = "SettingsFileProviderHelpButton"
+    static let settingsQuickLookHelpButton = "SettingsQuickLookHelpButton"
+    static let settingsExternalStorageToggle = "SettingsExternalStorageToggle"
+    static let settingsShowWelcomeGuideButton = "SettingsShowWelcomeGuideButton"
+    static let settingsLanguagePicker = "SettingsLanguagePicker"
 }

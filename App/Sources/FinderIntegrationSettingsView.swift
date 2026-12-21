@@ -110,12 +110,16 @@ struct FinderIntegrationSettingsView: View {
     @State private var status = FinderExtensionStatus.shared
     @State private var appearanceManager = AppAppearanceManager.shared
     @State private var previewCacheBytes: UInt64 = 0
+    @State private var activeGuideFocus: ExtensionGuideFocus?
+    @State private var selectedLanguage: AppLanguagePreference = AppLanguageStore().language
+    @State private var initialLanguage: AppLanguagePreference = AppLanguageStore().language
 
     @AppStorage(AppPreferences.autoWritebackEnabled) private var autoWritebackEnabled = false
     @AppStorage(AppPreferences.quitWhenIdleEnabled) private var quitWhenIdleEnabled = true
     @AppStorage(AppPreferences.moveSourceToTrashAfterExtraction) private var moveSourceToTrashAfterExtraction = false
     @AppStorage(AppPreferences.revealOutputInFinder) private var revealOutputInFinder = true
     @AppStorage(AppPreferences.progressHUDKeepOnTop) private var progressHUDKeepOnTop = true
+    @AppStorage(AppPreferences.finderContextMenusOnExternalStorage) private var finderContextMenusOnExternalStorage = true
 
     var body: some View {
         HStack(spacing: 0) {
@@ -142,6 +146,18 @@ struct FinderIntegrationSettingsView: View {
         }
         .onChange(of: quitWhenIdleEnabled) { _, _ in
             AppIdleQuitCoordinator.shared.evaluate()
+        }
+        .sheet(item: $activeGuideFocus) { focus in
+            ExtensionSetupGuideView(
+                focus: focus,
+                presentation: .sheet,
+                onOpenSystemSettings: {
+                    status.openSystemSettings()
+                },
+                onDismiss: {
+                    activeGuideFocus = nil
+                }
+            )
         }
     }
 
@@ -241,6 +257,47 @@ struct FinderIntegrationSettingsView: View {
                 .padding(14)
             }
 
+            SettingsGroupSection(title: "Language") {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("App Language")
+                                .font(.body.weight(.medium))
+                            Text("Follow macOS system language or choose a dedicated language for CrateLoom.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Spacer(minLength: 10)
+
+                        Picker("App Language", selection: $selectedLanguage) {
+                            Text("System Default").tag(AppLanguagePreference.system)
+                            Text("English").tag(AppLanguagePreference.english)
+                            Text("简体中文").tag(AppLanguagePreference.simplifiedChinese)
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .frame(width: 150)
+                        .accessibilityIdentifier(AccessibilityID.settingsLanguagePicker)
+                        .onChange(of: selectedLanguage) { _, newValue in
+                            AppLanguageStore().language = newValue
+                        }
+                    }
+
+                    if selectedLanguage != initialLanguage {
+                        HStack(spacing: 6) {
+                            Image(systemName: "info.circle.fill")
+                                .font(.caption)
+                                .foregroundStyle(CrateLoomTheme.brandPrimary)
+                            Text("Relaunch CrateLoom to apply the new language everywhere.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .padding(14)
+            }
+
             SettingsGroupSection(title: "Progress HUD") {
                 SettingsToggleRow(
                     title: "Keep Progress HUD on top",
@@ -263,6 +320,27 @@ struct FinderIntegrationSettingsView: View {
                     subtitle: "Automatically quit CrateLoom after a 3-second grace period once all windows are closed and no background tasks are running.",
                     isOn: $quitWhenIdleEnabled
                 )
+            }
+
+            SettingsGroupSection(title: "Onboarding") {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Welcome & Setup Guide")
+                            .font(.body.weight(.medium))
+                        Text("Replay the first-launch wizard to review extension setup, appearance, and language preferences.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer(minLength: 10)
+
+                    Button("Show Welcome Guide…") {
+                        OnboardingWindowController.shared.present(isReplay: true)
+                    }
+                    .buttonStyle(CapsuleSecondaryButtonStyle())
+                    .accessibilityIdentifier(AccessibilityID.settingsShowWelcomeGuideButton)
+                }
+                .padding(14)
             }
         }
     }
@@ -293,26 +371,29 @@ struct FinderIntegrationSettingsView: View {
 
     private var finderIntegrationSection: some View {
         VStack(alignment: .leading, spacing: 18) {
-            SettingsGroupSection(title: "Finder Right-Click Integration") {
+            SettingsGroupSection(title: "System Extensions") {
                 VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Finder Sync Extension")
-                                .font(.body.weight(.medium))
-                            Text("Adds \"Compress with CrateLoom…\" to the top level of Finder's right-click menu.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 12)
-                        StatusPillBadge(
-                            status.isEnabled
-                                ? String(localized: "Enabled")
-                                : String(localized: "Disabled"),
-                            systemImage: status.isEnabled ? "checkmark.circle.fill" : "exclamationmark.circle.fill",
-                            color: status.isEnabled ? .green : .orange
-                        )
+                    extensionStatusRow(
+                        title: "File Provider (Finder Sync)",
+                        subtitle: "Adds top-level CrateLoom compression, extraction, and Checksum actions to Finder's right-click menu.",
+                        status: status.fileProviderStatus,
+                        helpAccessibilityID: AccessibilityID.settingsFileProviderHelpButton
+                    ) {
+                        activeGuideFocus = .fileProvider
                     }
-                    .padding(14)
+
+                    CrateLoomTheme.dividerHairline
+                        .frame(height: 0.5)
+                        .padding(.horizontal, 14)
+
+                    extensionStatusRow(
+                        title: "Quick Look Preview",
+                        subtitle: "Press Spacebar on any Archive in Finder to inspect its Entries without extracting.",
+                        status: status.quickLookStatus,
+                        helpAccessibilityID: AccessibilityID.settingsQuickLookHelpButton
+                    ) {
+                        activeGuideFocus = .quickLook
+                    }
 
                     CrateLoomTheme.dividerHairline
                         .frame(height: 0.5)
@@ -331,7 +412,7 @@ struct FinderIntegrationSettingsView: View {
                             .buttonStyle(CapsuleSecondaryButtonStyle())
                         }
 
-                        Text("Even when the Finder Sync Extension is disabled, \"Compress with CrateLoom…\" remains available under Finder's Services / Quick Actions submenu.")
+                        Text("In System Settings, open Extensions → By App → CrateLoom ⓘ to toggle both File Provider and Quick Look. Even when File Provider is disabled, \"Compress with CrateLoom…\" remains available under Finder's Services / Quick Actions submenu.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -339,7 +420,59 @@ struct FinderIntegrationSettingsView: View {
                     .padding(14)
                 }
             }
+
+            SettingsGroupSection(title: "External Storage") {
+                SettingsToggleRow(
+                    title: "Enable Context Menus on External Storage",
+                    subtitle: "Show Finder right-click menus for files on external drives and removable storage.",
+                    isOn: $finderContextMenusOnExternalStorage,
+                    toggleAccessibilityID: AccessibilityID.settingsExternalStorageToggle
+                )
+            }
         }
+    }
+
+    private func extensionStatusRow(
+        title: LocalizedStringKey,
+        subtitle: LocalizedStringKey,
+        status: ExtensionActivationStatus,
+        helpAccessibilityID: String,
+        onShowGuide: @escaping () -> Void
+    ) -> some View {
+        let isEnabled = status.isEnabled
+        return HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.body.weight(.medium))
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 10)
+
+            StatusPillBadge(
+                isEnabled
+                    ? String(localized: "Enabled")
+                    : String(localized: "Disabled"),
+                systemImage: isEnabled ? "checkmark.circle.fill" : "exclamationmark.circle.fill",
+                color: isEnabled ? .green : .orange
+            )
+
+            Button(action: onShowGuide) {
+                Image(systemName: "questionmark.circle")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(CrateLoomTheme.brandPrimary)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help("Show visual setup guide")
+            .accessibilityLabel("Show visual setup guide")
+            .accessibilityIdentifier(helpAccessibilityID)
+        }
+        .padding(14)
     }
 
     // MARK: - Preview Cache Section
@@ -540,6 +673,7 @@ private struct SettingsToggleRow: View {
     let title: LocalizedStringKey
     let subtitle: LocalizedStringKey
     @Binding var isOn: Bool
+    var toggleAccessibilityID: String? = nil
 
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
@@ -554,13 +688,27 @@ private struct SettingsToggleRow: View {
 
             Spacer(minLength: 10)
 
+            toggleControl
+        }
+        .padding(14)
+    }
+
+    @ViewBuilder
+    private var toggleControl: some View {
+        if let toggleAccessibilityID {
+            Toggle("", isOn: $isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .tint(CrateLoomTheme.brandPrimary)
+                .accessibilityLabel(title)
+                .accessibilityIdentifier(toggleAccessibilityID)
+        } else {
             Toggle("", isOn: $isOn)
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .tint(CrateLoomTheme.brandPrimary)
                 .accessibilityLabel(title)
         }
-        .padding(14)
     }
 }
 

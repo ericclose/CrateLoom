@@ -271,11 +271,66 @@ final class CrateLoomE2ETests: XCTestCase {
             XCTAssertTrue(sectionButton.waitForExistence(timeout: 4), "Missing sidebar button \(sectionID)")
             sectionButton.click()
             Thread.sleep(forTimeInterval: 0.3)
-            if sectionID == "SettingsSectionPreviewCache" {
+            if sectionID == "SettingsSectionFinder" {
+                let fileProviderHelp = window.buttons["SettingsFileProviderHelpButton"].firstMatch
+                let quickLookHelp = window.buttons["SettingsQuickLookHelpButton"].firstMatch
+                XCTAssertTrue(fileProviderHelp.waitForExistence(timeout: 4))
+                XCTAssertTrue(quickLookHelp.waitForExistence(timeout: 4))
+                XCTAssertTrue(window.checkBoxes["SettingsExternalStorageToggle"].firstMatch.waitForExistence(timeout: 4))
+
+                fileProviderHelp.click()
+                let sheet = window.sheets.firstMatch
+                XCTAssertTrue(sheet.waitForExistence(timeout: 4))
+                XCTAssertTrue(sheet.buttons["ExtensionSetupGuideOpenSettingsButton"].firstMatch.waitForExistence(timeout: 4))
+                let doneButton = sheet.buttons["ExtensionSetupGuideDoneButton"].firstMatch
+                XCTAssertTrue(doneButton.waitForExistence(timeout: 4))
+                captureScreenshot(app: app, name: "07_settings_finder_svg_guide")
+                doneButton.click()
+                Thread.sleep(forTimeInterval: 0.25)
+
+                quickLookHelp.click()
+                XCTAssertTrue(sheet.waitForExistence(timeout: 4))
+                let qlDoneButton = sheet.buttons["ExtensionSetupGuideDoneButton"].firstMatch
+                XCTAssertTrue(qlDoneButton.waitForExistence(timeout: 4))
+                qlDoneButton.click()
+                Thread.sleep(forTimeInterval: 0.25)
+            } else if sectionID == "SettingsSectionPreviewCache" {
                 XCTAssertTrue(window.buttons["ClearPreviewCacheButton"].firstMatch.waitForExistence(timeout: 4))
             }
             captureScreenshot(app: app, name: shotName)
         }
+    }
+
+    // MARK: - Scenario 8: First-Launch Onboarding Wizard Progression
+
+    func test08_OnboardingWizardProgression() throws {
+        let app = launchApp(arguments: ["--uitesting", "--uitesting-onboarding"])
+        let window = app.windows.firstMatch
+        XCTAssertTrue(window.waitForExistence(timeout: 8))
+
+        let getStarted = window.buttons["OnboardingGetStartedButton"].firstMatch
+        XCTAssertTrue(getStarted.waitForExistence(timeout: 5))
+        captureScreenshot(app: app, name: "08_onboarding_welcome")
+        getStarted.click()
+
+        let openSettings = window.buttons["ExtensionSetupGuideOpenSettingsButton"].firstMatch
+        XCTAssertTrue(openSettings.waitForExistence(timeout: 5))
+        XCTAssertTrue(window.checkBoxes["OnboardingExternalStorageToggle"].firstMatch.waitForExistence(timeout: 4))
+        captureScreenshot(app: app, name: "08_onboarding_extensions")
+
+        let nextButton = window.buttons["OnboardingNextButton"].firstMatch
+        XCTAssertTrue(nextButton.waitForExistence(timeout: 4))
+        nextButton.click()
+
+        let finishButton = window.buttons["OnboardingFinishButton"].firstMatch
+        XCTAssertTrue(finishButton.waitForExistence(timeout: 5))
+        captureScreenshot(app: app, name: "08_onboarding_personalization")
+        finishButton.click()
+
+        // After finishing onboarding, CrateLoom transitions to the Unified File Browser.
+        let browserWindow = app.windows.firstMatch
+        XCTAssertTrue(browserWindow.waitForExistence(timeout: 8))
+        XCTAssertTrue(browserWindow.descendants(matching: .any)["LocalFilesTable"].firstMatch.waitForExistence(timeout: 6))
     }
 
     // MARK: - Helpers

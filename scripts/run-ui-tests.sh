@@ -19,7 +19,8 @@ SCENARIOS=(
   "test04_SpacebarQuickLookAndBinaryQuickInfoCard"
   "test05_EncryptedArchiveUnlock"
   "test06_BatchArchiveConversion"
-  "test07_MultiTabSettingsAndPreviewCache"
+  "test07_SidebarSettingsAndPreviewCache"
+  "test08_OnboardingWizardProgression"
 )
 
 echo "==> Building CrateLoom + CrateLoomUITests for testing"
