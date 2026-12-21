@@ -569,15 +569,12 @@ final class ArchiveBrowserViewModel {
             expectedBytes: expectedBytes
         ) { [weak self] in
             guard let self else { return }
+            let onProgress = self.makeProgressHandler()
             do {
                 let extractedURL = try await self.coordinator.withActiveSessionUnlockRetry { session in
                     try await session.extractForPreview(
                         entry: entry,
-                        onProgress: { update in
-                            Task { @MainActor [weak self] in
-                                self?.updateOperationProgress(update)
-                            }
-                        }
+                        onProgress: onProgress
                     )
                 }
                 guard !Task.isCancelled, let extractedURL else { return }
@@ -597,13 +594,10 @@ final class ArchiveBrowserViewModel {
         let expectedBytes = archiveFileSize ?? overallStatistics?.uncompressedSize ?? 0
         runBusyOperation(label: String(localized: "Testing Archive Integrity…"), expectedBytes: expectedBytes) { [weak self] in
             guard let self else { return }
+            let onProgress = self.makeProgressHandler()
             do {
                 if let result = try await self.coordinator.withActiveSessionUnlockRetry({ session in
-                    try await session.testIntegrity { update in
-                        Task { @MainActor [weak self] in
-                            self?.updateOperationProgress(update)
-                        }
-                    }
+                    try await session.testIntegrity(onProgress: onProgress)
                 }) {
                     self.integrityReport = IntegrityTestReport(results: [result])
                 }
@@ -611,6 +605,18 @@ final class ArchiveBrowserViewModel {
                 // Cancelled by user
             } catch {
                 self.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func makeProgressHandler(tracksThroughput: Bool = true) -> @Sendable (OperationProgress) -> Void {
+        { [weak self] update in
+            Task { @MainActor in
+                if tracksThroughput {
+                    self?.updateOperationProgress(update)
+                } else {
+                    self?.operationProgress = update
+                }
             }
         }
     }

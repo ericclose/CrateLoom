@@ -85,19 +85,11 @@ private struct ViewModeSegmentButton: View {
 
 struct LocalBrowserToolbarContent: ToolbarContent {
     let selectedItems: [LocalFileItem]
-    let onCompress: () -> Void
     let onShowInfo: (LocalFileItem) -> Void
     let onRequestTrash: () -> Void
 
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .automatic) {
-            Button(action: onCompress) {
-                Label("Compress…", systemImage: "plus.rectangle.on.folder")
-            }
-            .help(selectedItems.isEmpty
-                  ? "Choose files or folders to compress"
-                  : "Compress selected items into an Archive")
-
             Button(role: .destructive, action: onRequestTrash) {
                 Label("Move to Trash…", systemImage: "trash")
             }

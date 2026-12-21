@@ -27,7 +27,7 @@ xcodebuild build-for-testing \
   -project "${ROOT_DIR}/CrateLoom.xcodeproj" \
   -scheme CrateLoom \
   -configuration Debug \
-  -arch arm64 \
+  -destination "platform=macOS,arch=arm64" \
   -derivedDataPath "${DERIVED_DATA}" \
   CODE_SIGN_IDENTITY="-" \
   DEVELOPMENT_TEAM="" \
@@ -61,7 +61,7 @@ for SCENARIO in "${SCENARIOS[@]}"; do
        -project "${ROOT_DIR}/CrateLoom.xcodeproj" \
        -scheme CrateLoom \
        -configuration Debug \
-       -arch arm64 \
+       -destination "platform=macOS,arch=arm64" \
        -derivedDataPath "${DERIVED_DATA}" \
        -only-testing:"CrateLoomUITests/CrateLoomE2ETests/${SCENARIO}" \
        -resultBundlePath "${XCRESULT_PATH}" \

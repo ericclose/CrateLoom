@@ -81,13 +81,6 @@ struct ArchiveBrowserView: View {
             } else {
                 LocalBrowserToolbarContent(
                     selectedItems: listingState.selectedLocalItems,
-                    onCompress: {
-                        if listingState.selectedLocalItems.isEmpty {
-                            presentCompressPanel()
-                        } else {
-                            presentCompressionSheet(for: listingState.selectedLocalItems.map(\.url))
-                        }
-                    },
                     onShowInfo: { localInfoItem = $0 },
                     onRequestTrash: { pendingTrashItems = listingState.selectedLocalItems }
                 )

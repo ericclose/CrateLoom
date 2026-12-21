@@ -123,12 +123,20 @@ trap 'rm -rf "${DMG_STAGE}"' EXIT
 cp -R "${APP_DEST}" "${DMG_STAGE}/CrateLoom.app"
 ln -s /Applications "${DMG_STAGE}/Applications"
 
-hdiutil create \
-  -volname "CrateLoom" \
-  -srcfolder "${DMG_STAGE}" \
-  -ov \
-  -format UDZO \
-  "${DMG_DEST}"
+if diskutil image create from --help >/dev/null 2>&1; then
+  diskutil image create from \
+    --volumeName "CrateLoom" \
+    --format UDZO \
+    "${DMG_STAGE}" \
+    "${DMG_DEST}"
+else
+  hdiutil create \
+    -volname "CrateLoom" \
+    -srcfolder "${DMG_STAGE}" \
+    -ov \
+    -format UDZO \
+    "${DMG_DEST}"
+fi
 
 if [[ "${SIGN_ID}" != "-" ]]; then
   echo "==> Signing DMG with Developer ID"

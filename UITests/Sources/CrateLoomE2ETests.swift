@@ -4,14 +4,14 @@ import XCTest
 final class CrateLoomE2ETests: XCTestCase {
     private var fixtureRoot: URL!
 
-    override func setUpWithError() throws {
+    override func setUp() async throws {
         continueAfterFailure = false
         fixtureRoot = FileManager.default.temporaryDirectory
             .appendingPathComponent("CrateLoomUITests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: fixtureRoot, withIntermediateDirectories: true)
     }
 
-    override func tearDownWithError() throws {
+    override func tearDown() async throws {
         if let fixtureRoot {
             try? FileManager.default.removeItem(at: fixtureRoot)
         }

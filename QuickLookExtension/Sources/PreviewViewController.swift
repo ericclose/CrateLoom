@@ -248,8 +248,8 @@ private struct QuickLookLoadedArchiveView: View {
 
     private var footerText: String {
         let countLabel = summary.totalEntryCount == 1
-            ? String(localized: "1 item")
-            : String(localized: "\(summary.totalEntryCount) items")
+            ? String(localized: "1 Entry")
+            : String(localized: "\(summary.totalEntryCount) Entries")
         if summary.isPartialPreview {
             return String(localized: "\(countLabel) · Partial Read-Only Preview")
         }

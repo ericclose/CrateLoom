@@ -15,12 +15,11 @@ public final class OperationPauseController: @unchecked Sendable {
 
     public init() {}
 
-    public static func withController<T>(
+    public static nonisolated(nonsending) func withController<T>(
         _ controller: OperationPauseController,
-        isolation: isolated (any Actor)? = #isolation,
-        operation: () async throws -> T
+        operation: nonisolated(nonsending) () async throws -> T
     ) async rethrows -> T {
-        try await $current.withValue(controller, operation: operation, isolation: isolation)
+        try await $current.withValue(controller, operation: operation)
     }
 
     public var isPaused: Bool {

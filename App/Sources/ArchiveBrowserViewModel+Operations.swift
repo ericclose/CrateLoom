@@ -25,16 +25,13 @@ extension ArchiveBrowserViewModel {
         let expectedBytes = uncompressed > 0 ? uncompressed : (archiveFileSize ?? 0)
         runBusyOperation(label: String(localized: "Extracting…"), expectedBytes: expectedBytes) { [weak self] in
             guard let self else { return }
+            let onProgress = self.makeProgressHandler()
             do {
                 guard let extracted = try await self.coordinator.withActiveSessionUnlockRetry(targetSession: activeSession, { session in
                     try await session.extractAll(
                         to: destination,
                         strategy: strategy,
-                        onProgress: { update in
-                            Task { @MainActor [weak self] in
-                                self?.updateOperationProgress(update)
-                            }
-                        },
+                        onProgress: onProgress,
                         onConflict: { conflict in
                             await self.promptForConflict(conflict)
                         }
@@ -68,16 +65,13 @@ extension ArchiveBrowserViewModel {
         let expectedBytes = Self.recursiveUncompressedBytes(of: selectedEntries)
         runBusyOperation(label: String(localized: "Extracting…"), expectedBytes: expectedBytes) { [weak self] in
             guard let self else { return }
+            let onProgress = self.makeProgressHandler()
             do {
                 guard let extracted = try await self.coordinator.withActiveSessionUnlockRetry(targetSession: activeSession, { session in
                     try await session.extractEntries(
                         selectedEntries,
                         to: destination,
-                        onProgress: { update in
-                            Task { @MainActor [weak self] in
-                                self?.updateOperationProgress(update)
-                            }
-                        },
+                        onProgress: onProgress,
                         onConflict: { conflict in
                             await self.promptForConflict(conflict)
                         }
@@ -114,6 +108,7 @@ extension ArchiveBrowserViewModel {
     func addSources(_ sources: [URL], into targetDirectory: String) {
         guard !sources.isEmpty else { return }
         let encoding = selectedEncoding
+        let onProgress = makeProgressHandler()
         runEditableOperation(label: String(localized: "Adding to Archive…")) { activeSession in
             let sourceBytes = await ThroughputEstimator.computeTotalByteSize(of: sources)
             try Task.checkCancellation()
@@ -122,11 +117,7 @@ extension ArchiveBrowserViewModel {
                 sources,
                 into: targetDirectory,
                 filenameEncoding: encoding,
-                onProgress: { update in
-                    Task { @MainActor [weak self] in
-                        self?.updateOperationProgress(update)
-                    }
-                },
+                onProgress: onProgress,
                 onConflict: { conflict in
                     await self.promptForConflict(conflict)
                 }
@@ -137,15 +128,12 @@ extension ArchiveBrowserViewModel {
     func deleteEntries(_ entryPaths: [String]) {
         guard !entryPaths.isEmpty else { return }
         let encoding = selectedEncoding
+        let onProgress = makeProgressHandler(tracksThroughput: false)
         runEditableOperation(label: String(localized: "Deleting Entries…")) { activeSession in
             try await activeSession.deleteEntries(
                 entryPaths,
                 filenameEncoding: encoding,
-                onProgress: { update in
-                    Task { @MainActor [weak self] in
-                        self?.operationProgress = update
-                    }
-                }
+                onProgress: onProgress
             )
         }
     }
@@ -200,16 +188,13 @@ extension ArchiveBrowserViewModel {
         let encoding = sessionStack.rootLayer?.contents.filenameEncoding ?? selectedEncoding
         runBusyOperation(label: String(localized: "Updating Archive…")) { [weak self] in
             guard let self else { return }
+            let onProgress = self.makeProgressHandler(tracksThroughput: false)
             do {
                 if let updated = try await self.coordinator.withActiveSessionUnlockRetry(targetSession: targetSession, { session in
                     try await session.writeBackEdit(
                         for: entryPath,
                         filenameEncoding: encoding,
-                        onProgress: { update in
-                            Task { @MainActor [weak self] in
-                                self?.operationProgress = update
-                            }
-                        }
+                        onProgress: onProgress
                     )
                 }) {
                     self.pendingModifiedEdits.removeAll { $0.entryPath == entryPath }

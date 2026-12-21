@@ -132,7 +132,11 @@ cleanup_mount() {
 }
 trap cleanup_mount EXIT
 
-hdiutil attach "${DMG_PATH}" -nobrowse -readonly -mountpoint "${MOUNT_POINT}" >/dev/null
+if diskutil image attach --help >/dev/null 2>&1; then
+  diskutil image attach --nobrowse --readOnly --mountPoint "${MOUNT_POINT}" "${DMG_PATH}" >/dev/null
+else
+  hdiutil attach "${DMG_PATH}" -nobrowse -readonly -mountpoint "${MOUNT_POINT}" >/dev/null
+fi
 
 [[ -L "${MOUNT_POINT}/Applications" ]] || { echo "FAIL: DMG missing /Applications symlink" >&2; exit 1; }
 applications_link_target="$(readlink "${MOUNT_POINT}/Applications")"
