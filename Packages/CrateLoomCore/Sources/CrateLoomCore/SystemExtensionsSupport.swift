@@ -128,11 +128,8 @@ public enum PlugInKitStatusParser {
                     resolved = .disabled
                 }
             case " ":
-                let candidate: ExtensionActivationStatus = defaultElectionIsEnabled ? .enabled : .disabled
-                if candidate == .enabled {
-                    resolved = .enabled
-                } else if resolved == nil {
-                    resolved = .disabled
+                if resolved == nil {
+                    resolved = defaultElectionIsEnabled ? .enabled : .disabled
                 }
             case "?":
                 if resolved == nil {

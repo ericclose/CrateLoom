@@ -96,30 +96,32 @@ public enum ArchiveQuickLookSummaryBuilder {
         var displayed: [QuickLookEntry] = []
         displayed.reserveCapacity(min(cap, stats.totalEntryCount))
         var seenIDs = Set<String>()
+        seenIDs.reserveCapacity(min(cap, stats.totalEntryCount))
 
         func collect(_ entries: [ArchiveEntry]) {
             for entry in entries {
+                guard displayed.count < cap else { return }
                 if seenIDs.insert(entry.id).inserted {
-                    if displayed.count < cap {
-                        displayed.append(
-                            QuickLookEntry(
-                                path: entry.path,
-                                name: entry.name,
-                                isDirectory: entry.isDirectory,
-                                uncompressedSize: entry.uncompressedSize,
-                                isEncrypted: entry.isEncrypted
-                            )
+                    displayed.append(
+                        QuickLookEntry(
+                            path: entry.path,
+                            name: entry.name,
+                            isDirectory: entry.isDirectory,
+                            uncompressedSize: entry.uncompressedSize,
+                            isEncrypted: entry.isEncrypted
                         )
-                    }
+                    )
                 }
-                if let children = entry.children, !children.isEmpty {
+                if displayed.count < cap, let children = entry.children, !children.isEmpty {
                     collect(children)
                 }
             }
         }
 
-        collect(contents.rootEntries)
-        let overflow = max(0, seenIDs.count - displayed.count)
+        if cap > 0 {
+            collect(contents.rootEntries)
+        }
+        let overflow = max(0, stats.totalEntryCount - displayed.count)
 
         return ArchiveQuickLookSummary(
             archiveName: contents.url.lastPathComponent,
@@ -378,8 +380,6 @@ enum InProcessZipReader {
         var flatEntries: [ArchiveEntry] = []
         flatEntries.reserveCapacity(Int(min(entryCount, 100_000)))
         var cursor = 0
-        var gregorian = Calendar(identifier: .gregorian)
-        gregorian.timeZone = TimeZone.current
 
         while cursor + 46 <= cdData.count {
             guard readUInt32LE(cdData, at: cursor) == centralDirSignature else { break }
@@ -414,14 +414,14 @@ enum InProcessZipReader {
                 )
             }
 
-            let nameBytes = cdData.subdata(in: nameStart..<(nameStart + nameLen))
+            let nameBytes = cdData[nameStart..<(nameStart + nameLen)]
             let decodedPath: String
             if filenameEncoding == .automatic && isUTF8,
                let utf8 = String(data: nameBytes, encoding: .utf8)
             {
                 decodedPath = utf8
             } else {
-                decodedPath = ZipFilenameDecoder.decode(nameBytes, using: filenameEncoding)
+                decodedPath = ZipFilenameDecoder.decode(Data(nameBytes), using: filenameEncoding)
                     ?? String(data: nameBytes, encoding: .isoLatin1)
                     ?? ""
             }
@@ -429,8 +429,8 @@ enum InProcessZipReader {
             let isDirectory = decodedPath.hasSuffix("/") || decodedPath.hasSuffix("\\") || ((externalAttrs & 0x10) != 0)
             let cleanPath = SevenZipListingParser.normalizePath(decodedPath)
             if !cleanPath.isEmpty {
-                let name = (cleanPath as NSString).lastPathComponent
-                let modifiedDate = parseDosDateTime(date: dosDate, time: dosTime, calendar: gregorian)
+                let name = SevenZipListingParser.leafName(of: cleanPath)
+                let modifiedDate = parseDosDateTime(date: dosDate, time: dosTime)
                 flatEntries.append(
                     ArchiveEntry(
                         path: cleanPath,
@@ -460,26 +460,22 @@ enum InProcessZipReader {
         )
     }
 
-    private static func parseDosDateTime(date: UInt16, time: UInt16, calendar: Calendar) -> Date? {
+    private static func parseDosDateTime(date: UInt16, time: UInt16) -> Date? {
         guard date != 0 else { return nil }
         let year = Int((date >> 9) & 0x7F) + 1980
         let month = Int((date >> 5) & 0x0F)
         let day = Int(date & 0x1F)
-        guard (1...12).contains(month), (1...31).contains(day) else { return nil }
-
         let hour = Int((time >> 11) & 0x1F)
         let minute = Int((time >> 5) & 0x3F)
         let second = Int(time & 0x1F) * 2
-        guard hour < 24, minute < 60, second < 60 else { return nil }
-
-        var components = DateComponents()
-        components.year = year
-        components.month = month
-        components.day = day
-        components.hour = hour
-        components.minute = minute
-        components.second = second
-        return calendar.date(from: components)
+        return SevenZipListingParser.makeLocalDate(
+            year: year,
+            month: month,
+            day: day,
+            hour: hour,
+            minute: minute,
+            second: second
+        )
     }
 
     private static func parseZip64ExtraField(

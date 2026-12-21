@@ -3,7 +3,7 @@ import Foundation
 public extension ArchiveContents {
     /// Searches all Entries in this Archive by filename and relative path (case-insensitive)
     /// using the pre-lowercased flat search index built when the Archive was opened.
-    func searchEntries(matching query: String) -> [ArchiveEntry] {
+    func searchEntries(matching query: String, sorted: Bool = true) -> [ArchiveEntry] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
 
@@ -12,6 +12,7 @@ public extension ArchiveContents {
         for item in flatSearchIndex where item.lowercasedPath.contains(needle) {
             matches.append(item.entry)
         }
+        guard sorted else { return matches }
         return matches.sorted { lhs, rhs in
             lhs.path.localizedStandardCompare(rhs.path) == .orderedAscending
         }

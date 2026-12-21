@@ -128,10 +128,15 @@ public struct UnifiedBrowserNavigator: Equatable, Sendable {
         transition(to: .archive(archiveURL: archiveURL, directoryPath: normalizedDir), recordHistory: recordHistory)
     }
 
+    private static let maxHistoryDepth = 200
+
     private mutating func transition(to newLocation: UnifiedBrowserLocation, recordHistory: Bool) {
         guard newLocation != location else { return }
         if recordHistory {
             backStack.append(location)
+            if backStack.count > Self.maxHistoryDepth {
+                backStack.removeFirst(backStack.count - Self.maxHistoryDepth)
+            }
             forwardStack.removeAll()
         }
         location = newLocation

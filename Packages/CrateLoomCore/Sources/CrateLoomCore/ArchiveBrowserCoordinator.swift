@@ -41,6 +41,7 @@ public final class ArchiveBrowserCoordinator {
     public private(set) var navigationGeneration: UInt64 = 0
     public private(set) var contentsRevision: UInt64 = 0
     public private(set) var pendingModifiedEdits: [TrackedEdit] = []
+    private var suppressedAutoWritebackPaths: Set<String> = []
 
     public var onStateChange: (@MainActor () -> Void)?
     public var onArchiveActivated: (@MainActor (URL) -> Void)?
@@ -200,64 +201,19 @@ public final class ArchiveBrowserCoordinator {
         let engine = try engineProvider()
         let candidateSession = reusingExisting ? session! : ArchiveSession(archiveURL: url, engine: engine)
 
-        var enteredPassword: String?
-        var passwordError: String?
-
-        while true {
-            do {
-                let loaded = try await candidateSession.open(
-                    password: enteredPassword,
-                    filenameEncoding: filenameEncoding
-                )
-                guard token == navigationGeneration else {
-                    if !reusingExisting {
-                        await candidateSession.close()
-                    }
-                    return
-                }
-                await activateSession(candidateSession, loaded: loaded, navigation: navigation)
-                return
-            } catch ArchiveEngineError.passwordRequired(let lockedURL) {
-                guard token == navigationGeneration else {
-                    if !reusingExisting {
-                        await candidateSession.close()
-                    }
-                    return
-                }
-                guard let supplied = await dialogAdapter.promptPassword(for: lockedURL, errorMessage: passwordError),
-                      token == navigationGeneration
-                else {
-                    if !reusingExisting {
-                        await candidateSession.close()
-                    }
-                    return
-                }
-                enteredPassword = supplied
-                passwordError = nil
-            } catch ArchiveEngineError.wrongPassword(let lockedURL) {
-                guard token == navigationGeneration else {
-                    if !reusingExisting {
-                        await candidateSession.close()
-                    }
-                    return
-                }
-                passwordError = wrongPasswordMessage
-                guard let supplied = await dialogAdapter.promptPassword(for: lockedURL, errorMessage: passwordError),
-                      token == navigationGeneration
-                else {
-                    if !reusingExisting {
-                        await candidateSession.close()
-                    }
-                    return
-                }
-                enteredPassword = supplied
-            } catch {
+        guard let loaded = try await openSessionWithPasswordRetry(
+            candidateSession,
+            filenameEncoding: filenameEncoding,
+            token: token,
+            cleanup: {
                 if !reusingExisting {
                     await candidateSession.close()
                 }
-                throw error
             }
+        ) else {
+            return
         }
+        await activateSession(candidateSession, loaded: loaded, navigation: navigation)
     }
 
     /// Drills into a Nested Archive Entry, handling both outer-session unlock and inner Header Encryption.
@@ -291,59 +247,70 @@ public final class ArchiveBrowserCoordinator {
             isReadOnlySession: true
         )
 
+        guard let loaded = try await openSessionWithPasswordRetry(
+            nestedSession,
+            filenameEncoding: .automatic,
+            token: token,
+            cleanup: {
+                await nestedSession.close()
+                ephemeralCache.cleanup()
+            }
+        ) else {
+            return
+        }
+
+        let layer = NestedArchiveLayer(
+            session: nestedSession,
+            contents: loaded,
+            displayName: entry.name,
+            parentDirectoryPath: parentDir,
+            ephemeralCache: ephemeralCache
+        )
+        await pushNestedLayer(layer)
+    }
+
+    private func openSessionWithPasswordRetry(
+        _ targetSession: ArchiveSession,
+        filenameEncoding: FilenameEncoding,
+        token: UInt64,
+        cleanup: () async -> Void
+    ) async throws -> ArchiveContents? {
         var enteredPassword: String?
         var passwordError: String?
 
         while true {
             do {
-                let loaded = try await nestedSession.open(password: enteredPassword)
-                guard token == navigationGeneration else {
-                    await nestedSession.close()
-                    ephemeralCache.cleanup()
-                    return
-                }
-                let layer = NestedArchiveLayer(
-                    session: nestedSession,
-                    contents: loaded,
-                    displayName: entry.name,
-                    parentDirectoryPath: parentDir,
-                    ephemeralCache: ephemeralCache
+                let loaded = try await targetSession.open(
+                    password: enteredPassword,
+                    filenameEncoding: filenameEncoding
                 )
-                await pushNestedLayer(layer)
-                return
-            } catch ArchiveEngineError.passwordRequired(let lockedURL) {
                 guard token == navigationGeneration else {
-                    await nestedSession.close()
-                    ephemeralCache.cleanup()
-                    return
+                    await cleanup()
+                    return nil
                 }
-                guard let supplied = await dialogAdapter.promptPassword(for: lockedURL, errorMessage: passwordError),
+                return loaded
+            } catch ArchiveEngineError.passwordRequired(let lockedURL) {
+                guard token == navigationGeneration,
+                      let supplied = await dialogAdapter.promptPassword(for: lockedURL, errorMessage: passwordError),
                       token == navigationGeneration
                 else {
-                    await nestedSession.close()
-                    ephemeralCache.cleanup()
-                    return
+                    await cleanup()
+                    return nil
                 }
                 enteredPassword = supplied
                 passwordError = nil
             } catch ArchiveEngineError.wrongPassword(let lockedURL) {
-                guard token == navigationGeneration else {
-                    await nestedSession.close()
-                    ephemeralCache.cleanup()
-                    return
-                }
                 passwordError = wrongPasswordMessage
-                guard let supplied = await dialogAdapter.promptPassword(for: lockedURL, errorMessage: passwordError),
+                guard token == navigationGeneration,
+                      let supplied = await dialogAdapter.promptPassword(for: lockedURL, errorMessage: passwordError),
                       token == navigationGeneration
                 else {
-                    await nestedSession.close()
-                    ephemeralCache.cleanup()
-                    return
+                    await cleanup()
+                    return nil
                 }
                 enteredPassword = supplied
             } catch {
-                await nestedSession.close()
-                ephemeralCache.cleanup()
+                await cleanup()
                 throw error
             }
         }
@@ -451,6 +418,7 @@ public final class ArchiveBrowserCoordinator {
     /// Returns the entry path to write back immediately when auto-writeback is enabled and the browser is idle.
     @discardableResult
     public func recordExternalEdit(_ modified: TrackedEdit, isBusy: Bool) -> String? {
+        suppressedAutoWritebackPaths.remove(modified.entryPath)
         if !pendingModifiedEdits.contains(where: { $0.entryPath == modified.entryPath }) {
             pendingModifiedEdits.append(modified)
             notifyStateChange()
@@ -463,7 +431,7 @@ public final class ArchiveBrowserCoordinator {
     /// or `nil` when auto-writeback is disabled, the browser is busy, or no edits are pending.
     public func nextPendingAutoWritebackEntryPath(isBusy: Bool) -> String? {
         guard isAutoWritebackEnabled(), !isBusy else { return nil }
-        return pendingModifiedEdits.first?.entryPath
+        return pendingModifiedEdits.first(where: { !suppressedAutoWritebackPaths.contains($0.entryPath) })?.entryPath
     }
 
     /// Writes a single pending **Edit Workspace** modification back into the root **Editable Archive**.
@@ -476,23 +444,34 @@ public final class ArchiveBrowserCoordinator {
     ) async throws -> Bool {
         guard let targetSession = sessionStack.rootLayer?.session ?? session else { return false }
         let encoding = sessionStack.rootLayer?.contents.filenameEncoding ?? selectedEncoding
-        guard let updated = try await withActiveSessionUnlockRetry(targetSession: targetSession, { session in
-            let onProgress = beginAttempt?()
-            return try await session.writeBackEdit(
-                for: entryPath,
-                filenameEncoding: encoding,
-                onProgress: onProgress
-            )
-        }) else {
-            return false
+        do {
+            guard let updated = try await withActiveSessionUnlockRetry(targetSession: targetSession, { session in
+                let onProgress = beginAttempt?()
+                return try await session.writeBackEdit(
+                    for: entryPath,
+                    filenameEncoding: encoding,
+                    onProgress: onProgress
+                )
+            }) else {
+                suppressedAutoWritebackPaths.insert(entryPath)
+                return false
+            }
+            suppressedAutoWritebackPaths.remove(entryPath)
+            let stillDirty = await targetSession.hasUnappliedEdit(for: entryPath)
+            if !stillDirty {
+                pendingModifiedEdits.removeAll { $0.entryPath == entryPath }
+            }
+            updateRootLoadedContents(updated)
+            return true
+        } catch {
+            suppressedAutoWritebackPaths.insert(entryPath)
+            throw error
         }
-        pendingModifiedEdits.removeAll { $0.entryPath == entryPath }
-        updateRootLoadedContents(updated)
-        return true
     }
 
     /// Discards a pending **Edit Workspace** modification without writing it back to the **Archive**.
     public func ignoreEdit(for entryPath: String) async {
+        suppressedAutoWritebackPaths.remove(entryPath)
         pendingModifiedEdits.removeAll { $0.entryPath == entryPath }
         notifyStateChange()
         guard let targetSession = sessionStack.rootLayer?.session ?? session else { return }
@@ -515,7 +494,11 @@ public final class ArchiveBrowserCoordinator {
                 return false
             }
             updateRootLoadedContents(updated)
-            pendingModifiedEdits.removeAll { $0.entryPath == path }
+            suppressedAutoWritebackPaths.remove(path)
+            let stillDirty = await targetSession.hasUnappliedEdit(for: path)
+            if !stillDirty {
+                pendingModifiedEdits.removeAll { $0.entryPath == path }
+            }
             notifyStateChange()
         }
         return true
@@ -527,6 +510,7 @@ public final class ArchiveBrowserCoordinator {
         }
         isLoading = false
         pendingModifiedEdits = []
+        suppressedAutoWritebackPaths.removeAll()
         onSessionReset?()
         let current = session
         let allLayers = sessionStack.removeAll()
@@ -567,6 +551,7 @@ public final class ArchiveBrowserCoordinator {
         var displacedLayers: [NestedArchiveLayer] = []
         if isDifferentArchive {
             pendingModifiedEdits = []
+            suppressedAutoWritebackPaths.removeAll()
             onSessionReset?()
             displacedLayers = sessionStack.replaceRoot(
                 with: NestedArchiveLayer(session: candidateSession, contents: loaded)

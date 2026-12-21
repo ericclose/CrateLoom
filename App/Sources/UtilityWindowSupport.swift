@@ -310,9 +310,12 @@ final class BatchPasswordPromptCoordinator: BatchPasswordPrompter {
         await gate.awaitPrompt(
             cancelledResult: nil,
             supersededResult: nil,
-            clearState: { [weak self] in self?.promptState = nil },
-            present: { [weak self] _ in
+            clearState: { [weak self] in
+                self?.promptState = nil
+            },
+            present: { [weak self] token in
                 self?.promptState = PasswordPromptState(
+                    id: token,
                     archiveURL: archiveURL,
                     errorMessage: errorMessage
                 )
@@ -339,9 +342,11 @@ final class BatchConflictPromptCoordinator {
         await gate.awaitPrompt(
             cancelledResult: ConflictDecision(action: .skip, applyToAll: true),
             supersededResult: ConflictDecision(action: .skip, applyToAll: false),
-            clearState: { [weak self] in self?.conflictPrompt = nil },
+            clearState: { [weak self] in
+                self?.conflictPrompt = nil
+            },
             present: { [weak self] token in
-                self?.conflictPrompt = ConflictPromptState(conflict: conflict) { [weak self] decision in
+                self?.conflictPrompt = ConflictPromptState(id: token, conflict: conflict) { [weak self] decision in
                     self?.resolve(decision, expectedToken: token)
                 }
             }
@@ -437,7 +442,9 @@ extension View {
             get: { coordinator.promptState },
             set: { newValue in
                 if newValue == nil {
-                    coordinator.resolve(nil)
+                    if let currentToken = coordinator.promptState?.id {
+                        coordinator.resolve(nil, expectedToken: currentToken)
+                    }
                 } else {
                     coordinator.promptState = newValue
                 }
@@ -447,12 +454,15 @@ extension View {
                 state: promptState,
                 isSubmitting: false,
                 onCancel: {
-                    coordinator.resolve(nil)
+                    coordinator.resolve(nil, expectedToken: promptState.id)
                 },
                 onSubmit: { password in
-                    coordinator.resolve(password)
+                    coordinator.resolve(password, expectedToken: promptState.id)
                 }
             )
+            .onDisappear {
+                coordinator.resolve(nil, expectedToken: promptState.id)
+            }
         }
     }
 
@@ -461,13 +471,21 @@ extension View {
             get: { coordinator.conflictPrompt },
             set: { newValue in
                 if newValue == nil {
-                    coordinator.resolve(ConflictDecision(action: .skip, applyToAll: false))
+                    if let currentToken = coordinator.conflictPrompt?.id {
+                        coordinator.resolve(ConflictDecision(action: .skip, applyToAll: false), expectedToken: currentToken)
+                    }
                 } else {
                     coordinator.conflictPrompt = newValue
                 }
             }
         )) { conflictState in
             ConflictResolutionSheet(state: conflictState)
+                .onDisappear {
+                    coordinator.resolve(
+                        ConflictDecision(action: .skip, applyToAll: false),
+                        expectedToken: conflictState.id
+                    )
+                }
         }
     }
 }

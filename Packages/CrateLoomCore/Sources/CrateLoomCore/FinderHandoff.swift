@@ -180,8 +180,8 @@ public enum FinderHandoff {
         let urls = queryItems
             .filter { $0.name == pathQueryName }
             .compactMap(\.value)
-            .filter { !$0.isEmpty }
-            .map { URL(fileURLWithPath: $0) }
+            .filter { $0.hasPrefix("/") }
+            .map { URL(fileURLWithPath: $0).standardizedFileURL }
 
         return urls.isEmpty ? nil : urls
     }

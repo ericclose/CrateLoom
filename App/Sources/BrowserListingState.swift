@@ -18,6 +18,7 @@ final class BrowserListingState {
     var searchText = ""
 
     private(set) var displayedArchiveEntries: [ArchiveEntry] = []
+    private(set) var archiveListingRevision: UInt64 = 0
     private(set) var displayedLocalItems: [LocalFileItem] = []
 
     private var searchDebounceTask: Task<Void, Never>?
@@ -92,11 +93,13 @@ final class BrowserListingState {
                 currentSelection: archiveSelection
             )
             displayedArchiveEntries = derived.entries
+            archiveListingRevision &+= 1
             if archiveSelection != derived.reconciledSelection {
                 archiveSelection = derived.reconciledSelection
             }
         } else {
             displayedArchiveEntries = []
+            archiveListingRevision &+= 1
             let derived = BrowserListingEngine.deriveLocalListing(
                 items: viewModel.localItems,
                 searchQuery: searchText,

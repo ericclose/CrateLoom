@@ -3,9 +3,15 @@ import CrateLoomUI
 import SwiftUI
 
 struct ConflictPromptState: Identifiable {
-    let id = UUID()
+    let id: UUID
     let conflict: FileConflict
     let resolve: (ConflictDecision) -> Void
+
+    init(id: UUID = UUID(), conflict: FileConflict, resolve: @escaping (ConflictDecision) -> Void) {
+        self.id = id
+        self.conflict = conflict
+        self.resolve = resolve
+    }
 }
 
 struct ConflictResolutionSheet: View {

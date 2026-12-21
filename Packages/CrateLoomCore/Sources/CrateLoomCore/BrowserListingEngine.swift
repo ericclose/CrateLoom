@@ -87,12 +87,22 @@ public enum BrowserListingEngine {
     ) -> (entries: [ArchiveEntry], reconciledSelection: Set<ArchiveEntry.ID>, isSearching: Bool) {
         let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         let isSearching = !trimmed.isEmpty
-        let baseEntries = isSearching
-            ? contents.searchEntries(matching: searchQuery)
-            : contents.entries(inDirectory: directoryPath)
-        let sorted = ArchiveContents.sortEntries(baseEntries, by: sortSpec)
-        let visibleIDs = Set(sorted.map(\.id))
-        return (sorted, currentSelection.intersection(visibleIDs), isSearching)
+        let sorted: [ArchiveEntry]
+        if isSearching {
+            let baseEntries = contents.searchEntries(matching: searchQuery, sorted: false)
+            sorted = ArchiveContents.sortEntries(baseEntries, by: sortSpec)
+        } else {
+            let baseEntries = contents.entries(inDirectory: directoryPath)
+            sorted = ArchiveContents.sortEntries(baseEntries, by: sortSpec)
+        }
+        let reconciled: Set<ArchiveEntry.ID>
+        if currentSelection.isEmpty {
+            reconciled = []
+        } else {
+            let visibleIDs = Set(sorted.map(\.id))
+            reconciled = currentSelection.intersection(visibleIDs)
+        }
+        return (sorted, reconciled, isSearching)
     }
 
     /// Derives filtered and sorted local filesystem items and reconciles selection to visible IDs.

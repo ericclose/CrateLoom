@@ -140,10 +140,12 @@ enum InProcessStreamingDecompressor {
     private final class ZlibAPI: @unchecked Sendable {
         typealias InflateInit2Fn = @convention(c) (UnsafeMutableRawPointer, Int32, UnsafePointer<CChar>, Int32) -> Int32
         typealias InflateFn = @convention(c) (UnsafeMutableRawPointer, Int32) -> Int32
+        typealias InflateResetFn = @convention(c) (UnsafeMutableRawPointer) -> Int32
         typealias InflateEndFn = @convention(c) (UnsafeMutableRawPointer) -> Int32
 
         let inflateInit2: InflateInit2Fn
         let inflate: InflateFn
+        let inflateReset: InflateResetFn
         let inflateEnd: InflateEndFn
 
         static let shared: ZlibAPI? = ZlibAPI()
@@ -152,6 +154,7 @@ enum InProcessStreamingDecompressor {
             guard let handle = dlopen("/usr/lib/libz.1.dylib", RTLD_LAZY | RTLD_LOCAL) else { return nil }
             guard let sInit = dlsym(handle, "inflateInit2_"),
                   let sInflate = dlsym(handle, "inflate"),
+                  let sReset = dlsym(handle, "inflateReset"),
                   let sEnd = dlsym(handle, "inflateEnd")
             else {
                 dlclose(handle)
@@ -159,6 +162,7 @@ enum InProcessStreamingDecompressor {
             }
             self.inflateInit2 = unsafeBitCast(sInit, to: InflateInit2Fn.self)
             self.inflate = unsafeBitCast(sInflate, to: InflateFn.self)
+            self.inflateReset = unsafeBitCast(sReset, to: InflateResetFn.self)
             self.inflateEnd = unsafeBitCast(sEnd, to: InflateEndFn.self)
         }
     }
@@ -181,16 +185,24 @@ enum InProcessStreamingDecompressor {
 
         var outBuffer = [UInt8](repeating: 0, count: chunkBytes)
         var sawInput = false
-        var finished = false
+        var completedMember = false
         var stoppedEarly = false
         var decoderFailed = false
 
-        while !finished && !stoppedEarly && !decoderFailed {
+        while !stoppedEarly && !decoderFailed {
             let inputData = readNextChunk()
             if inputData.isEmpty {
                 break
             }
             sawInput = true
+
+            if completedMember {
+                guard api.inflateReset(stream) == 0 else {
+                    decoderFailed = true
+                    break
+                }
+                completedMember = false
+            }
 
             inputData.withUnsafeBytes { inRaw in
                 guard let inBase = inRaw.baseAddress else {
@@ -200,7 +212,7 @@ enum InProcessStreamingDecompressor {
                 stream.storeBytes(of: inBase, toByteOffset: 0, as: UnsafeRawPointer.self)
                 stream.storeBytes(of: UInt32(inputData.count), toByteOffset: 8, as: UInt32.self)
 
-                while !finished && !stoppedEarly && !decoderFailed {
+                while !stoppedEarly && !decoderFailed {
                     let produced = outBuffer.withUnsafeMutableBytes { outRaw -> (status: Int32, count: Int, availOut: Int) in
                         guard let outBase = outRaw.baseAddress else { return (-1, 0, chunkBytes) }
                         stream.storeBytes(of: outBase, toByteOffset: 24, as: UnsafeMutableRawPointer.self)
@@ -218,7 +230,15 @@ enum InProcessStreamingDecompressor {
                     }
 
                     if produced.status == 1 { // Z_STREAM_END
-                        finished = true
+                        let availIn = stream.load(fromByteOffset: 8, as: UInt32.self)
+                        if availIn > 0 {
+                            guard api.inflateReset(stream) == 0 else {
+                                decoderFailed = true
+                                return
+                            }
+                            continue
+                        }
+                        completedMember = true
                         return
                     }
                     if produced.status == -5 { // Z_BUF_ERROR: need more input
@@ -237,7 +257,7 @@ enum InProcessStreamingDecompressor {
                 }
             }
         }
-        return sawInput && !decoderFailed
+        return sawInput && !decoderFailed && (completedMember || stoppedEarly)
     }
 
     // MARK: - libbz2 (bzip2)
@@ -283,16 +303,37 @@ enum InProcessStreamingDecompressor {
 
         var outBuffer = [UInt8](repeating: 0, count: chunkBytes)
         var sawInput = false
-        var finished = false
+        var completedMember = false
         var stoppedEarly = false
         var decoderFailed = false
 
-        while !finished && !stoppedEarly && !decoderFailed {
+        func resetBzip2Stream() -> Bool {
+            let nextIn = stream.load(fromByteOffset: 0, as: UnsafeRawPointer?.self)
+            let availIn = stream.load(fromByteOffset: 8, as: UInt32.self)
+            _ = api.decompressEnd(stream)
+            stream.initializeMemory(as: UInt8.self, repeating: 0, count: streamSize)
+            guard api.decompressInit(stream, 0, 0) == 0 else { return false }
+            if let nextIn {
+                stream.storeBytes(of: nextIn, toByteOffset: 0, as: UnsafeRawPointer.self)
+            }
+            stream.storeBytes(of: availIn, toByteOffset: 8, as: UInt32.self)
+            return true
+        }
+
+        while !stoppedEarly && !decoderFailed {
             let inputData = readNextChunk()
             if inputData.isEmpty {
                 break
             }
             sawInput = true
+
+            if completedMember {
+                guard resetBzip2Stream() else {
+                    decoderFailed = true
+                    break
+                }
+                completedMember = false
+            }
 
             inputData.withUnsafeBytes { inRaw in
                 guard let inBase = inRaw.baseAddress else {
@@ -302,7 +343,7 @@ enum InProcessStreamingDecompressor {
                 stream.storeBytes(of: inBase, toByteOffset: 0, as: UnsafeRawPointer.self)
                 stream.storeBytes(of: UInt32(inputData.count), toByteOffset: 8, as: UInt32.self)
 
-                while !finished && !stoppedEarly && !decoderFailed {
+                while !stoppedEarly && !decoderFailed {
                     let produced = outBuffer.withUnsafeMutableBytes { outRaw -> (status: Int32, count: Int, availOut: Int) in
                         guard let outBase = outRaw.baseAddress else { return (-1, 0, chunkBytes) }
                         stream.storeBytes(of: outBase, toByteOffset: 24, as: UnsafeMutableRawPointer.self)
@@ -320,7 +361,15 @@ enum InProcessStreamingDecompressor {
                     }
 
                     if produced.status == 4 { // BZ_STREAM_END
-                        finished = true
+                        let availIn = stream.load(fromByteOffset: 8, as: UInt32.self)
+                        if availIn > 0 {
+                            guard resetBzip2Stream() else {
+                                decoderFailed = true
+                                return
+                            }
+                            continue
+                        }
+                        completedMember = true
                         return
                     }
                     if produced.status != 0 { // Fatal bzip2 error
@@ -336,7 +385,7 @@ enum InProcessStreamingDecompressor {
                 }
             }
         }
-        return sawInput && !decoderFailed
+        return sawInput && !decoderFailed && (completedMember || stoppedEarly)
     }
 
     // MARK: - liblzma (xz + raw LZMA1/LZMA2 for 7z)
@@ -459,13 +508,37 @@ enum InProcessStreamingDecompressor {
         return sawInput
     }
 
+    private static let maxRawLzmaDictionaryBytes: UInt64 = 64 * 1024 * 1024
+
+    static func validatedRawLzmaDictionarySize(filterID: UInt64, properties: [UInt8]) -> UInt64? {
+        if filterID == 0x4000_0000_0000_0001 { // LZMA_FILTER_LZMA1
+            guard properties.count == 5, properties[0] <= 224 else { return nil }
+            let dict = UInt64(properties[1])
+                | (UInt64(properties[2]) << 8)
+                | (UInt64(properties[3]) << 16)
+                | (UInt64(properties[4]) << 24)
+            return dict <= maxRawLzmaDictionaryBytes ? dict : nil
+        } else if filterID == 0x21 { // LZMA_FILTER_LZMA2
+            guard properties.count == 1 else { return nil }
+            let p = properties[0]
+            guard p < 40 else { return nil } // 40 == 4 GiB, >40 invalid
+            let dict = UInt64(2 | (p & 1)) << UInt64((p / 2) + 11)
+            return dict <= maxRawLzmaDictionaryBytes ? dict : nil
+        }
+        return nil
+    }
+
     private static func decompressRawLzma(
         compressedData: Data,
         expectedSize: Int,
         filterID: UInt64,
         properties: [UInt8]
     ) -> Data? {
-        guard let api = LzmaAPI.shared, !properties.isEmpty else { return nil }
+        guard let api = LzmaAPI.shared,
+              validatedRawLzmaDictionarySize(filterID: filterID, properties: properties) != nil
+        else {
+            return nil
+        }
 
         // Verified arm64 macOS ABI: sizeof(lzma_filter) == 16 (id: 0 UInt64, options: 8 UnsafeMutableRawPointer?)
         // Allocate 2-element filter array: [activeFilter, terminator(LZMA_VLI_UNKNOWN)].
@@ -582,6 +655,7 @@ enum InProcessStreamingDecompressor {
         var sawInput = false
         var stoppedEarly = false
 
+        var lastZstdCode: Int = 1
         while !stoppedEarly {
             let inputData = readNextChunk()
             if inputData.isEmpty { break }
@@ -606,6 +680,7 @@ enum InProcessStreamingDecompressor {
                     if api.isError(result.code) != 0 {
                         return false
                     }
+                    lastZstdCode = result.code
                     if result.produced > 0 {
                         if !onChunk(Data(outStorage[0..<result.produced])) {
                             stoppedEarly = true
@@ -624,6 +699,6 @@ enum InProcessStreamingDecompressor {
                 return false
             }
         }
-        return sawInput
+        return sawInput && (stoppedEarly || lastZstdCode == 0)
     }
 }

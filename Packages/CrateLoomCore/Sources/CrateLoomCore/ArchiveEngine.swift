@@ -60,18 +60,32 @@ public enum ArchiveFormat: String, Sendable, Equatable, CaseIterable {
         ]
     }
 
+    /// Returns `true` when `name` is a safe single-component filename (non-empty, not `.` or `..`,
+    /// and free of path separators or NUL bytes).
+    public static func isSafeArchiveName(_ name: String) -> Bool {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmed.isEmpty
+            && trimmed != "."
+            && trimmed != ".."
+            && !trimmed.contains("/")
+            && !trimmed.contains("\\")
+            && !trimmed.contains("\0")
+    }
+
     public static func stripArchiveExtension(from filename: String) -> String {
         let lower = filename.lowercased()
         let multiSuffixes = [
             ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst",
             ".7z.001", ".zip.001", ".rar.001",
         ]
-        for suffix in multiSuffixes where lower.hasSuffix(suffix) {
-            let stripped = String(filename.dropLast(suffix.count))
-            return stripped.isEmpty ? "Archive" : stripped
+        let candidate: String
+        if let matched = multiSuffixes.first(where: { lower.hasSuffix($0) }) {
+            candidate = String(filename.dropLast(matched.count))
+        } else {
+            let stem = (filename as NSString).deletingPathExtension
+            candidate = stem.isEmpty ? filename : stem
         }
-        let stem = (filename as NSString).deletingPathExtension
-        return stem.isEmpty ? filename : stem
+        return isSafeArchiveName(candidate) ? candidate : "Archive"
     }
 
     public static func detect(from url: URL) -> ArchiveFormat? {
@@ -180,13 +194,12 @@ public struct ArchiveContents: Sendable, Equatable {
     public let filenameEncoding: FilenameEncoding
     public let rootEntries: [ArchiveEntry]
     public let isReadOnlyOverride: Bool
+    public let hasEncryptedEntries: Bool
+    let baseOverallStatistics: ArchiveStatistics
     private let entriesByID: [ArchiveEntry.ID: ArchiveEntry]
     let flatSearchIndex: [(lowercasedPath: String, entry: ArchiveEntry)]
 
     public var isEditable: Bool { !isReadOnlyOverride && format.isEditable }
-    public var hasEncryptedEntries: Bool {
-        rootEntries.contains(where: \.containsEncryptedDescendant)
-    }
 
     var allEntryIDs: Set<ArchiveEntry.ID> {
         Set(entriesByID.keys)
@@ -206,14 +219,37 @@ public struct ArchiveContents: Sendable, Equatable {
 
     private static func buildIndexes(
         from entries: [ArchiveEntry]
-    ) -> ([ArchiveEntry.ID: ArchiveEntry], [(lowercasedPath: String, entry: ArchiveEntry)]) {
+    ) -> ([ArchiveEntry.ID: ArchiveEntry], [(lowercasedPath: String, entry: ArchiveEntry)], Bool, ArchiveStatistics) {
         var byID: [ArchiveEntry.ID: ArchiveEntry] = [:]
         var flat: [(lowercasedPath: String, entry: ArchiveEntry)] = []
+        var encrypted = false
+        var fileCount = 0
+        var folderCount = 0
+        var uncompressedTotal: UInt64 = 0
+        var compressedTotal: UInt64 = 0
+        var allFilesHaveCompressedSize = true
+
         byID.reserveCapacity(entries.count)
         flat.reserveCapacity(entries.count)
         func visit(_ list: [ArchiveEntry]) {
             for entry in list {
-                byID[entry.id] = entry
+                if entry.isEncrypted { encrypted = true }
+                let inserted = byID.updateValue(entry, forKey: entry.id) == nil
+                if inserted {
+                    if entry.isDirectory {
+                        folderCount += 1
+                    } else {
+                        fileCount += 1
+                        let (uSum, uOverflow) = uncompressedTotal.addingReportingOverflow(entry.uncompressedSize)
+                        uncompressedTotal = uOverflow ? .max : uSum
+                        if let compressed = entry.compressedSize {
+                            let (cSum, cOverflow) = compressedTotal.addingReportingOverflow(compressed)
+                            compressedTotal = cOverflow ? .max : cSum
+                        } else {
+                            allFilesHaveCompressedSize = false
+                        }
+                    }
+                }
                 flat.append((entry.path.lowercased(), entry))
                 if let children = entry.children {
                     visit(children)
@@ -221,7 +257,13 @@ public struct ArchiveContents: Sendable, Equatable {
             }
         }
         visit(entries)
-        return (byID, flat)
+        let stats = ArchiveStatistics(
+            fileCount: fileCount,
+            folderCount: folderCount,
+            uncompressedSize: uncompressedTotal,
+            compressedSize: (fileCount > 0 && allFilesHaveCompressedSize) ? compressedTotal : nil
+        )
+        return (byID, flat, encrypted, stats)
     }
 
     public init(
@@ -236,9 +278,11 @@ public struct ArchiveContents: Sendable, Equatable {
         self.filenameEncoding = filenameEncoding
         self.rootEntries = rootEntries
         self.isReadOnlyOverride = isReadOnlyOverride
-        let (byID, flat) = Self.buildIndexes(from: rootEntries)
+        let (byID, flat, encrypted, stats) = Self.buildIndexes(from: rootEntries)
         self.entriesByID = byID
         self.flatSearchIndex = flat
+        self.hasEncryptedEntries = encrypted
+        self.baseOverallStatistics = stats
     }
 }
 

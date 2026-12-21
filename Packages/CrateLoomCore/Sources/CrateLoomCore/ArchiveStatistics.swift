@@ -33,7 +33,7 @@ public struct ArchiveStatistics: Sendable, Equatable {
 
 public extension ArchiveContents {
     func overallStatistics(archiveFileSize: UInt64? = nil) -> ArchiveStatistics {
-        let stats = Self.accumulateAll(entries: rootEntries)
+        let stats = baseOverallStatistics
         let resolvedCompressed = stats.compressedSize ?? archiveFileSize
         return ArchiveStatistics(
             fileCount: stats.fileCount,
@@ -63,20 +63,6 @@ public extension ArchiveContents {
                 walkAllDescendants(children)
             }
         }
-        return acc.finalize()
-    }
-
-    private static func accumulateAll(entries: [ArchiveEntry]) -> ArchiveStatistics {
-        var acc = Accumulator()
-        func walk(_ list: [ArchiveEntry]) {
-            for entry in list {
-                acc.visit(entry)
-                if let children = entry.children {
-                    walk(children)
-                }
-            }
-        }
-        walk(entries)
         return acc.finalize()
     }
 

@@ -23,7 +23,14 @@ extension ArchiveBrowserViewModel {
         guard !isBusy, let activeSession = session else { return }
         let uncompressed = overallStatistics?.uncompressedSize ?? 0
         let expectedBytes = uncompressed > 0 ? uncompressed : (archiveFileSize ?? 0)
-        runBusyOperation(label: String(localized: "Extracting…")) { [weak self] context in
+        var pendingParentDirToOpen: URL?
+        runBusyOperation(
+            label: String(localized: "Extracting…"),
+            onFinished: { [weak self] in
+                guard let self, let parentDir = pendingParentDirToOpen else { return }
+                await self.openLocalDirectory(parentDir)
+            }
+        ) { [weak self] context in
             guard let self else { return }
             guard let extracted = try await self.coordinator.withActiveSessionUnlockRetry(targetSession: activeSession, { session in
                 let onProgress = context.beginAttempt(expectedBytes: expectedBytes)
@@ -46,7 +53,7 @@ extension ArchiveBrowserViewModel {
                 let parentDir = sourceURL.deletingLastPathComponent()
                 self.closeSession()
                 try? FileManager.default.trashItem(at: sourceURL, resultingItemURL: nil)
-                await self.openLocalDirectory(parentDir)
+                pendingParentDirToOpen = parentDir
             }
             if AppPreferencesStore.shared.revealOutputInFinder, let first = extracted.first {
                 NSWorkspace.shared.activateFileViewerSelecting([first])
@@ -243,6 +250,7 @@ extension ArchiveBrowserViewModel {
 
     func runBusyOperation(
         label: String,
+        onFinished: (@MainActor () async -> Void)? = nil,
         _ operation: @escaping @MainActor (BatchItemContext) async throws -> Void
     ) {
         isBusy = true
@@ -257,6 +265,11 @@ extension ArchiveBrowserViewModel {
                 self.isBusy = false
                 self.busyLabel = ""
                 self.activeOperationTask = nil
+                if let onFinished {
+                    Task { @MainActor in
+                        await onFinished()
+                    }
+                }
                 self.drainAutoWritebackIfNeeded()
                 AppIdleQuitCoordinator.shared.evaluate()
             }

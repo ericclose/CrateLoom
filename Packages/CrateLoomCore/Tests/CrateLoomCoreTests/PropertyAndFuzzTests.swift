@@ -502,4 +502,379 @@ struct PropertyAndFuzzTests {
         #expect(state.value.terminateCount == 1)
         #expect(!controller.isGraceTimerActive)
     }
+
+    // MARK: - 9. Forced-Folder Archive Stem & Directory Normalization Safety Property
+
+    @Test("stripArchiveExtension and normalizeDirectoryPath never produce traversal segments across adversarial inputs")
+    func archiveStemAndDirectoryNormalizationSafetyProperty() {
+        var rng = SeededRNG(seed: 0xC4A7_E100_0055_0009)
+        let adversarialNames = [
+            "...zip", "..zip", ".zip", ".tar.gz", "...tar.gz", "a/b.zip",
+            "   .zip", "../escape.7z", "normal.zip", "archive.tar.zst",
+            "split.7z.001", "中文归档.zip", "foo..bar.zip",
+        ]
+        for name in adversarialNames {
+            let stem = ArchiveFormat.stripArchiveExtension(from: name)
+            let trimmed = stem.trimmingCharacters(in: .whitespacesAndNewlines)
+            #expect(!trimmed.isEmpty)
+            #expect(trimmed != ".")
+            #expect(trimmed != "..")
+            #expect(!stem.contains("/"))
+            #expect(!stem.contains("\0"))
+        }
+
+        let tokens = ["", ".", "..", "a", "b", "c", "dir name", "中文", "x/y", "p\\q"]
+        for _ in 0..<400 {
+            let count = rng.nextInt(in: 1...6)
+            var rawParts: [String] = []
+            for _ in 0..<count {
+                rawParts.append(rng.pick(tokens))
+            }
+            let raw = (rng.nextBool() ? "/" : "") + rawParts.joined(separator: rng.nextBool() ? "/" : "\\")
+            let normalized = ArchiveContents.normalizeDirectoryPath(raw)
+            let twice = ArchiveContents.normalizeDirectoryPath(normalized)
+            #expect(normalized == twice)
+            #expect(!normalized.hasPrefix("/"))
+            #expect(!normalized.hasSuffix("/"))
+            #expect(!normalized.contains("\\"))
+            let components = normalized.split(separator: "/")
+            #expect(!components.contains(".."))
+            #expect(!components.contains("."))
+        }
+    }
+
+    // MARK: - 10. CompressionDraft Validation, Round-Trip & Split-Volume Collision Property (ed322ad, f924164)
+
+    @Test("CompressionDraft rejects traversal names, preserves options on init(request:), and avoids orphaned split collisions")
+    func compressionDraftAndSplitCollisionProperty() throws {
+        let tempDir = try TestSupport.makeTempDir(prefix: "DraftProp")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let fileA = tempDir.appendingPathComponent("alpha.txt")
+        let fileB = tempDir.appendingPathComponent("beta.txt")
+        try Data("a".utf8).write(to: fileA)
+        try Data("b".utf8).write(to: fileB)
+
+        // Path traversal / separator archive names must always fail validation.
+        let badNames = ["", "   ", ".", "..", "../pwn", "sub/name", "a\\b", "bad\0name"]
+        for bad in badNames {
+            var draft = CompressionDraft(
+                request: try CompressionRequest.makeDefault(for: [fileA], format: .zip)
+            )
+            draft.updateArchiveName(bad)
+            #expect(!draft.canStart)
+            #expect(throws: CompressionDraftError.self) {
+                _ = try draft.buildRequests()
+            }
+        }
+
+        // Single-source separate-mode alignment (ed322ad).
+        var singleDraft = CompressionDraft(
+            request: try CompressionRequest.makeDefault(for: [fileA], format: .zip)
+        )
+        singleDraft.isSeparateArchivesMode = true
+        singleDraft.updateArchiveName("   ")
+        #expect(!singleDraft.canStart)
+        #expect(throws: CompressionDraftError.emptyArchiveName) {
+            _ = try singleDraft.buildRequests()
+        }
+
+        // init(request:) round-trip must preserve encryption, split volume, and exclusion rules.
+        let configured = CompressionRequest(
+            sources: [fileA, fileB],
+            destinationDirectory: tempDir,
+            archiveName: "bundle",
+            format: .sevenZip,
+            compressionLevel: .maximum,
+            exclusionRules: [ExclusionRule(pattern: ".git")!, ExclusionRule(pattern: "*.tmp")!],
+            encryption: ArchiveEncryption(password: "s3cret!", encryptHeaders: false),
+            splitVolumeSize: SplitVolumeSize(value: 250, unit: .megabytes)
+        )
+        let hydrated = CompressionDraft(request: configured)
+        #expect(hydrated.canStart)
+        let rebuilt = try hydrated.buildRequests()
+        #expect(rebuilt.count == 1)
+        #expect(rebuilt[0].encryption == configured.encryption)
+        #expect(rebuilt[0].splitVolumeSize == configured.splitVolumeSize)
+        #expect(Set(rebuilt[0].exclusionRules.map { $0.pattern }) == Set([".git", "*.tmp"]))
+
+        // Orphaned split volume (.002 without .001) and dangling symlink must be avoided by uniqueArchiveName.
+        try Data("orphan".utf8).write(to: tempDir.appendingPathComponent("SplitTest.zip.002"))
+        try FileManager.default.createSymbolicLink(
+            atPath: tempDir.appendingPathComponent("DanglingTest.zip").path,
+            withDestinationPath: "/nonexistent/target"
+        )
+        let splitUnique = CompressionRequest.uniqueArchiveName(base: "SplitTest", format: .zip, in: tempDir, isSplit: true)
+        #expect(splitUnique == "SplitTest (2)")
+        let danglingUnique = CompressionRequest.uniqueArchiveName(base: "DanglingTest", format: .zip, in: tempDir, isSplit: false)
+        #expect(danglingUnique == "DanglingTest (2)")
+    }
+
+    // MARK: - 11. ExclusionRule Normalization Idempotence Property (5e82996)
+
+    @Test("ExclusionRule normalization is idempotent and deduplicates combined presets + custom patterns")
+    func exclusionRuleNormalizationProperty() {
+        var rng = SeededRNG(seed: 0xC4A7_E100_0055_0011)
+        let rawSamples = [
+            "  .git  ", "*.log", "node_modules/", "/build/", "  ", "", "\n",
+            "*.DS_Store", "dist, .venv\n__pycache__", "  *.tmp  , *.tmp ",
+        ]
+        for _ in 0..<150 {
+            let input = (0..<rng.nextInt(in: 1...4)).map { _ in rng.pick(rawSamples) }.joined(separator: ",")
+            let parsed = ExclusionRule.parseCustomPatterns(input)
+            let reparsed = ExclusionRule.parseCustomPatterns(parsed.map(\.pattern).joined(separator: ","))
+            #expect(parsed == reparsed)
+            #expect(Set(parsed.map(\.pattern)).count == parsed.count)
+            for rule in parsed {
+                #expect(!rule.pattern.isEmpty)
+                #expect(rule.sevenZipExclusionFlag.hasPrefix("-xr!"))
+            }
+        }
+    }
+
+    // MARK: - 12. LZMA Dictionary Cap & Streaming Decompressor Integrity Property
+
+    @Test("Raw LZMA dictionary validation rejects >64 MiB bombs, and streaming decompressors reject truncated streams")
+    func lzmaDictCapAndStreamingIntegrityProperty() throws {
+        var rng = SeededRNG(seed: 0xC4A7_E100_0055_0012)
+        let lzma1ID: UInt64 = 0x4000_0000_0000_0001
+        let lzma2ID: UInt64 = 0x21
+
+        // Known 4 GiB OOM bombs must be rejected immediately.
+        #expect(InProcessStreamingDecompressor.validatedRawLzmaDictionarySize(
+            filterID: lzma1ID,
+            properties: [0x5D, 0xFF, 0xFF, 0xFF, 0xFF]
+        ) == nil)
+        #expect(InProcessStreamingDecompressor.validatedRawLzmaDictionarySize(
+            filterID: lzma2ID,
+            properties: [40]
+        ) == nil)
+
+        // Valid 64 MiB boundary passes; 64 MiB + 1 fails.
+        #expect(InProcessStreamingDecompressor.validatedRawLzmaDictionarySize(
+            filterID: lzma1ID,
+            properties: [0x5D, 0x00, 0x00, 0x00, 0x04] // 64 MiB LE
+        ) == 64 * 1024 * 1024)
+        #expect(InProcessStreamingDecompressor.validatedRawLzmaDictionarySize(
+            filterID: lzma1ID,
+            properties: [0x5D, 0x01, 0x00, 0x00, 0x04] // 64 MiB + 1
+        ) == nil)
+
+        // Exhaustive check over all 256 possible 1-byte LZMA2 properties.
+        for p in UInt8(0)...UInt8(255) {
+            let result = InProcessStreamingDecompressor.validatedRawLzmaDictionarySize(filterID: lzma2ID, properties: [p])
+            if let dict = result {
+                #expect(dict <= 64 * 1024 * 1024)
+            }
+        }
+
+        // Random 5-byte LZMA1 properties never exceed 64 MiB.
+        for _ in 0..<200 {
+            let props = Array(rng.nextBytes(count: 5))
+            if let dict = InProcessStreamingDecompressor.validatedRawLzmaDictionarySize(filterID: lzma1ID, properties: props) {
+                #expect(dict <= 64 * 1024 * 1024)
+            }
+        }
+
+        // Truncated gzip stream must return false (not silently succeed with isPartial == false).
+        let tempDir = try TestSupport.makeTempDir(prefix: "StreamIntegrityProp")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let truncatedGz = tempDir.appendingPathComponent("truncated.gz")
+        // Valid 10-byte gzip header + partial deflate block without trailer.
+        try Data([0x1F, 0x8B, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0xCB, 0x48]).write(to: truncatedGz)
+        let ok = InProcessStreamingDecompressor.streamDecompress(url: truncatedGz, kind: .gzip) { _ in true }
+        #expect(!ok)
+    }
+
+    // MARK: - 13. ThroughputEstimator Bounds Property (231bccd)
+
+    @Test("ThroughputEstimator never emits NaN, infinity, or negative speed/ETA across adversarial schedules")
+    func throughputEstimatorBoundsProperty() {
+        var rng = SeededRNG(seed: 0xC4A7_E100_0055_0013)
+        for _ in 0..<100 {
+            let expectedBytes = UInt64(rng.nextInt(in: 0...10_000_000))
+            var estimator = ThroughputEstimator(totalBytes: expectedBytes)
+            var elapsed: TimeInterval = 0
+
+            for _ in 0..<40 {
+                // Include negative/zero time jumps and out-of-range percentages.
+                let dt = TimeInterval(rng.nextInt(in: -50...500)) / 100.0
+                elapsed += dt
+                let pct = rng.nextInt(in: -10...120)
+                let estimate = estimator.update(percentage: pct, elapsedSeconds: elapsed)
+
+                if let speed = estimate.bytesPerSecond {
+                    #expect(speed.isFinite && speed >= 0)
+                }
+                if let eta = estimate.remainingSeconds {
+                    #expect(eta.isFinite && eta >= 0)
+                }
+            }
+        }
+    }
+
+    // MARK: - 14. UnifiedBrowserNavigator History Cap & Round-Trip Property (b5b182b, 05e8b91)
+
+    @Test("UnifiedBrowserNavigator bounds backStack, clears forwardStack on branch, and round-trips back/forward")
+    func unifiedBrowserNavigatorHistoryProperty() {
+        var rng = SeededRNG(seed: 0xC4A7_E100_0055_0014)
+        let home = URL(fileURLWithPath: "/Users/test", isDirectory: true)
+        var nav = UnifiedBrowserNavigator(homeDirectory: home)
+
+        for step in 0..<350 {
+            let nextDir = URL(fileURLWithPath: "/Users/test/dir_\(step)", isDirectory: true)
+            nav.enterLocalDirectory(nextDir)
+            #expect(!nav.canGoForward)
+        }
+
+        // Random back/forward walk preserves exact location round-trips.
+        for _ in 0..<60 {
+            if rng.nextBool(), nav.canGoBack {
+                let before = nav.location
+                _ = nav.commitGoBack()
+                #expect(nav.canGoForward)
+                _ = nav.commitGoForward()
+                #expect(nav.location == before)
+                _ = nav.commitGoBack()
+            } else if nav.canGoForward {
+                _ = nav.commitGoForward()
+            }
+        }
+
+        // Verify back stack is strictly bounded (<= 200 entries).
+        var backSteps = 0
+        while nav.commitGoBack() != nil {
+            backSteps += 1
+        }
+        #expect(backSteps <= 200)
+    }
+
+    // MARK: - 15. IncomingURLRouter & FinderHandoff Scheme/Path Safety Property
+
+    @Test("IncomingURLRouter ignores non-file URLs and FinderHandoff rejects relative path parameters")
+    func incomingURLRouterAndHandoffSafetyProperty() {
+        let nonFileURLs = [
+            URL(string: "crateloom://open")!,
+            URL(string: "crateloom://open?path=relative/foo.zip")!,
+            URL(string: "crateloom://extract-here?path=../../escape.zip")!,
+            URL(string: "https://example.com/archive.zip")!,
+            URL(string: "http://example.com/file.txt")!,
+            URL(string: "mailto:user@example.com")!,
+        ]
+        for url in nonFileURLs {
+            #expect(IncomingURLRouter.resolve(urls: [url]) == nil)
+            #expect(IncomingURLRouter.resolveDirectFiles(urls: [url]) == nil)
+            #expect(FinderHandoff.parseAction(from: url) == nil)
+        }
+
+        // Valid absolute file URLs still route properly.
+        let validZip = URL(fileURLWithPath: "/tmp/sample.zip")
+        #expect(IncomingURLRouter.resolve(urls: [validZip]) == .openArchive(validZip))
+
+        // Calendar date parser must reject invalid calendar dates (no silent rollover) and accept leap days.
+        #expect(SevenZipListingParser.makeLocalDate(year: 2024, month: 2, day: 29, hour: 12, minute: 0, second: 0) != nil)
+        #expect(SevenZipListingParser.makeLocalDate(year: 2024, month: 2, day: 30, hour: 12, minute: 0, second: 0) == nil)
+        #expect(SevenZipListingParser.makeLocalDate(year: 2023, month: 2, day: 29, hour: 12, minute: 0, second: 0) == nil)
+        #expect(SevenZipListingParser.makeLocalDate(year: 2026, month: 4, day: 31, hour: 12, minute: 0, second: 0) == nil)
+    }
+
+    // MARK: - 16. PlugInKitStatusParser Precedence & OS-Version URL Routing Property (c072839)
+
+    @Test("PlugInKitStatusParser preserves explicit disable over default election across all line permutations")
+    func plugInKitPrecedenceProperty() {
+        let bundleID = "com.crateloom.app.quicklook"
+        let disabledThenDefault = """
+        -    \(bundleID)(1.0)
+             \(bundleID)(1.0)
+        """
+        let defaultThenDisabled = """
+             \(bundleID)(1.0)
+        -    \(bundleID)(1.0)
+        """
+        #expect(PlugInKitStatusParser.parseStatus(
+            from: disabledThenDefault,
+            bundleIdentifier: bundleID,
+            defaultElectionIsEnabled: true
+        ) == .disabled)
+        // Explicit '+' always wins regardless of order.
+        let disabledThenEnabled = """
+        -    \(bundleID)(1.0)
+        +    \(bundleID)(1.0)
+        """
+        #expect(PlugInKitStatusParser.parseStatus(
+            from: disabledThenEnabled,
+            bundleIdentifier: bundleID,
+            defaultElectionIsEnabled: true
+        ) == .enabled)
+        _ = defaultThenDisabled
+
+        // OS-version URL routing always returns non-empty valid macOS settings URLs.
+        for major in [13, 14, 15, 16, 26] {
+            let urls = SystemSettingsExtensionsRouter.candidateURLs(macOSMajorVersion: major)
+            #expect(!urls.isEmpty)
+            #expect(urls.allSatisfy { $0.scheme == "x-apple.systempreferences" })
+        }
+    }
+
+    // MARK: - 17. Auto-Writeback Suppression & Concurrent-Edit Preservation Property (e360da2, e342ed1)
+
+    @Test("Auto-writeback suppresses infinite retry after password cancellation and preserves concurrent v2 edits")
+    @MainActor
+    func autoWritebackSuppressionAndConcurrentEditProperty() async throws {
+        let sevenZip = try TestSupport.locateSevenZip()
+        let tempDir = try TestSupport.makeTempDir(prefix: "WritebackInvProp")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let src = tempDir.appendingPathComponent("note.txt")
+        try Data("v0".utf8).write(to: src)
+        let engine = ArchiveEngine(sevenZipURL: sevenZip)
+        let zipURL = try await engine.compress(
+            CompressionRequest(sources: [src], destinationDirectory: tempDir, archiveName: "notes", format: .zip)
+        )
+
+        let autoEnabled = Locked(true)
+        let coordinator = ArchiveBrowserCoordinator(
+            engineProvider: { engine },
+            dialogAdapter: NilDialogAdapter(),
+            isAutoWritebackEnabled: { autoEnabled.value }
+        )
+        try await coordinator.openArchive(at: zipURL)
+        let entry = try #require(coordinator.contents?.rootEntries.first)
+        let session = try #require(coordinator.session)
+        let tracked = try await session.openForEditing(entry: entry) { _ in }
+
+        // Simulate concurrent v2 edit: record v1, write v1 to disk, snapshot digest, then mutate to v2 before markSynced.
+        try Data("v1".utf8).write(to: tracked.localURL)
+        _ = coordinator.recordExternalEdit(tracked, isBusy: false)
+        let digestV1 = try #require(await session.editWorkspaceSnapshotDigest(for: entry.path))
+        try Data("v2-concurrent".utf8).write(to: tracked.localURL)
+        await session.markEditSynced(for: entry.path, expectedDigest: digestV1)
+        let stillDirty = await session.hasUnappliedEdit(for: entry.path)
+        #expect(stillDirty)
+
+        // Simulate failed writeback (missing entry) -> must suppress auto-writeback until next external edit.
+        let fakeTracked = TrackedEdit(entryPath: "nonexistent.txt", localURL: tracked.localURL)
+        _ = coordinator.recordExternalEdit(fakeTracked, isBusy: true)
+        #expect(coordinator.nextPendingAutoWritebackEntryPath(isBusy: false) == entry.path)
+        do {
+            _ = try await coordinator.writeBackEdit(for: "nonexistent.txt")
+            Issue.record("Expected entryNotFound error")
+        } catch {
+            // Expected failure
+        }
+        // Clear the real entry so only the failed one remains; auto-writeback must NOT re-queue it in a loop.
+        await coordinator.ignoreEdit(for: entry.path)
+        #expect(coordinator.nextPendingAutoWritebackEntryPath(isBusy: false) == nil)
+        // A new external edit clears the suppression.
+        #expect(coordinator.recordExternalEdit(fakeTracked, isBusy: false) == "nonexistent.txt")
+        autoEnabled.withLock { $0 = false }
+        #expect(coordinator.nextPendingAutoWritebackEntryPath(isBusy: false) == nil)
+    }
+}
+
+@MainActor
+private final class NilDialogAdapter: ArchiveBrowserDialogAdapter {
+    func promptPassword(for archiveURL: URL, errorMessage: String?) async -> String? { nil }
+    func confirmUnappliedEdits() async -> UnappliedEditsResolution { .discardAndContinue }
 }

@@ -27,7 +27,7 @@ public enum IncomingURLRouter {
             if let action = FinderHandoff.parseAction(from: url) {
                 guard handoffRoute == nil else { continue }
                 handoffRoute = route(for: action, handoffURL: url)
-            } else {
+            } else if url.isFileURL {
                 directURLs.append(url)
             }
         }
@@ -42,14 +42,15 @@ public enum IncomingURLRouter {
     /// opens in the **Unified File Browser**, while any other non-empty selection opens a
     /// **Compression Request**.
     public static func resolveDirectFiles(urls: [URL]) -> IncomingURLRoute? {
-        guard !urls.isEmpty else { return nil }
-        if urls.count == 1,
-           let onlyURL = urls.first,
+        let fileURLs = urls.filter(\.isFileURL)
+        guard !fileURLs.isEmpty else { return nil }
+        if fileURLs.count == 1,
+           let onlyURL = fileURLs.first,
            !onlyURL.hasDirectoryPath,
            ArchiveFormat.detect(from: onlyURL) != nil {
             return .openArchive(onlyURL)
         }
-        guard let request = try? CompressionRequest.makeDefault(for: urls) else {
+        guard let request = try? CompressionRequest.makeDefault(for: fileURLs) else {
             return nil
         }
         return .compressOptions(request)

@@ -505,18 +505,26 @@ public struct CompressionRequest: Sendable, Equatable {
         let trimmed = base.trimmingCharacters(in: .whitespacesAndNewlines)
         let sanitized = trimmed.isEmpty ? "Archive" : trimmed
         let fm = FileManager.default
+        let existingLowercaseEntries: Set<String> = Set(
+            ((try? fm.contentsOfDirectory(atPath: directory.path)) ?? []).map { $0.lowercased() }
+        )
 
         func isAvailable(_ candidate: String) -> Bool {
             if excludingNames.contains(candidate.lowercased()) {
                 return false
             }
             let baseURL = archiveURL(name: candidate, format: format, in: directory)
-            if fm.fileExists(atPath: baseURL.path) {
+            if ArchiveEngine.pathExistsOrSymlink(at: baseURL) {
                 return false
             }
             if isSplit {
-                let firstVolumeURL = directory.appendingPathComponent("\(baseURL.lastPathComponent).001")
-                if fm.fileExists(atPath: firstVolumeURL.path) {
+                let volumePrefix = baseURL.lastPathComponent.lowercased() + "."
+                let hasAnySplitVolume = existingLowercaseEntries.contains { entry in
+                    guard entry.hasPrefix(volumePrefix) else { return false }
+                    let suffix = entry.dropFirst(volumePrefix.count)
+                    return !suffix.isEmpty && suffix.allSatisfy(\.isNumber)
+                }
+                if hasAnySplitVolume {
                     return false
                 }
             }

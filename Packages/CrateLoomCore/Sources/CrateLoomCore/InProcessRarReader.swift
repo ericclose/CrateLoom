@@ -186,7 +186,7 @@ enum InProcessRarReader {
         let rawPath = String(data: nameData, encoding: .utf8)
             ?? String(data: nameData, encoding: .isoLatin1)
             ?? ""
-        let cleanPath = normalizeRarPath(rawPath)
+        let cleanPath = SevenZipListingParser.normalizePath(rawPath)
         guard !cleanPath.isEmpty else { return nil }
         let name = (cleanPath as NSString).lastPathComponent
         let effectiveUnpacked = (fileFlags & 0x0008) != 0 ? 0 : unpackedSize
@@ -283,7 +283,7 @@ enum InProcessRarReader {
                     let rawPath = String(data: slice, encoding: .utf8)
                         ?? String(data: slice, encoding: .isoLatin1)
                         ?? ""
-                    let cleanPath = normalizeRarPath(rawPath)
+                    let cleanPath = SevenZipListingParser.normalizePath(rawPath)
                     if !cleanPath.isEmpty {
                         let name = (cleanPath as NSString).lastPathComponent
                         flatEntries.append(
@@ -330,23 +330,6 @@ enum InProcessRarReader {
         )
     }
 
-    private static func normalizeRarPath(_ raw: String) -> String {
-        var path = raw.replacingOccurrences(of: "\\", with: "/")
-        while true {
-            if path.hasPrefix("./") {
-                path = String(path.dropFirst(2))
-            } else if path.hasPrefix("/") {
-                path = String(path.dropFirst())
-            } else {
-                break
-            }
-        }
-        while path.hasSuffix("/") {
-            path = String(path.dropLast())
-        }
-        return path == "." ? "" : path
-    }
-
     private static func readUInt16LE(_ data: Data, at offset: Int) -> UInt16 {
         UInt16(data[offset]) | (UInt16(data[offset + 1]) << 8)
     }
@@ -374,7 +357,11 @@ enum InProcessRarReader {
                 guard offset < data.count else { return nil }
                 let byte = data[offset]
                 offset += 1
-                result |= UInt64(byte & 0x7F) << shift
+                let payload = UInt64(byte & 0x7F)
+                if shift == 63 && payload > 1 {
+                    return nil
+                }
+                result |= payload << shift
                 if (byte & 0x80) == 0 {
                     return result
                 }

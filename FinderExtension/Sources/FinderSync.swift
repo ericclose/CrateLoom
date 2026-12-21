@@ -28,22 +28,10 @@ final class FinderSync: FIFinderSync {
 
         if FinderHandoff.areAllSupportedArchives(urls) {
             if urls.count == 1 {
-                let openItem = NSMenuItem(
-                    title: String(localized: "Open with CrateLoom"),
-                    action: #selector(openSelected(_:)),
-                    keyEquivalent: ""
-                )
-                openItem.target = self
-                submenu.addItem(openItem)
+                submenu.addItem(makeMenuItem(title: String(localized: "Open with CrateLoom"), action: #selector(openSelected(_:))))
             }
 
-            let extractHereItem = NSMenuItem(
-                title: String(localized: "Extract Here"),
-                action: #selector(extractHereSelected(_:)),
-                keyEquivalent: ""
-            )
-            extractHereItem.target = self
-            submenu.addItem(extractHereItem)
+            submenu.addItem(makeMenuItem(title: String(localized: "Extract Here"), action: #selector(extractHereSelected(_:))))
 
             let extractToFolderTitle: String
             if urls.count == 1, let only = urls.first {
@@ -54,62 +42,22 @@ final class FinderSync: FIFinderSync {
             } else {
                 extractToFolderTitle = String(localized: "Extract to Separate Folders")
             }
-            let extractToFolderItem = NSMenuItem(
-                title: extractToFolderTitle,
-                action: #selector(extractToFolderSelected(_:)),
-                keyEquivalent: ""
-            )
-            extractToFolderItem.target = self
-            submenu.addItem(extractToFolderItem)
-
-            let extractToItem = NSMenuItem(
-                title: String(localized: "Extract to…"),
-                action: #selector(extractToSelected(_:)),
-                keyEquivalent: ""
-            )
-            extractToItem.target = self
-            submenu.addItem(extractToItem)
-
-            let testItem = NSMenuItem(
-                title: String(localized: "Test Archive"),
-                action: #selector(testArchivesSelected(_:)),
-                keyEquivalent: ""
-            )
-            testItem.target = self
-            submenu.addItem(testItem)
-
+            submenu.addItem(makeMenuItem(title: extractToFolderTitle, action: #selector(extractToFolderSelected(_:))))
+            submenu.addItem(makeMenuItem(title: String(localized: "Extract to…"), action: #selector(extractToSelected(_:))))
+            submenu.addItem(makeMenuItem(title: String(localized: "Test Archive"), action: #selector(testArchivesSelected(_:))))
             submenu.addItem(.separator())
         }
 
         let zipLabel = Self.abbreviatedFilename(
             CompressionRequest.suggestedArchiveFilename(for: urls, format: .zip)
         )
-        let quickZipItem = NSMenuItem(
-            title: String(localized: "Compress to \"\(zipLabel)\""),
-            action: #selector(quickCompressZipSelected(_:)),
-            keyEquivalent: ""
-        )
-        quickZipItem.target = self
-        submenu.addItem(quickZipItem)
+        submenu.addItem(makeMenuItem(title: String(localized: "Compress to \"\(zipLabel)\""), action: #selector(quickCompressZipSelected(_:))))
 
         let sevenZipLabel = Self.abbreviatedFilename(
             CompressionRequest.suggestedArchiveFilename(for: urls, format: .sevenZip)
         )
-        let quickSevenZipItem = NSMenuItem(
-            title: String(localized: "Compress to \"\(sevenZipLabel)\""),
-            action: #selector(quickCompressSevenZipSelected(_:)),
-            keyEquivalent: ""
-        )
-        quickSevenZipItem.target = self
-        submenu.addItem(quickSevenZipItem)
-
-        let compressItem = NSMenuItem(
-            title: String(localized: "Compress with Options…"),
-            action: #selector(compressSelected(_:)),
-            keyEquivalent: ""
-        )
-        compressItem.target = self
-        submenu.addItem(compressItem)
+        submenu.addItem(makeMenuItem(title: String(localized: "Compress to \"\(sevenZipLabel)\""), action: #selector(quickCompressSevenZipSelected(_:))))
+        submenu.addItem(makeMenuItem(title: String(localized: "Compress with Options…"), action: #selector(compressSelected(_:))))
 
         parentItem.submenu = submenu
         rootMenu.addItem(parentItem)
@@ -124,17 +72,17 @@ final class FinderSync: FIFinderSync {
         ]
         for (algorithm, selector) in checksumItems {
             let title = algorithm == .all ? String(localized: "All") : algorithm.displayName
-            let algItem = NSMenuItem(
-                title: title,
-                action: selector,
-                keyEquivalent: ""
-            )
-            algItem.target = self
-            checksumMenu.addItem(algItem)
+            checksumMenu.addItem(makeMenuItem(title: title, action: selector))
         }
         checksumParent.submenu = checksumMenu
         rootMenu.addItem(checksumParent)
         return rootMenu
+    }
+
+    private func makeMenuItem(title: String, action: Selector) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.target = self
+        return item
     }
 
     @objc private func openSelected(_ sender: AnyObject?) {

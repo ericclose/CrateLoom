@@ -41,6 +41,7 @@ struct BrowserArchiveTableView: View {
                     listingState: listingState,
                     contents: contents,
                     visibleEntries: visibleEntries,
+                    listingRevision: listingState.archiveListingRevision,
                     isSearching: isSearching,
                     selection: $listingState.archiveSelection,
                     sortOrder: $listingState.archiveSortOrder,
@@ -61,6 +62,7 @@ private struct ArchiveEntriesNSTableView: NSViewRepresentable {
     let listingState: BrowserListingState
     let contents: ArchiveContents
     let visibleEntries: [ArchiveEntry]
+    let listingRevision: UInt64
     let isSearching: Bool
     @Binding var selection: Set<ArchiveEntry.ID>
     @Binding var sortOrder: [KeyPathComparator<ArchiveEntry>]
@@ -148,7 +150,7 @@ private struct ArchiveEntriesNSTableView: NSViewRepresentable {
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         let coordinator = context.coordinator
-        let entriesChanged = coordinator.parent.visibleEntries != visibleEntries
+        let entriesChanged = coordinator.parent.listingRevision != listingRevision
             || coordinator.parent.isSearching != isSearching
         coordinator.parent = self
         coordinator.updateErrorHandler()

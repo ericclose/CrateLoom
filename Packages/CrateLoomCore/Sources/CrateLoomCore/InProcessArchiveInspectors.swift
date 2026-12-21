@@ -98,7 +98,7 @@ enum InProcessTarReader {
             case invalidSize
             case extensionRecord(kind: UInt8, payloadSize: UInt64)
             case skipRecord(payloadSize: UInt64)
-            case entry(entry: ArchiveEntry?, skipSize: UInt64)
+            case entry(entry: ArchiveEntry?, skipSize: UInt64, isLink: Bool)
         }
 
         private var pendingLongName: String?
@@ -166,7 +166,8 @@ enum InProcessTarReader {
             pendingPaxSize = nil
 
             let isDirectory = (typeflag == 0x35) || rawPath.hasSuffix("/") // '5' == directory
-            let cleanPath = InProcessTarReader.normalizeTarPath(rawPath)
+            let isLink = (typeflag == 0x31 || typeflag == 0x32) // '1' hardlink, '2' symlink
+            let cleanPath = SevenZipListingParser.normalizePath(rawPath)
             let entry: ArchiveEntry? = cleanPath.isEmpty ? nil : ArchiveEntry(
                 path: cleanPath,
                 name: (cleanPath as NSString).lastPathComponent,
@@ -176,7 +177,7 @@ enum InProcessTarReader {
                 modifiedDate: mtime,
                 isEncrypted: false
             )
-            return .entry(entry: entry, skipSize: isDirectory ? 0 : effectiveSize)
+            return .entry(entry: entry, skipSize: isDirectory ? 0 : effectiveSize, isLink: isLink)
         }
     }
 
@@ -213,7 +214,7 @@ enum InProcessTarReader {
         mutating func consume(
             chunk: Data,
             shouldStop: () -> Bool = { false },
-            onEntry: (ArchiveEntry?) -> EntryAction,
+            onEntry: (ArchiveEntry?, Bool) -> EntryAction,
             onPayloadSlice: (Data.SubSequence) -> Bool = { _ in true },
             onPayloadComplete: () -> Bool = { true }
         ) -> Bool {
@@ -322,7 +323,7 @@ enum InProcessTarReader {
                             state = .skippingBytes(remaining: padded)
                         }
 
-                    case .entry(let entry, let skipSize):
+                    case .entry(let entry, let skipSize, let isLink):
                         sawValidHeader = true
                         scannedCount += 1
                         if scannedCount > InProcessTarReader.maxScannedEntries {
@@ -330,7 +331,7 @@ enum InProcessTarReader {
                             return false
                         }
                         guard let padded = InProcessTarReader.paddedByteCount(for: skipSize) else { return false }
-                        switch onEntry(entry) {
+                        switch onEntry(entry, isLink) {
                         case .stop:
                             return false
                         case .streamPayload:
@@ -435,7 +436,7 @@ enum InProcessTarReader {
                 }
                 continue
 
-            case .entry(let entry, let skipSize):
+            case .entry(let entry, let skipSize, _):
                 sawValidHeader = true
                 scannedCount += 1
                 if let entry {
@@ -490,7 +491,7 @@ enum InProcessTarReader {
                     }
                     return false
                 },
-                onEntry: { entry in
+                onEntry: { entry, _ in
                     if let entry {
                         if flatEntries.count >= entryStopThreshold {
                             // Already collected `maxEntries` entries and discovered at least one more.
@@ -538,7 +539,7 @@ enum InProcessTarReader {
     ) throws -> URL? {
         guard let kind = compressionKind(for: format) else { return nil }
 
-        let targetPath = normalizeTarPath(entryPath)
+        let targetPath = SevenZipListingParser.normalizePath(entryPath)
         guard !targetPath.isEmpty else { return nil }
 
         let rootPrefix = destinationDirectory.standardizedFileURL.path + "/"
@@ -587,9 +588,16 @@ enum InProcessTarReader {
                     }
                     return false
                 },
-                onEntry: { entry in
+                onEntry: { entry, isLink in
                     guard let entry, !entry.isDirectory, entry.path == targetPath else {
                         return .skip
+                    }
+                    if isLink {
+                        writeError = ArchiveEngineError.unsafeExtractionPath(
+                            entryPath: targetPath,
+                            reason: "Refusing to extract symlink or hardlink entry directly."
+                        )
+                        return .stop
                     }
                     do {
                         try FileManager.default.createDirectory(
@@ -775,26 +783,6 @@ enum InProcessTarReader {
             cursor += recordLength
         }
         return result
-    }
-
-    private static func normalizeTarPath(_ rawPath: String) -> String {
-        var path = rawPath.replacingOccurrences(of: "\\", with: "/")
-        while true {
-            if path.hasPrefix("./") {
-                path = String(path.dropFirst(2))
-            } else if path.hasPrefix("/") {
-                path = String(path.dropFirst())
-            } else {
-                break
-            }
-        }
-        while path.hasSuffix("/") {
-            path = String(path.dropLast())
-        }
-        if path == "." {
-            return ""
-        }
-        return path
     }
 }
 
@@ -1398,9 +1386,7 @@ enum InProcessSevenZipInspector {
                 streamIndex += 1
             }
 
-            let cleanPath = names[idx]
-                .replacingOccurrences(of: "\\", with: "/")
-                .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            let cleanPath = SevenZipListingParser.normalizePath(names[idx])
             guard !cleanPath.isEmpty else { continue }
             let leafName = (cleanPath as NSString).lastPathComponent
 

@@ -212,36 +212,58 @@ enum InProcessZipRenamer {
             return false
         }
 
-        // 4. Sort entries by localHeaderOffset and validate every Local File Header before writing.
+        // 4. Sort entries by localHeaderOffset and validate Local File Headers.
+        // Fast path: untouched entries before the first renamed entry (and all untouched entries when
+        // every renamed entry has matching byte length) do not need per-entry seek+read syscalls.
         let sortedRecords = rawRecords.sorted { $0.localOffset < $1.localOffset }
         var planned: [PlannedEntry] = []
         planned.reserveCapacity(sortedRecords.count)
+
+        let anyLengthMayChange = sortedRecords.contains { record in
+            guard let newBytes = renamedMap[record.cdIndex] else { return false }
+            return newBytes.count != record.nameBytes.count
+        }
+        let firstRenamedSortedIdx = sortedRecords.firstIndex { renamedMap[$0.cdIndex] != nil } ?? sortedRecords.count
 
         for idx in 0..<sortedRecords.count {
             let record = sortedRecords[idx]
             let nextOffset = (idx + 1 < sortedRecords.count) ? sortedRecords[idx + 1].localOffset : cdOffset
             guard record.localOffset + 30 <= nextOffset else { return false }
 
-            guard (try? readHandle.seek(toOffset: record.localOffset)) != nil,
-                  let lfh = try? readHandle.read(upToCount: 30),
-                  lfh.count == 30,
-                  readUInt32LE(lfh, at: 0) == localHeaderSignature
-            else { return false }
-
-            let lfhNameLen = Int(readUInt16LE(lfh, at: 26))
-            let lfhExtraLen = Int(readUInt16LE(lfh, at: 28))
-            let payloadStart = record.localOffset + 30 + UInt64(lfhNameLen) + UInt64(lfhExtraLen)
-            guard payloadStart <= nextOffset else { return false }
-
             let isRenamed = renamedMap[record.cdIndex] != nil
             let newNameBytes = renamedMap[record.cdIndex] ?? record.nameBytes
-            if isRenamed, lfhExtraLen > 0 {
-                guard (try? readHandle.seek(toOffset: record.localOffset + 30 + UInt64(lfhNameLen))) != nil,
-                      let lfhExtra = try? readHandle.read(upToCount: lfhExtraLen),
-                      lfhExtra.count == lfhExtraLen,
-                      !hasExtraHeader(infoZipUnicodePathHeaderID, in: lfhExtra),
-                      !hasExtraHeader(zip64ExtraHeaderID, in: lfhExtra)
+            let needsLFHRead = isRenamed || (anyLengthMayChange && idx >= firstRenamedSortedIdx)
+
+            let lfh: Data
+            let lfhNameLen: Int
+            let lfhExtraLen: Int
+            let payloadStart: UInt64
+
+            if needsLFHRead {
+                guard (try? readHandle.seek(toOffset: record.localOffset)) != nil,
+                      let readLFH = try? readHandle.read(upToCount: 30),
+                      readLFH.count == 30,
+                      readUInt32LE(readLFH, at: 0) == localHeaderSignature
                 else { return false }
+                lfh = readLFH
+                lfhNameLen = Int(readUInt16LE(lfh, at: 26))
+                lfhExtraLen = Int(readUInt16LE(lfh, at: 28))
+                payloadStart = record.localOffset + 30 + UInt64(lfhNameLen) + UInt64(lfhExtraLen)
+                guard payloadStart <= nextOffset else { return false }
+
+                if isRenamed, lfhExtraLen > 0 {
+                    guard (try? readHandle.seek(toOffset: record.localOffset + 30 + UInt64(lfhNameLen))) != nil,
+                          let lfhExtra = try? readHandle.read(upToCount: lfhExtraLen),
+                          lfhExtra.count == lfhExtraLen,
+                          !hasExtraHeader(infoZipUnicodePathHeaderID, in: lfhExtra),
+                          !hasExtraHeader(zip64ExtraHeaderID, in: lfhExtra)
+                    else { return false }
+                }
+            } else {
+                lfh = Data()
+                lfhNameLen = record.nameBytes.count
+                lfhExtraLen = 0
+                payloadStart = record.localOffset + 30 + UInt64(lfhNameLen)
             }
 
             planned.append(PlannedEntry(

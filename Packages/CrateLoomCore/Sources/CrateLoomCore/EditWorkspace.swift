@@ -79,17 +79,38 @@ public final class EditWorkspace: @unchecked Sendable {
         return records[entryPath]?.tracked
     }
 
-    public func markSynced(entryPath: String) {
+    public func snapshotDigest(for entryPath: String) -> Data? {
+        lock.lock()
+        let url = records[entryPath]?.tracked.localURL
+        lock.unlock()
+        guard let url else { return nil }
+        return Self.computeDigest(of: url)
+    }
+
+    public func markSynced(entryPath: String, expectedDigest: Data? = nil) {
         lock.lock()
         guard var record = records[entryPath] else {
             lock.unlock()
             return
         }
-        if let digest = Self.computeDigest(of: record.tracked.localURL) {
+        let digest = expectedDigest ?? Self.computeDigest(of: record.tracked.localURL)
+        if let digest {
             record.syncedDigest = digest
         }
         records[entryPath] = record
         lock.unlock()
+    }
+
+    public func hasUnappliedChanges(for entryPath: String) -> Bool {
+        lock.lock()
+        let record = records[entryPath]
+        lock.unlock()
+        guard let record,
+              let currentDigest = Self.computeDigest(of: record.tracked.localURL)
+        else {
+            return false
+        }
+        return currentDigest != record.syncedDigest
     }
 
     public func hasUnappliedChanges() -> Bool {
@@ -177,7 +198,17 @@ public final class EditWorkspace: @unchecked Sendable {
     }
 
     private static func computeDigest(of url: URL) -> Data? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        return Data(SHA256.hash(data: data))
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        let chunkSize = 256 * 1024
+        do {
+            while let chunk = try handle.read(upToCount: chunkSize), !chunk.isEmpty {
+                hasher.update(data: chunk)
+            }
+            return Data(hasher.finalize())
+        } catch {
+            return nil
+        }
     }
 }

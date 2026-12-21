@@ -303,6 +303,7 @@ public actor ArchiveSession {
             throw ArchiveEngineError.entryNotFound(entryPath)
         }
 
+        let digestBeforeWrite = workspace.snapshotDigest(for: entryPath)
         try await engine.updateEntry(
             at: tracked.entryPath,
             from: tracked.localURL,
@@ -310,8 +311,20 @@ public actor ArchiveSession {
             password: verifiedPassword,
             onProgress: onProgress
         )
-        workspace.markSynced(entryPath: entryPath)
+        workspace.markSynced(entryPath: entryPath, expectedDigest: digestBeforeWrite)
         return try await open(filenameEncoding: filenameEncoding)
+    }
+
+    public func hasUnappliedEdit(for entryPath: String) -> Bool {
+        editWorkspace?.hasUnappliedChanges(for: entryPath) ?? false
+    }
+
+    func editWorkspaceSnapshotDigest(for entryPath: String) -> Data? {
+        editWorkspace?.snapshotDigest(for: entryPath)
+    }
+
+    func markEditSynced(for entryPath: String, expectedDigest: Data?) {
+        editWorkspace?.markSynced(entryPath: entryPath, expectedDigest: expectedDigest)
     }
 
     public func ignoreEdit(for entryPath: String) {

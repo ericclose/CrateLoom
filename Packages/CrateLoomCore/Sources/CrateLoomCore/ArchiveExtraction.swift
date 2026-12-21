@@ -94,10 +94,24 @@ extension ArchiveEngine {
             let resolver = ConflictResolver(handler: onConflict)
             let rootPrefix = payloadDir.standardizedFileURL.path + "/"
 
+            // Deduplicate overlapping selections (e.g. selecting both "dir" and "dir/file.txt")
+            // so moving "dir" out of staging never leaves a stale child URL in validatedItems.
+            let sortedNormalized = entryPaths
+                .map { ArchiveContents.normalizeDirectoryPath($0) }
+                .filter { !$0.isEmpty }
+                .sorted { $0.count < $1.count }
+            var deduplicatedPaths: [String] = []
+            for path in sortedNormalized {
+                if deduplicatedPaths.contains(where: { $0 == path || path.hasPrefix($0 + "/") }) {
+                    continue
+                }
+                deduplicatedPaths.append(path)
+            }
+
             // Pre-validate every selected item against its own final destination boundary
             // BEFORE moving anything out of staging (prevents flattened relative symlinks from escaping).
             var validatedItems: [URL] = []
-            for path in entryPaths {
+            for path in deduplicatedPaths {
                 try Task.checkCancellation()
                 let stagedURL = payloadDir.appendingPathComponent(path).standardizedFileURL
                 var st = stat()
@@ -335,6 +349,11 @@ extension ArchiveEngine {
         progressTracker.finish()
     }
 
+    static func pathExistsOrSymlink(at url: URL) -> Bool {
+        var st = stat()
+        return FileManager.default.fileExists(atPath: url.path) || lstat(url.path, &st) == 0
+    }
+
     private func placeStagedEntry(
         _ stagedURL: URL,
         into destinationDirectory: URL,
@@ -343,7 +362,7 @@ extension ArchiveEngine {
         let fm = FileManager.default
         let targetURL = destinationDirectory.appendingPathComponent(stagedURL.lastPathComponent)
 
-        if !fm.fileExists(atPath: targetURL.path) {
+        if !Self.pathExistsOrSymlink(at: targetURL) {
             try fm.moveItem(at: stagedURL, to: targetURL)
             return targetURL
         }

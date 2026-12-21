@@ -17,7 +17,7 @@ extension ArchiveEngine {
         try await performAtomicEdit(on: archiveURL) { tempArchiveURL in
             let currentContents = try await openArchive(at: tempArchiveURL, password: password)
             var existingPaths = currentContents.allEntryIDs
-            let normalizedTarget = SevenZipListingParser.normalizePath(targetDirectoryPath)
+            let normalizedTarget = ArchiveContents.normalizeDirectoryPath(targetDirectoryPath)
 
             let fm = FileManager.default
             let stageDir = archiveURL.deletingLastPathComponent()
@@ -222,7 +222,7 @@ extension ArchiveEngine {
     ) async throws {
         let trimmed = try Self.validateEntryName(folderName)
         let format = try requireEditableFormat(for: archiveURL)
-        let normalizedTarget = SevenZipListingParser.normalizePath(targetDirectoryPath)
+        let normalizedTarget = ArchiveContents.normalizeDirectoryPath(targetDirectoryPath)
         let relativeFolderPath = normalizedTarget.isEmpty ? trimmed : "\(normalizedTarget)/\(trimmed)"
 
         try await performAtomicEdit(on: archiveURL) { tempArchiveURL in

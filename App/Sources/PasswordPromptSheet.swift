@@ -3,9 +3,15 @@ import CrateLoomUI
 import SwiftUI
 
 struct PasswordPromptState: Identifiable {
-    let id = UUID()
+    let id: UUID
     let archiveURL: URL
     var errorMessage: String?
+
+    init(id: UUID = UUID(), archiveURL: URL, errorMessage: String? = nil) {
+        self.id = id
+        self.archiveURL = archiveURL
+        self.errorMessage = errorMessage
+    }
 }
 
 struct PasswordPromptSheet: View {

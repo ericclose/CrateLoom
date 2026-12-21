@@ -24,6 +24,7 @@ public enum SplitVolumePreset: String, Sendable, Equatable, CaseIterable, Identi
 public enum CompressionDraftError: LocalizedError, Equatable, Sendable {
     case emptySources
     case emptyArchiveName
+    case invalidArchiveName
     case invalidSingleFileFormat
     case invalidSplitVolumeSize
     case invalidEncryptionPassword
@@ -34,6 +35,8 @@ public enum CompressionDraftError: LocalizedError, Equatable, Sendable {
             return "Select at least one file or folder to compress."
         case .emptyArchiveName:
             return "Enter a name for the Archive."
+        case .invalidArchiveName:
+            return "Archive name cannot contain path separators or be '.' or '..'."
         case .invalidSingleFileFormat:
             return "Single-file stream formats require a regular file source."
         case .invalidSplitVolumeSize:
@@ -113,6 +116,38 @@ public struct CompressionDraft: Sendable, Equatable {
     public init(request: CompressionRequest) {
         self.request = request
         self.baseArchiveName = request.archiveName
+        if let encryption = request.encryption, request.format.supportsEncryption {
+            self.isEncryptionEnabled = true
+            self.password = encryption.password
+            self.confirmPassword = encryption.password
+            self.encryptHeaders = encryption.encryptHeaders
+        }
+        if let split = request.splitVolumeSize, request.format.supportsSplitVolumes {
+            switch (split.value, split.unit) {
+            case (100, .megabytes): self.splitPreset = .mb100
+            case (500, .megabytes): self.splitPreset = .mb500
+            case (1, .gigabytes): self.splitPreset = .gb1
+            default:
+                self.splitPreset = .custom
+                self.customSplitValue = "\(split.value)"
+                self.customSplitUnit = split.unit
+            }
+        }
+        if !request.exclusionRules.isEmpty {
+            let patternSet = Set(request.exclusionRules.map(\.pattern))
+            var matchedPatterns: Set<String> = []
+            for preset in ExclusionRulePreset.allCases {
+                let presetPatterns = preset.patterns.compactMap { ExclusionRule(pattern: $0)?.pattern }
+                if !presetPatterns.isEmpty && presetPatterns.allSatisfy({ patternSet.contains($0) }) {
+                    self.selectedExclusionPresets.insert(preset)
+                    matchedPatterns.formUnion(presetPatterns)
+                }
+            }
+            let remaining = request.exclusionRules
+                .map(\.pattern)
+                .filter { !matchedPatterns.contains($0) }
+            self.customExclusionInput = remaining.joined(separator: ", ")
+        }
     }
 
     public var canUseSeparateArchivesMode: Bool {
@@ -234,9 +269,14 @@ public struct CompressionDraft: Sendable, Equatable {
         guard !request.sources.isEmpty else {
             return .emptySources
         }
-        if !isEffectiveSeparateArchivesMode,
-           request.archiveName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return .emptyArchiveName
+        if !isEffectiveSeparateArchivesMode {
+            let trimmed = request.archiveName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
+                return .emptyArchiveName
+            }
+            if !ArchiveFormat.isSafeArchiveName(trimmed) {
+                return .invalidArchiveName
+            }
         }
         if request.format.isSingleFileStream && !canUseSingleFileFormats {
             return .invalidSingleFileFormat
