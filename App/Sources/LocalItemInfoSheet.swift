@@ -52,10 +52,11 @@ struct LocalItemInfoSheet: View {
                                     .font(.subheadline.monospacedDigit())
                                     .foregroundStyle(item.modifiedDate == nil ? .secondary : .primary)
                             }
-                            if let format = item.archiveFormat {
+                            if let format = item.archiveFormat,
+                               let modePill = BrowserInspectorModel.capabilityPills(for: format).first {
                                 Divider()
                                 CardFieldRow("Archive Mode") {
-                                    ArchiveModeBadge(isEditable: format.isEditable)
+                                    InspectorCapabilityPillBadge(pill: modePill)
                                 }
                             }
                         }

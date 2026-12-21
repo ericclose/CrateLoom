@@ -7,8 +7,24 @@ import SwiftUI
 @MainActor
 enum MetadataFormatters {
     static func ratioPercentage(compressed: UInt64?, uncompressed: UInt64) -> Int? {
-        guard uncompressed > 0, let compressed else { return nil }
-        return Int((Double(compressed) / Double(uncompressed) * 100.0).rounded())
+        BrowserInspectorModel.ratioPercentage(compressed: compressed, uncompressed: uncompressed)
+    }
+
+    static func formatSubtitle(for format: ArchiveFormat) -> String {
+        switch format {
+        case .zip: return String(localized: "ZIP Archive")
+        case .sevenZip: return String(localized: "7-Zip Archive")
+        case .tar: return String(localized: "TAR Archive")
+        case .tarGz: return String(localized: "TAR.GZ Archive")
+        case .tarBz2: return String(localized: "TAR.BZ2 Archive")
+        case .tarXz: return String(localized: "TAR.XZ Archive")
+        case .tarZst: return String(localized: "TAR.ZST Archive")
+        case .rar: return String(localized: "RAR Archive")
+        case .dmg: return String(localized: "Disk Image (DMG)")
+        case .iso: return String(localized: "ISO Disc Image")
+        case .splitVolume: return String(localized: "Split Archive")
+        default: return String(localized: "\(format.rawValue.uppercased()) Archive")
+        }
     }
 
     static func compressedSizeText(compressed: UInt64?, ratioPercentage: Int?) -> String {
@@ -28,6 +44,24 @@ enum MetadataFormatters {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
+    }
+}
+
+/// Renders an `InspectorCapabilityPill` from `BrowserInspectorModel` using CrateLoom's Indigo palette.
+struct InspectorCapabilityPillBadge: View {
+    let pill: InspectorCapabilityPill
+
+    var body: some View {
+        switch pill {
+        case .editable:
+            StatusPillBadge(String(localized: "Editable"), color: CrateLoomTheme.brandPrimary)
+        case .readOnly:
+            StatusPillBadge(String(localized: "Read-Only"), systemImage: "lock.fill", color: .orange)
+        case .encrypted:
+            StatusPillBadge(String(localized: "Encrypted"), systemImage: "lock.fill", color: .orange)
+        case .unlocked:
+            StatusPillBadge(String(localized: "Unlocked"), systemImage: "lock.open.fill", color: .green)
+        }
     }
 }
 

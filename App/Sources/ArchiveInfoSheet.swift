@@ -13,6 +13,14 @@ struct ArchiveInfoSheet: View {
         String(localized: "\(overallStatistics.totalEntryCount) (\(overallStatistics.fileCount) files, \(overallStatistics.folderCount) folders)")
     }
 
+    private var capabilityPills: [InspectorCapabilityPill] {
+        BrowserInspectorModel.capabilityPills(
+            for: contents.format,
+            isEncrypted: contents.hasEncryptedEntries,
+            isUnlocked: isSessionUnlocked
+        )
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
             ModernWindowHeader(
@@ -33,9 +41,11 @@ struct ArchiveInfoSheet: View {
                         VStack(alignment: .leading, spacing: 8) {
                             CardFieldRow("Format") {
                                 HStack(spacing: 6) {
-                                    Text(contents.format.rawValue.uppercased())
-                                        .font(.subheadline.monospaced().weight(.medium))
-                                    ArchiveModeBadge(isEditable: contents.isEditable)
+                                    Text(MetadataFormatters.formatSubtitle(for: contents.format))
+                                        .font(.subheadline.weight(.medium))
+                                    if let modePill = capabilityPills.first {
+                                        InspectorCapabilityPillBadge(pill: modePill)
+                                    }
                                 }
                             }
                             Divider()
