@@ -81,8 +81,16 @@ A digest (`SHA-256`, `SHA-1`, or `CRC-32`) computed for a file or **Archive** to
 _Avoid_: File fingerprint, hash sum
 
 **Inspector Pane**:
-A collapsible trailing sidebar in the **Unified File Browser** displaying thumbnails or system icons, metadata cards, and one-click actions for the active local or **Entry** selection.
+A collapsible trailing sidebar in the **Unified File Browser** displaying a unified detail card with format badges or thumbnails, capability status, and metadata for the active local or **Entry** selection.
 _Avoid_: Preview sidebar, detail drawer, properties panel
+
+**Action Dock**:
+A floating bottom capsule bar inside the **Unified File Browser** canvas that surfaces high-frequency contextual actions—such as **Smart Extraction**, Quick Look preview, and **Compression Request** triggers—with keyboard shortcut indicators.
+_Avoid_: Bottom toolbar, floating buttons, Flow bar
+
+**Progress HUD**:
+A compact, borderless floating status overlay for active **Archive** operations (extraction, compression, **Archive Integrity Test**, and **Archive Conversion**) that can optionally stay on top without blocking the **Unified File Browser**.
+_Avoid_: Progress modal, status popup, task dialog
 
 **Archive Conversion**:
 Repacking one or more existing **Archives** into a target format (with chosen compression level and optional encryption) via an isolated temporary staging area that is cleaned up automatically on completion.
