@@ -85,8 +85,8 @@ private struct ConditionalFolderDropModifier: ViewModifier {
 
 // MARK: - Shared Empty States & Context Menus
 
-/// Centered dashed drop card shown for empty Editable Archives (or empty folders inside them),
-/// inviting the user to click to choose files or drag them directly into the Archive.
+/// Centered dashed drop card for empty Editable Archives and empty folders inside them.
+/// Lets the user click to choose files or drag files into the Archive.
 struct EmptyEditableArchiveDropCard: View {
     let isRoot: Bool
     let isBusy: Bool

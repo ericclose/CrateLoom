@@ -1,15 +1,15 @@
 # Unified File Browser with bottom Action Dock, single-card Inspector, and Progress HUD
 
-CrateLoom keeps the **Unified File Browser** as its sole primary window model while adopting a minimal top bar (`Icons` / `List` view switcher, edit triggers, and search), a bottom floating **Action Dock** for high-frequency contextual operations, a single-card **Inspector Pane** with custom vector format badges, a borderless translucent **Progress HUD** (with an optional Keep-on-Top preference), sidebar-based Settings with explicit Light/Dark/Automatic appearance selection, and a matching Quick Look preview layout—all anchored on CrateLoom's Indigo brand palette and preserving ADR-0003's immediate structural edits.
+CrateLoom keeps the **Unified File Browser** as its only primary window. The window uses a compact top bar with an `Icons` and `List` view switcher, edit controls, and search, a bottom floating **Action Dock** for frequent contextual actions, and a single-card **Inspector Pane** with custom vector format badges. Active operations run in a borderless translucent **Progress HUD** with a Keep-on-Top setting. Settings move to a sidebar layout with Light, Dark, and Automatic appearance options, and Quick Look previews share the same Indigo palette. Structural edits still commit immediately as required by ADR-0003.
 
-## Considered Options
+## Considered options
 
-- **Separate Welcome, Mini, and Archive-only windows**: Rejected because dropping local folder navigation would dilute CrateLoom's **Unified File Browser** identity and add multi-window state management overhead.
-- **Columns view mode alongside Icons and List**: Rejected because macOS SwiftUI column browsers add disproportionate layout and keyboard-focus complexity with low payoff for archive inspection.
-- **Draft/Save toolbar workflow**: Rejected to preserve ADR-0003's immediate atomic structural edits without introducing an explicit Save (`Cmd+S`) staging state.
-- **Keeping all primary actions in the top toolbar and multi-card Inspector**: Rejected because icon-only top bars and repeated Inspector action cards created visual clutter and redundant controls.
+- **Separate Welcome, Mini, and Archive-only windows.** Rejected because removing local folder navigation breaks the **Unified File Browser** workflow and requires syncing state across multiple window types.
+- **Columns view mode alongside Icons and List.** Rejected because SwiftUI column browsers on macOS add layout and keyboard-focus bugs that outweigh their benefit for archive inspection.
+- **Draft and Save toolbar workflow.** Rejected because ADR-0003 commits structural edits immediately instead of staging changes behind an explicit Save (`Cmd+S`) command.
+- **Keeping all primary actions in the top toolbar and multi-card Inspector.** Rejected because icon-only top bars and repeated Inspector action cards duplicated controls and crowded the window.
 
 ## Consequences
 
-- Primary extraction, preview, and compression triggers move from the top toolbar and Inspector cards into the bottom **Action Dock**, freeing the top bar for navigation, view switching, and search.
-- Settings migrates from a top `TabView` to a sidebar + grouped-card layout, requiring matching updates to `UITests`.
+- Primary extraction, preview, and compression triggers move from the top toolbar and Inspector cards into the bottom **Action Dock**. The top bar holds only navigation, view switching, edit controls, and search.
+- Settings moves from a top `TabView` to a sidebar and grouped-card layout, so `UITests` must update its Settings selectors.

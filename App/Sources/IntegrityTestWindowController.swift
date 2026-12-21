@@ -81,8 +81,8 @@ struct IntegrityTestReportSheet: View {
     }
 }
 
-/// Presents Archive Integrity Test progress in the unified borderless translucent Progress HUD,
-/// transitioning cleanly to a titled report sheet when results are ready or an error occurs.
+/// Presents Archive Integrity Test progress in the borderless translucent Progress HUD.
+/// Switches to a titled report sheet when results are ready or when an error occurs.
 @MainActor
 final class IntegrityTestWindowController {
     static let shared = IntegrityTestWindowController()

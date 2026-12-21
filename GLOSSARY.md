@@ -29,11 +29,11 @@ A **Compression Request** mode that packages each selected source item into its 
 _Avoid_: Batch pack, per-item zip
 
 **Unified File Browser**:
-The main window mode that navigates local directories and drills seamlessly into **Archives** as if they were folders, returning to the parent local directory when stepping up from an **Archive** root.
+The main window mode that navigates local directories and drills into **Archives** as if they were folders, returning to the parent local directory when stepping up from an **Archive** root.
 _Avoid_: Dual browser, local explorer, hybrid viewer
 
 **Nested Archive**:
-An **Archive** stored as an **Entry** inside another **Archive**, opened read-only via **Preview Cache** so the user can drill in seamlessly and step back out layer by layer.
+An **Archive** stored as an **Entry** inside another **Archive**, opened read-only via **Preview Cache** so the user can drill in and step back out layer by layer.
 _Avoid_: Inner zip, sub-archive, embedded archive
 
 **Exclusion Rule**:
@@ -81,15 +81,15 @@ A digest (`SHA-256`, `SHA-1`, or `CRC-32`) computed for a file or **Archive** to
 _Avoid_: File fingerprint, hash sum
 
 **Inspector Pane**:
-A collapsible trailing sidebar in the **Unified File Browser** displaying a unified detail card with format badges or thumbnails, capability status, and metadata for the active local or **Entry** selection.
+A collapsible trailing sidebar in the **Unified File Browser** that shows a single detail card with format badges or thumbnails, capability status, and metadata for the selected local file or **Entry**.
 _Avoid_: Preview sidebar, detail drawer, properties panel
 
 **Action Dock**:
-A floating bottom capsule bar inside the **Unified File Browser** canvas that surfaces high-frequency contextual actions—such as **Smart Extraction**, Quick Look preview, and **Compression Request** triggers—with keyboard shortcut indicators.
+A floating bottom capsule bar in the **Unified File Browser** that holds contextual actions such as **Smart Extraction**, Quick Look preview, and **Compression Request** triggers, paired with keyboard shortcut indicators.
 _Avoid_: Bottom toolbar, floating buttons, Flow bar
 
 **Progress HUD**:
-A compact, borderless floating status overlay for active **Archive** operations (extraction, compression, **Archive Integrity Test**, and **Archive Conversion**) that can optionally stay on top without blocking the **Unified File Browser**.
+A borderless floating status overlay for active **Archive** operations (extraction, compression, **Archive Integrity Test**, and **Archive Conversion**) that can stay on top without blocking the **Unified File Browser**.
 _Avoid_: Progress modal, status popup, task dialog
 
 **Archive Conversion**:

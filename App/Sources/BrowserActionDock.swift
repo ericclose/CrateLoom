@@ -1,9 +1,9 @@
 import CrateLoomCore
 import SwiftUI
 
-/// Floating bottom Action Dock for the Unified File Browser canvas.
-/// Surfaces high-frequency Archive and Local operations in a frosted capsule bar paired
-/// with contextual Indigo primary pills, keeping the top bar minimal.
+/// Floating bottom Action Dock for the Unified File Browser.
+/// Shows frequent Archive and Local actions in a frosted capsule bar paired
+/// with contextual Indigo primary pills.
 struct BrowserActionDock: View {
     struct ArchiveConfiguration {
         let isArchiveEmpty: Bool

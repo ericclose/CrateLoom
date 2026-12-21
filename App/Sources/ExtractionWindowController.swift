@@ -3,8 +3,8 @@ import CrateLoomCore
 import SwiftUI
 
 /// Presents extraction (`Extract Here`, `Extract to "<name>/"`, `Extract to…`)
-/// in the unified borderless translucent Progress HUD, transitioning to a titled
-/// error window only if an error occurs.
+/// in the borderless translucent Progress HUD. Switches to a titled error window
+/// only when an error occurs.
 @MainActor
 final class ExtractionWindowController {
     static let shared = ExtractionWindowController()

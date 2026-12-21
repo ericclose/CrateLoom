@@ -402,7 +402,7 @@ private struct ArchiveEntriesNSTableView: NSViewRepresentable {
                 return true
             }
 
-            // Return or Cmd+Down -> Open single selected Entry, or Extract All when Return is pressed with no selection
+            // Return or Cmd+Down opens the single selected Entry, or runs Extract All when Return is pressed with no selection.
             if (event.keyCode == 36 || event.keyCode == 76) && modifiers.isEmpty {
                 if openSingleSelectedEntry() {
                     return true

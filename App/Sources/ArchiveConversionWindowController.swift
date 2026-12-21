@@ -10,8 +10,8 @@ private struct ArchiveConversionOptions {
     let moveSourceToTrash: Bool
 }
 
-/// Presents batch Archive Conversion options in a titled configuration window, then transitions
-/// cleanly into the borderless translucent Progress HUD while converting.
+/// Presents batch Archive Conversion options in a titled configuration window, then switches
+/// to the borderless translucent Progress HUD while converting.
 @MainActor
 final class ArchiveConversionWindowController {
     static let shared = ArchiveConversionWindowController()

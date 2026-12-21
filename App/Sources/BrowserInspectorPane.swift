@@ -4,9 +4,9 @@ import os
 import QuickLookThumbnailing
 import SwiftUI
 
-/// Collapsible right-hand Inspector Pane (`⌥⌘I`) displaying a calm, single-card detail panel
-/// resting on a softly tinted trailing surface, with custom format badges or thumbnails,
-/// capability pills, a divider-separated key-value metadata table, and specialized secondary actions.
+/// Collapsible right-hand Inspector Pane (`⌥⌘I`) with a single detail card on a
+/// tinted trailing pane. Displays custom format badges or thumbnails, capability pills,
+/// a divider-separated metadata table, and secondary actions.
 struct BrowserInspectorPane: View {
     @Bindable var viewModel: ArchiveBrowserViewModel
     let localItems: [LocalFileItem]
@@ -358,7 +358,7 @@ struct BrowserInspectorPane: View {
                 if let nestedFormat {
                     ArchiveFormatBadgeIcon(format: nestedFormat, size: 84)
                 } else {
-                    // Cached system icon — zero speculative background decompression.
+                    // Cached system icon. Avoids speculative background decompression.
                     SystemFileIconView(
                         image: SystemFileIconCache.shared.icon(for: entry),
                         isArchive: false,
