@@ -81,6 +81,7 @@ struct FinderIntegrationSettingsView: View {
     @AppStorage(AppPreferences.quitWhenIdleEnabled) private var quitWhenIdleEnabled = true
     @AppStorage(AppPreferences.moveSourceToTrashAfterExtraction) private var moveSourceToTrashAfterExtraction = false
     @AppStorage(AppPreferences.revealOutputInFinder) private var revealOutputInFinder = true
+    @AppStorage(AppPreferences.progressHUDKeepOnTop) private var progressHUDKeepOnTop = true
 
     var body: some View {
         TabView {
@@ -124,6 +125,18 @@ struct FinderIntegrationSettingsView: View {
                             .toggleStyle(.switch)
                             .tint(CrateLoomTheme.brandPrimary)
                         Text("When disabled, CrateLoom displays an in-window banner to confirm updating the Archive after an external app saves changes in an Edit Workspace.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+
+                ModernCard(title: "Progress HUD", systemImage: "rectangle.inset.filled") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle("Keep Progress HUD on top", isOn: $progressHUDKeepOnTop)
+                            .toggleStyle(.switch)
+                            .tint(CrateLoomTheme.brandPrimary)
+                        Text("Float the translucent Progress HUD above other windows during extraction, compression, Archive Integrity Tests, and Archive Conversion.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)

@@ -11,16 +11,14 @@ private final class ProgressHUDWindow: NSWindow {
 }
 
 /// Reusable window host for CrateLoom's standalone utility windows
-/// (Extraction, Integrity Test, Archive Conversion, Compression, and Checksum).
+/// (Extraction, Archive Integrity Test, Archive Conversion, Compression, and Checksum).
 /// Supports both standard titled windows (configuration / error / report sheets)
 /// and the borderless translucent Progress HUD with live Keep-on-Top preference tracking.
 @MainActor
 final class StandaloneUtilityWindowHost: NSObject, NSWindowDelegate {
     private(set) var window: NSWindow?
-    private var runID = UUID()
     private var isPresentingHUD = false
-    private var isTransitioningWindow = false
-    private var defaultsObserver: NSObjectProtocol?
+    private let defaultsObserverBox = Locked<NSObjectProtocol?>(nil)
     var onWillClose: (() -> Void)?
 
     var isVisible: Bool {
@@ -32,6 +30,12 @@ final class StandaloneUtilityWindowHost: NSObject, NSWindowDelegate {
         super.init()
     }
 
+    deinit {
+        if let observer = defaultsObserverBox.value {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
     func present<Content: View>(
         title: String,
         contentSize: NSSize,
@@ -39,8 +43,8 @@ final class StandaloneUtilityWindowHost: NSObject, NSWindowDelegate {
         resizable: Bool = true,
         @ViewBuilder content: () -> Content
     ) {
+        AppIdleQuitCoordinator.shared.cancelPendingTermination()
         let id = UUID()
-        runID = id
         stopObservingHUDPreferences()
 
         let hostingController = NSHostingController(rootView: content().id(id))
@@ -84,8 +88,8 @@ final class StandaloneUtilityWindowHost: NSObject, NSWindowDelegate {
         contentSize: NSSize = NSSize(width: 480, height: 132),
         @ViewBuilder content: () -> Content
     ) {
+        AppIdleQuitCoordinator.shared.cancelPendingTermination()
         let id = UUID()
-        runID = id
 
         let hostingController = NSHostingController(rootView: content().id(id))
         hostingController.sizingOptions = []
@@ -115,12 +119,37 @@ final class StandaloneUtilityWindowHost: NSObject, NSWindowDelegate {
         }
 
         isPresentingHUD = true
-        applyHUDWindowLevel(to: targetWindow)
+        let keepOnTop = applyHUDWindowLevel(to: targetWindow)
         startObservingHUDPreferences()
         targetWindow.setContentSize(contentSize)
         targetWindow.center()
-        targetWindow.orderFrontRegardless()
-        targetWindow.makeKeyAndOrderFront(nil)
+        if keepOnTop && !NSApplication.shared.isActive {
+            targetWindow.orderFrontRegardless()
+        } else {
+            targetWindow.orderFront(nil)
+        }
+    }
+
+    func presentError(
+        title: String,
+        subtitle: String?,
+        message: String,
+        spacing: CGFloat = CrateLoomTheme.sectionSpacing,
+        onClose: @escaping () -> Void
+    ) {
+        present(
+            title: title,
+            contentSize: NSSize(width: 460, height: 210),
+            resizable: false
+        ) {
+            UtilityOperationErrorView(
+                title: title,
+                subtitle: subtitle,
+                errorMessage: message,
+                spacing: spacing,
+                onClose: onClose
+            )
+        }
     }
 
     func close() {
@@ -130,8 +159,8 @@ final class StandaloneUtilityWindowHost: NSObject, NSWindowDelegate {
 
     nonisolated func windowWillClose(_ notification: Notification) {
         let closedWindow = notification.object as? NSWindow
-        Task { @MainActor in
-            guard !self.isTransitioningWindow, closedWindow === self.window else { return }
+        MainActor.assumeIsolated {
+            guard closedWindow === self.window else { return }
             self.stopObservingHUDPreferences()
             self.onWillClose?()
             self.window?.contentViewController = nil
@@ -140,22 +169,25 @@ final class StandaloneUtilityWindowHost: NSObject, NSWindowDelegate {
 
     private func detachExistingWindowForTransition() {
         guard let existing = window else { return }
-        isTransitioningWindow = true
         existing.delegate = nil
         existing.close()
         existing.contentViewController = nil
         window = nil
-        isTransitioningWindow = false
     }
 
-    private func applyHUDWindowLevel(to targetWindow: NSWindow) {
+    @discardableResult
+    private func applyHUDWindowLevel(to targetWindow: NSWindow) -> Bool {
         let keepOnTop = ProgressHUDPreferenceStore().keepOnTop
-        targetWindow.level = keepOnTop ? .floating : .normal
+        let desiredLevel: NSWindow.Level = keepOnTop ? .floating : .normal
+        if targetWindow.level != desiredLevel {
+            targetWindow.level = desiredLevel
+        }
+        return keepOnTop
     }
 
     private func startObservingHUDPreferences() {
-        guard defaultsObserver == nil else { return }
-        defaultsObserver = NotificationCenter.default.addObserver(
+        guard defaultsObserverBox.value == nil else { return }
+        let observer = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification,
             object: UserDefaults.standard,
             queue: .main
@@ -165,12 +197,13 @@ final class StandaloneUtilityWindowHost: NSObject, NSWindowDelegate {
                 self.applyHUDWindowLevel(to: targetWindow)
             }
         }
+        defaultsObserverBox.value = observer
     }
 
     private func stopObservingHUDPreferences() {
-        if let observer = defaultsObserver {
+        if let observer = defaultsObserverBox.value {
             NotificationCenter.default.removeObserver(observer)
-            defaultsObserver = nil
+            defaultsObserverBox.value = nil
         }
     }
 

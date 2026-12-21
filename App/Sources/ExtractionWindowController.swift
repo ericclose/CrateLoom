@@ -68,19 +68,12 @@ final class ExtractionWindowController {
     }
 
     private func presentError(subtitle: String?, message: String) {
-        host.present(
+        host.presentError(
             title: String(localized: "Extraction Failed"),
-            contentSize: NSSize(width: 460, height: 210),
-            resizable: false
-        ) {
-            UtilityOperationErrorView(
-                title: String(localized: "Extraction Failed"),
-                subtitle: subtitle,
-                errorMessage: message,
-                onClose: { [weak self] in
-                    self?.close()
-                }
-            )
+            subtitle: subtitle,
+            message: message
+        ) { [weak self] in
+            self?.close()
         }
     }
 
@@ -188,6 +181,7 @@ private struct StandaloneExtractionHUDView: View {
                 }
             }
 
+            try Task.checkCancellation()
             onComplete(extractedRoots, extractedArchives)
         } catch is CancellationError {
             // Closed by user

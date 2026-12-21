@@ -449,7 +449,10 @@ final class CompressionWindowController {
         }
     }
 
-    private func presentOptionsProgressHUD(viewModel: CompressionSheetViewModel) {
+    func presentProgressHUD(for viewModel: CompressionSheetViewModel) {
+        activeCancelHandler = { [weak viewModel] in
+            viewModel?.cancelCompression()
+        }
         host.presentHUD {
             CompressionOptionsProgressHUDView(
                 viewModel: viewModel,
@@ -462,6 +465,10 @@ final class CompressionWindowController {
                 }
             )
         }
+    }
+
+    private func presentOptionsProgressHUD(viewModel: CompressionSheetViewModel) {
+        presentProgressHUD(for: viewModel)
     }
 
     func presentQuickCompression(request: CompressionRequest) {
@@ -488,21 +495,19 @@ final class CompressionWindowController {
     }
 
     private func presentError(subtitle: String?, message: String) {
-        host.present(
+        host.presentError(
             title: String(localized: "Compression Failed"),
-            contentSize: NSSize(width: 460, height: 210),
-            resizable: false
-        ) {
-            UtilityOperationErrorView(
-                title: String(localized: "Compression Failed"),
-                subtitle: subtitle,
-                errorMessage: message,
-                spacing: 14,
-                onClose: { [weak self] in
-                    self?.close()
-                }
-            )
+            subtitle: subtitle,
+            message: message,
+            spacing: 14
+        ) { [weak self] in
+            self?.close()
         }
+    }
+
+    func dismissCompletedHUD() {
+        activeCancelHandler = nil
+        host.close()
     }
 
     func close() {
@@ -525,9 +530,13 @@ private struct CompressionOptionsProgressHUDView: View {
     }
 
     private var hudSubtitle: String {
-        viewModel.separateProgressLabel
-            ?? viewModel.progress.currentEntry
-            ?? archiveFilename
+        if let separate = viewModel.separateProgressLabel, !separate.isEmpty {
+            return separate
+        }
+        if let entry = viewModel.progress.currentEntry, !entry.isEmpty {
+            return entry
+        }
+        return archiveFilename
     }
 
     var body: some View {
@@ -548,7 +557,7 @@ private struct CompressionOptionsProgressHUDView: View {
                 onCancel()
             }
         )
-        .onChange(of: viewModel.errorMessage) { _, newError in
+        .onChange(of: viewModel.errorMessage, initial: true) { _, newError in
             if let newError {
                 onError(archiveFilename, newError)
             }
@@ -620,6 +629,7 @@ private struct StandaloneQuickCompressionHUDView: View {
                             )
                         }
                     }
+                    try Task.checkCancellation()
                     onComplete(createdURL)
                 } catch is CancellationError {
                     // Closed by user

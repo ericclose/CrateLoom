@@ -727,8 +727,13 @@ private struct BrowserSheetsModifier: ViewModifier {
             .sheet(item: $compressionSheetViewModel) { sheetViewModel in
                 CompressionRequestSheet(
                     viewModel: sheetViewModel,
+                    onStartProgressHUD: {
+                        compressionSheetViewModel = nil
+                        CompressionWindowController.shared.presentProgressHUD(for: sheetViewModel)
+                    },
                     onDismiss: { compressionSheetViewModel = nil },
                     onCreated: { createdURLs in
+                        CompressionWindowController.shared.dismissCompletedHUD()
                         compressionSheetViewModel = nil
                         if !viewModel.isInArchiveMode {
                             viewModel.refreshLocalDirectory()

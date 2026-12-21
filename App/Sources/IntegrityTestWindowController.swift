@@ -131,19 +131,12 @@ final class IntegrityTestWindowController {
     }
 
     private func presentError(subtitle: String?, message: String) {
-        host.present(
+        host.presentError(
             title: String(localized: "Archive Integrity Test Failed"),
-            contentSize: NSSize(width: 460, height: 210),
-            resizable: false
-        ) {
-            UtilityOperationErrorView(
-                title: String(localized: "Archive Integrity Test Failed"),
-                subtitle: subtitle,
-                errorMessage: message,
-                onClose: { [weak self] in
-                    self?.close()
-                }
-            )
+            subtitle: subtitle,
+            message: message
+        ) { [weak self] in
+            self?.close()
         }
     }
 
@@ -227,6 +220,7 @@ private struct StandaloneIntegrityTestHUDView: View {
                     results.append(result)
                 }
             }
+            try Task.checkCancellation()
             if results.isEmpty {
                 onClose()
             } else {

@@ -85,8 +85,8 @@ struct ProgressHUDView: View {
                                 .frame(width: 14, height: 14)
                         }
                         .buttonStyle(CapsuleSecondaryButtonStyle())
-                        .accessibilityLabel(isPaused ? "Resume" : "Pause")
-                        .help(isPaused ? "Resume Operation" : "Pause Operation")
+                        .accessibilityLabel(isPaused ? String(localized: "Resume") : String(localized: "Pause"))
+                        .help(isPaused ? String(localized: "Resume Operation") : String(localized: "Pause Operation"))
                     }
 
                     Button(role: .cancel) {
@@ -97,6 +97,7 @@ struct ProgressHUDView: View {
                             .font(.subheadline.weight(.medium))
                     }
                     .buttonStyle(CapsuleSecondaryButtonStyle())
+                    .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier(AccessibilityID.progressHUDCancelButton)
                 }
             }
@@ -115,6 +116,7 @@ struct ProgressHUDView: View {
                         }
                     }
                     .frame(height: 8)
+                    .accessibilityHidden(true)
 
                     Text("\(clampedPercentage)%")
                         .font(.headline.monospacedDigit().weight(.semibold))
