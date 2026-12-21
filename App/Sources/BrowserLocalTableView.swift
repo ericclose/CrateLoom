@@ -29,7 +29,7 @@ struct BrowserLocalTableView: View {
                         await viewModel.openLocalDirectory(viewModel.navigator.homeDirectory)
                     }
                 }
-                .buttonStyle(BrandPrimaryButtonStyle())
+                .buttonStyle(CapsulePrimaryButtonStyle())
             }
         } else if viewModel.localItems.isEmpty {
             ModernEmptyStateView(
@@ -43,7 +43,7 @@ struct BrowserLocalTableView: View {
                             await viewModel.stepUp()
                         }
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(CapsuleSecondaryButtonStyle())
                 }
             }
         } else if displayedItems.isEmpty {
@@ -53,7 +53,7 @@ struct BrowserLocalTableView: View {
                 subtitle: String(localized: "No items in this folder match \"\(trimmedSearchQuery)\".")
             ) {
                 Button("Clear Filter", action: onClearFilter)
-                    .buttonStyle(.bordered)
+                    .buttonStyle(CapsuleSecondaryButtonStyle())
             }
         } else {
             Table(of: LocalFileItem.self, selection: $selection, sortOrder: $sortOrder) {
@@ -113,6 +113,7 @@ struct BrowserLocalTableView: View {
                         }
                 }
             }
+            .accessibilityIdentifier(AccessibilityID.localFilesTable)
             .onKeyPress(.space) {
                 if viewModel.previewURL != nil {
                     viewModel.previewURL = nil

@@ -32,19 +32,23 @@ struct ArchiveBrowserView: View {
     @State private var renamingEntry: ArchiveEntry?
     @State private var renameText = ""
     @AppStorage("hasDismissedFinderOnboarding") private var hasDismissedFinderOnboarding = false
+    @AppStorage(AppPreferences.browserViewMode) private var storedViewModeRawValue = BrowserViewMode.list.rawValue
     @State private var finderStatus = FinderExtensionStatus.shared
     @State private var recentArchives = RecentArchivesStore.shared
 
+    private var browserViewMode: BrowserViewMode {
+        BrowserViewMode(rawValue: storedViewModeRawValue) ?? .list
+    }
+
+    private var browserViewModeBinding: Binding<BrowserViewMode> {
+        Binding(
+            get: { browserViewMode },
+            set: { storedViewModeRawValue = $0.rawValue }
+        )
+    }
+
     private var selectedLocalItems: [LocalFileItem] {
         viewModel.localItems(for: localSelection)
-    }
-
-    private var selectedLocalArchives: [LocalFileItem] {
-        selectedLocalItems.filter(\.isArchive)
-    }
-
-    private var areAllSelectedLocalItemsArchives: Bool {
-        !selectedLocalItems.isEmpty && selectedLocalArchives.count == selectedLocalItems.count
     }
 
     private var trimmedSearchQuery: String {
@@ -57,10 +61,6 @@ struct ArchiveBrowserView: View {
 
     private var isSearchingArchive: Bool {
         viewModel.isInArchiveMode && isSearchActive
-    }
-
-    private var selectedLocalRegularFiles: [LocalFileItem] {
-        selectedLocalItems.filter(\.isRegularFile)
     }
 
     private var selectedArchiveEntries: [ArchiveEntry] {
@@ -100,6 +100,10 @@ struct ArchiveBrowserView: View {
             prompt: viewModel.isInArchiveMode ? "Search Archive" : "Filter Folder"
         )
         .toolbar {
+            ToolbarItem(placement: .automatic) {
+                BrowserViewModeSwitcher(viewMode: browserViewModeBinding)
+            }
+
             if let contents = viewModel.contents {
                 ArchiveBrowserToolbarContent(
                     viewModel: viewModel,
@@ -115,8 +119,6 @@ struct ArchiveBrowserView: View {
             } else {
                 LocalBrowserToolbarContent(
                     selectedItems: selectedLocalItems,
-                    selectedArchives: selectedLocalArchives,
-                    selectedRegularFiles: selectedLocalRegularFiles,
                     onCompress: {
                         if selectedLocalItems.isEmpty {
                             presentCompressPanel()
@@ -124,14 +126,7 @@ struct ArchiveBrowserView: View {
                             presentCompressionSheet(for: selectedLocalItems.map(\.url))
                         }
                     },
-                    onExtract: { promptForDestination, strategy in
-                        extractSelectedLocalArchives(
-                            promptForDestination: promptForDestination,
-                            strategy: strategy
-                        )
-                    },
                     onShowInfo: { localInfoItem = $0 },
-                    onRevealInFinder: { revealLocalSelectionInFinder() },
                     onRequestTrash: { pendingTrashItems = selectedLocalItems }
                 )
             }
@@ -330,40 +325,79 @@ struct ArchiveBrowserView: View {
                     ProgressView("Opening Archive…")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let contents = viewModel.contents {
-                    BrowserArchiveTableView(
-                        viewModel: viewModel,
-                        contents: contents,
-                        visibleEntries: cachedArchiveEntries,
-                        isSearching: isSearchingArchive,
-                        trimmedSearchQuery: trimmedSearchQuery,
-                        selection: $archiveSelection,
-                        sortOrder: $archiveSortOrder,
-                        onClearSearch: { searchText = "" },
-                        onStartRename: { entry in
-                            renameText = entry.name
-                            renamingEntry = entry
-                        },
-                        onStartNewFolder: { targetDir in
-                            newFolderTargetDirectory = targetDir
-                            newFolderName = ""
-                            isShowingNewFolderAlert = true
-                        },
-                        onDropIntoFolder: { providers, folderPath in
-                            handleDroppedProviders(providers, targetDirectoryOverride: folderPath)
-                        }
-                    )
+                    switch browserViewMode {
+                    case .icons:
+                        BrowserArchiveIconGridView(
+                            viewModel: viewModel,
+                            contents: contents,
+                            visibleEntries: cachedArchiveEntries,
+                            isSearching: isSearchingArchive,
+                            trimmedSearchQuery: trimmedSearchQuery,
+                            selection: $archiveSelection,
+                            onClearSearch: { searchText = "" },
+                            onStartRename: { entry in
+                                renameText = entry.name
+                                renamingEntry = entry
+                            },
+                            onStartNewFolder: { targetDir in
+                                newFolderTargetDirectory = targetDir
+                                newFolderName = ""
+                                isShowingNewFolderAlert = true
+                            },
+                            onDropIntoFolder: { providers, folderPath in
+                                handleDroppedProviders(providers, targetDirectoryOverride: folderPath)
+                            }
+                        )
+                    case .list:
+                        BrowserArchiveTableView(
+                            viewModel: viewModel,
+                            contents: contents,
+                            visibleEntries: cachedArchiveEntries,
+                            isSearching: isSearchingArchive,
+                            trimmedSearchQuery: trimmedSearchQuery,
+                            selection: $archiveSelection,
+                            sortOrder: $archiveSortOrder,
+                            onClearSearch: { searchText = "" },
+                            onStartRename: { entry in
+                                renameText = entry.name
+                                renamingEntry = entry
+                            },
+                            onStartNewFolder: { targetDir in
+                                newFolderTargetDirectory = targetDir
+                                newFolderName = ""
+                                isShowingNewFolderAlert = true
+                            },
+                            onDropIntoFolder: { providers, folderPath in
+                                handleDroppedProviders(providers, targetDirectoryOverride: folderPath)
+                            }
+                        )
+                    }
                 } else {
-                    BrowserLocalTableView(
-                        viewModel: viewModel,
-                        displayedItems: cachedLocalItems,
-                        trimmedSearchQuery: trimmedSearchQuery,
-                        selection: $localSelection,
-                        sortOrder: $localSortOrder,
-                        onClearFilter: { searchText = "" },
-                        onCompress: { presentCompressionSheet(for: $0) },
-                        onShowInfo: { localInfoItem = $0 },
-                        onRequestTrash: { pendingTrashItems = $0 }
-                    )
+                    switch browserViewMode {
+                    case .icons:
+                        BrowserLocalIconGridView(
+                            viewModel: viewModel,
+                            displayedItems: cachedLocalItems,
+                            trimmedSearchQuery: trimmedSearchQuery,
+                            selection: $localSelection,
+                            onClearFilter: { searchText = "" },
+                            onCompress: { presentCompressionSheet(for: $0) },
+                            onShowInfo: { localInfoItem = $0 },
+                            onRequestTrash: { pendingTrashItems = $0 }
+                        )
+                    case .list:
+                        BrowserLocalTableView(
+                            viewModel: viewModel,
+                            displayedItems: cachedLocalItems,
+                            trimmedSearchQuery: trimmedSearchQuery,
+                            selection: $localSelection,
+                            sortOrder: $localSortOrder,
+                            onClearFilter: { searchText = "" },
+                            onCompress: { presentCompressionSheet(for: $0) },
+                            onShowInfo: { localInfoItem = $0 },
+                            onRequestTrash: { pendingTrashItems = $0 }
+                        )
+                    }
                 }
             }
 
@@ -533,24 +567,6 @@ struct ArchiveBrowserView: View {
             return String(localized: "Move \"\(only.name)\" to Trash?")
         }
         return String(localized: "Move \(pendingTrashItems.count) items to Trash?")
-    }
-
-    private func extractSelectedLocalArchives(promptForDestination: Bool, strategy: ExtractionStrategy) {
-        let urls = selectedLocalArchives.map(\.url)
-        guard !urls.isEmpty else { return }
-        ExtractionWindowController.shared.present(
-            archiveURLs: urls,
-            promptForDestination: promptForDestination,
-            strategy: strategy
-        )
-    }
-
-    private func revealLocalSelectionInFinder() {
-        if !selectedLocalItems.isEmpty {
-            NSWorkspace.shared.activateFileViewerSelecting(selectedLocalItems.map(\.url))
-        } else if let dirURL = viewModel.navigator.location.localDirectoryURL {
-            NSWorkspace.shared.activateFileViewerSelecting([dirURL])
-        }
     }
 
     func presentCompressPanel() {

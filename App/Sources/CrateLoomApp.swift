@@ -343,6 +343,7 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
             AppPreferences.revealOutputInFinder: true,
             AppPreferences.moveSourceToTrashAfterExtraction: false,
             AppPreferences.appearanceMode: AppAppearanceMode.automatic.rawValue,
+            AppPreferences.browserViewMode: BrowserViewMode.list.rawValue,
         ])
         AppAppearanceManager.shared.startObserving()
         PreviewCache.purgeStaleCaches()
@@ -382,6 +383,7 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
         UserDefaults.standard.set(false, forKey: AppPreferences.quitWhenIdleEnabled)
         UserDefaults.standard.set(true, forKey: "hasDismissedFinderOnboarding")
         UserDefaults.standard.set(false, forKey: AppPreferences.revealOutputInFinder)
+        UserDefaults.standard.set(BrowserViewMode.list.rawValue, forKey: AppPreferences.browserViewMode)
 
         func argumentValue(after flag: String) -> String? {
             guard let idx = args.firstIndex(of: flag), idx + 1 < args.count else { return nil }

@@ -20,22 +20,11 @@ struct BrowserArchiveTableView: View {
 
         VStack(spacing: 0) {
             if isSearching {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(CrateLoomTheme.brandPrimary)
-                    Text("\(visibleEntries.count) matches across Archive for \"\(trimmedSearchQuery)\"")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Spacer()
-                    Button("Clear", action: onClearSearch)
-                        .controlSize(.small)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
-                .background(CrateLoomTheme.brandTint)
+                ArchiveSearchResultsBanner(
+                    matchCount: visibleEntries.count,
+                    trimmedSearchQuery: trimmedSearchQuery,
+                    onClearSearch: onClearSearch
+                )
                 Divider()
             }
 
@@ -47,27 +36,40 @@ struct BrowserArchiveTableView: View {
                         subtitle: String(localized: "No Entries in this Archive match \"\(trimmedSearchQuery)\".")
                     ) {
                         Button("Clear Search", action: onClearSearch)
-                            .buttonStyle(.bordered)
+                            .buttonStyle(CapsuleSecondaryButtonStyle())
                     }
+                } else if contents.isEditable {
+                    let isRoot = currentDir.isEmpty
+                    EmptyEditableArchiveDropCard(
+                        isRoot: isRoot,
+                        isBusy: viewModel.isBusy,
+                        onAddFiles: {
+                            viewModel.presentAddFilesPanel(targetDirectory: currentDir)
+                        },
+                        onDropProviders: { providers in
+                            onDropIntoFolder(providers, currentDir)
+                        },
+                        onGoUp: isRoot ? nil : {
+                            Task {
+                                await viewModel.stepUp()
+                            }
+                        }
+                    )
                 } else {
                     let isRoot = currentDir.isEmpty
                     ModernEmptyStateView(
                         systemImage: isRoot ? "archivebox" : "folder",
                         title: isRoot ? "Empty Archive" : "Empty Folder",
-                        subtitle: contents.isEditable
-                            ? (isRoot
-                               ? String(localized: "Drop files here or use Add Files to add Entries to this Archive.")
-                               : String(localized: "Drop files here or use Add Files to add Entries to this folder."))
-                            : (isRoot
-                               ? String(localized: "This Archive contains no Entries.")
-                               : String(localized: "This folder contains no Entries."))
+                        subtitle: isRoot
+                            ? String(localized: "This Archive contains no Entries.")
+                            : String(localized: "This folder contains no Entries.")
                     ) {
                         Button("Go Up") {
                             Task {
                                 await viewModel.stepUp()
                             }
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(CapsuleSecondaryButtonStyle())
                     }
                 }
             } else {
@@ -115,17 +117,17 @@ private struct ArchiveEntriesNSTableView: NSViewRepresentable {
 
         let tableView = ArchiveKeyHandlingTableView()
         tableView.style = .inset
-        tableView.usesAlternatingRowBackgroundColors = true
+        tableView.usesAlternatingRowBackgroundColors = false
         tableView.allowsMultipleSelection = true
         tableView.allowsEmptySelection = true
         tableView.allowsColumnReordering = false
         tableView.allowsColumnResizing = true
         tableView.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
-        tableView.rowHeight = 26
-        tableView.intercellSpacing = NSSize(width: 8, height: 2)
+        tableView.rowHeight = 28
+        tableView.intercellSpacing = NSSize(width: 10, height: 3)
         tableView.setDraggingSourceOperationMask(.copy, forLocal: false)
         tableView.registerForDraggedTypes([.fileURL])
-        tableView.setAccessibilityIdentifier("ArchiveEntriesTable")
+        tableView.setAccessibilityIdentifier(AccessibilityID.archiveEntriesTable)
 
         let nameColumn = NSTableColumn(identifier: ColumnID.name)
         nameColumn.title = String(localized: "Name")

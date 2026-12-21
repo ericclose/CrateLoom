@@ -145,77 +145,92 @@ struct UnifiedBreadcrumbBar: View {
     let onNavigateUp: () -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 2) {
-                BreadcrumbNavButton(
-                    systemImage: "chevron.left",
-                    accessibilityLabel: "Back",
-                    help: "Back (⌘[)",
-                    isDisabled: !canGoBack,
-                    action: onGoBack
-                )
-                BreadcrumbNavButton(
-                    systemImage: "chevron.right",
-                    accessibilityLabel: "Forward",
-                    help: "Forward (⌘])",
-                    isDisabled: !canGoForward,
-                    action: onGoForward
-                )
-                BreadcrumbNavButton(
-                    systemImage: "chevron.up",
-                    accessibilityLabel: "Go to Parent Folder",
-                    help: "Go to Parent Folder (⌘↑)",
-                    isDisabled: !canStepUp,
-                    action: onNavigateUp
-                )
-            }
+        HStack(spacing: 0) {
+            HStack(spacing: 8) {
+                HStack(spacing: 2) {
+                    BreadcrumbNavButton(
+                        systemImage: "chevron.left",
+                        accessibilityLabel: "Back",
+                        help: "Back (⌘[)",
+                        isDisabled: !canGoBack,
+                        action: onGoBack
+                    )
+                    BreadcrumbNavButton(
+                        systemImage: "chevron.right",
+                        accessibilityLabel: "Forward",
+                        help: "Forward (⌘])",
+                        isDisabled: !canGoForward,
+                        action: onGoForward
+                    )
+                    BreadcrumbNavButton(
+                        systemImage: "chevron.up",
+                        accessibilityLabel: "Go to Parent Folder",
+                        help: "Go to Parent Folder (⌘↑)",
+                        isDisabled: !canStepUp,
+                        action: onNavigateUp
+                    )
+                }
 
-            Divider()
-                .frame(height: 14)
+                Rectangle()
+                    .fill(CrateLoomTheme.dividerHairline)
+                    .frame(width: 1, height: 14)
 
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 3) {
-                        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                            if index > 0 {
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 9, weight: .semibold))
-                                    .foregroundStyle(.tertiary)
-                                    .padding(.horizontal, 1)
-                            }
-
-                            let isCurrent = index == items.count - 1
-                            BreadcrumbSegmentButton(
-                                item: item,
-                                isCurrent: isCurrent,
-                                onNavigate: {
-                                    if !isCurrent {
-                                        onNavigate(item)
-                                    }
-                                },
-                                onCopyPath: {
-                                    copyPathToPasteboard(Self.copyablePath(for: item))
-                                },
-                                onRevealInFinder: {
-                                    NSWorkspace.shared.activateFileViewerSelecting([Self.revealableURL(for: item)])
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 3) {
+                            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                                if index > 0 {
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 9, weight: .semibold))
+                                        .foregroundStyle(.tertiary)
+                                        .padding(.horizontal, 1)
                                 }
-                            )
-                            .id(item.id)
+
+                                let isCurrent = index == items.count - 1
+                                BreadcrumbSegmentButton(
+                                    item: item,
+                                    isCurrent: isCurrent,
+                                    onNavigate: {
+                                        if !isCurrent {
+                                            onNavigate(item)
+                                        }
+                                    },
+                                    onCopyPath: {
+                                        copyPathToPasteboard(Self.copyablePath(for: item))
+                                    },
+                                    onRevealInFinder: {
+                                        NSWorkspace.shared.activateFileViewerSelecting([Self.revealableURL(for: item)])
+                                    }
+                                )
+                                .id(item.id)
+                            }
+                        }
+                        .padding(.vertical, 1)
+                    }
+                    .onChange(of: items.last?.id) { _, newID in
+                        guard let newID else { return }
+                        withAnimation(.easeOut(duration: 0.15)) {
+                            proxy.scrollTo(newID, anchor: .trailing)
                         }
                     }
-                    .padding(.vertical, 1)
-                }
-                .onChange(of: items.last?.id) { _, newID in
-                    guard let newID else { return }
-                    withAnimation(.easeOut(duration: 0.15)) {
-                        proxy.scrollTo(newID, anchor: .trailing)
-                    }
                 }
             }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(CrateLoomTheme.cardBackground)
+            )
+            .overlay(
+                Capsule(style: .continuous)
+                    .strokeBorder(CrateLoomTheme.cardBorder, lineWidth: 0.75)
+            )
+            .shadow(color: CrateLoomTheme.cardShadowColor, radius: 4, x: 0, y: 1.5)
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(.bar)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(CrateLoomTheme.canvasBackground)
         .contextMenu {
             if let currentItem = items.last {
                 Button("Copy Path") {
@@ -267,7 +282,7 @@ private struct BreadcrumbNavButton: View {
                 .font(.caption.weight(.semibold))
                 .frame(width: 24, height: 22)
                 .background(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    Circle()
                         .fill(isHovered && !isDisabled ? Color.primary.opacity(0.08) : Color.clear)
                 )
         }
@@ -301,11 +316,11 @@ private struct BreadcrumbSegmentButton: View {
                     .foregroundStyle(isCurrent ? .primary : .secondary)
                     .lineLimit(1)
             }
-            .padding(.horizontal, 7)
+            .padding(.horizontal, 8)
             .padding(.vertical, 3.5)
             .background(
                 backgroundFill,
-                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                in: Capsule(style: .continuous)
             )
         }
         .buttonStyle(.plain)
@@ -327,7 +342,7 @@ private struct BreadcrumbSegmentButton: View {
 
     private var backgroundFill: Color {
         if isCurrent {
-            return item.kind == .archive ? CrateLoomTheme.brandTint : Color.primary.opacity(0.08)
+            return item.kind == .archive ? CrateLoomTheme.brandTint : CrateLoomTheme.subtleSurface
         }
         return isHovered ? Color.primary.opacity(0.06) : Color.clear
     }

@@ -2,7 +2,11 @@ import Foundation
 
 enum AccessibilityID {
     static let archiveEntriesTable = "ArchiveEntriesTable"
+    static let archiveEntriesGrid = "ArchiveEntriesGrid"
     static let localFilesTable = "LocalFilesTable"
+    static let localFilesGrid = "LocalFilesGrid"
+    static let browserViewModeSwitcher = "BrowserViewModeSwitcher"
+    static let emptyArchiveDropCard = "EmptyArchiveDropCard"
     static let sidebarList = "SidebarList"
     static let inspectorPane = "InspectorPane"
     static let exclusionRulesToggle = "ExclusionRulesToggle"
