@@ -259,6 +259,8 @@ final class CrateLoomE2ETests: XCTestCase {
         XCTAssertTrue(window.buttons["SettingsAppearanceLight"].firstMatch.waitForExistence(timeout: 4))
         XCTAssertTrue(window.buttons["SettingsAppearanceDark"].firstMatch.waitForExistence(timeout: 4))
         XCTAssertTrue(window.buttons["SettingsAppearanceAutomatic"].firstMatch.waitForExistence(timeout: 4))
+        XCTAssertTrue(window.descendants(matching: .any)["SettingsLanguagePicker"].firstMatch.waitForExistence(timeout: 4))
+        XCTAssertTrue(window.buttons["SettingsShowWelcomeGuideButton"].firstMatch.waitForExistence(timeout: 4))
         captureScreenshot(app: app, name: "07_settings_general")
 
         for (sectionID, shotName) in [

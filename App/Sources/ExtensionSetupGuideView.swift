@@ -182,8 +182,8 @@ struct ExtensionSetupGuideView: View {
             Image(selectedStep.assetName)
                 .resizable()
                 .interpolation(.high)
-                .aspectRatio(420.0 / 220.0, contentMode: .fit)
-                .frame(maxWidth: .infinity)
+                .scaledToFit()
+                .frame(maxWidth: .infinity, maxHeight: presentation == .embedded ? 168 : nil)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .accessibilityLabel(selectedStep.accessibilityDescription)
         }

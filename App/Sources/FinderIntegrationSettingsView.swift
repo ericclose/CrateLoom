@@ -111,8 +111,6 @@ struct FinderIntegrationSettingsView: View {
     @State private var appearanceManager = AppAppearanceManager.shared
     @State private var previewCacheBytes: UInt64 = 0
     @State private var activeGuideFocus: ExtensionGuideFocus?
-    @State private var selectedLanguage: AppLanguagePreference = AppLanguageStore().language
-    @State private var initialLanguage: AppLanguagePreference = AppLanguageStore().language
 
     @AppStorage(AppPreferences.autoWritebackEnabled) private var autoWritebackEnabled = false
     @AppStorage(AppPreferences.quitWhenIdleEnabled) private var quitWhenIdleEnabled = true
@@ -128,7 +126,7 @@ struct FinderIntegrationSettingsView: View {
                 .frame(width: 1)
             detailPane
         }
-        .frame(width: 720, height: 520)
+        .frame(width: 740, height: 520)
         .accessibilityIdentifier(AccessibilityID.settingsTabView)
         .onAppear {
             status.refresh()
@@ -198,7 +196,7 @@ struct FinderIntegrationSettingsView: View {
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 14)
-        .frame(width: 214, alignment: .topLeading)
+        .frame(width: 232, alignment: .topLeading)
         .frame(maxHeight: .infinity)
         .background(CrateLoomTheme.tintedSidebarSurface)
         .accessibilityElement(children: .contain)
@@ -258,44 +256,8 @@ struct FinderIntegrationSettingsView: View {
             }
 
             SettingsGroupSection(title: "Language") {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("App Language")
-                                .font(.body.weight(.medium))
-                            Text("Follow macOS system language or choose a dedicated language for CrateLoom.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        Spacer(minLength: 10)
-
-                        Picker("App Language", selection: $selectedLanguage) {
-                            Text("System Default").tag(AppLanguagePreference.system)
-                            Text("English").tag(AppLanguagePreference.english)
-                            Text("简体中文").tag(AppLanguagePreference.simplifiedChinese)
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.menu)
-                        .frame(width: 150)
-                        .accessibilityIdentifier(AccessibilityID.settingsLanguagePicker)
-                        .onChange(of: selectedLanguage) { _, newValue in
-                            AppLanguageStore().language = newValue
-                        }
-                    }
-
-                    if selectedLanguage != initialLanguage {
-                        HStack(spacing: 6) {
-                            Image(systemName: "info.circle.fill")
-                                .font(.caption)
-                                .foregroundStyle(CrateLoomTheme.brandPrimary)
-                            Text("Relaunch CrateLoom to apply the new language everywhere.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                .padding(14)
+                AppLanguageSettingView(pickerAccessibilityID: AccessibilityID.settingsLanguagePicker)
+                    .padding(14)
             }
 
             SettingsGroupSection(title: "Progress HUD") {
@@ -439,7 +401,24 @@ struct FinderIntegrationSettingsView: View {
         helpAccessibilityID: String,
         onShowGuide: @escaping () -> Void
     ) -> some View {
-        let isEnabled = status.isEnabled
+        let pillLabel: String
+        let pillIcon: String
+        let pillColor: Color
+        switch status {
+        case .enabled:
+            pillLabel = String(localized: "Enabled")
+            pillIcon = "checkmark.circle.fill"
+            pillColor = .green
+        case .disabled:
+            pillLabel = String(localized: "Disabled")
+            pillIcon = "exclamationmark.circle.fill"
+            pillColor = .orange
+        case .unknown:
+            pillLabel = String(localized: "Checking…")
+            pillIcon = "ellipsis.circle"
+            pillColor = .secondary
+        }
+
         return HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
@@ -453,11 +432,9 @@ struct FinderIntegrationSettingsView: View {
             Spacer(minLength: 10)
 
             StatusPillBadge(
-                isEnabled
-                    ? String(localized: "Enabled")
-                    : String(localized: "Disabled"),
-                systemImage: isEnabled ? "checkmark.circle.fill" : "exclamationmark.circle.fill",
-                color: isEnabled ? .green : .orange
+                pillLabel,
+                systemImage: pillIcon,
+                color: pillColor
             )
 
             Button(action: onShowGuide) {
@@ -688,26 +665,70 @@ private struct SettingsToggleRow: View {
 
             Spacer(minLength: 10)
 
-            toggleControl
+            Toggle("", isOn: $isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .tint(CrateLoomTheme.brandPrimary)
+                .accessibilityLabel(title)
+                .accessibilityIdentifier(toggleAccessibilityID ?? "")
         }
         .padding(14)
     }
+}
 
-    @ViewBuilder
-    private var toggleControl: some View {
-        if let toggleAccessibilityID {
-            Toggle("", isOn: $isOn)
+/// Shared App Language selector synchronized across Settings and the Onboarding Wizard via `@AppStorage`.
+struct AppLanguageSettingView: View {
+    var pickerAccessibilityID: String? = nil
+
+    @AppStorage(AppPreferences.appLanguage)
+    private var storedLanguageRawValue: String = AppLanguagePreference.system.rawValue
+
+    @State private var launchLanguage: AppLanguagePreference = AppLanguageStore().language
+
+    private var selectedLanguageBinding: Binding<AppLanguagePreference> {
+        Binding(
+            get: { AppLanguagePreference(rawValue: storedLanguageRawValue) ?? .system },
+            set: { newValue in
+                storedLanguageRawValue = newValue.rawValue
+                AppLanguageStore().language = newValue
+            }
+        )
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("App Language")
+                        .font(.body.weight(.medium))
+                    Text("Follow macOS system language or choose a dedicated language for CrateLoom.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer(minLength: 10)
+
+                Picker("App Language", selection: selectedLanguageBinding) {
+                    Text("System Default").tag(AppLanguagePreference.system)
+                    Text("English").tag(AppLanguagePreference.english)
+                    Text("简体中文").tag(AppLanguagePreference.simplifiedChinese)
+                }
                 .labelsHidden()
-                .toggleStyle(.switch)
-                .tint(CrateLoomTheme.brandPrimary)
-                .accessibilityLabel(title)
-                .accessibilityIdentifier(toggleAccessibilityID)
-        } else {
-            Toggle("", isOn: $isOn)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .tint(CrateLoomTheme.brandPrimary)
-                .accessibilityLabel(title)
+                .pickerStyle(.menu)
+                .frame(width: 150)
+                .accessibilityIdentifier(pickerAccessibilityID ?? "")
+            }
+
+            if selectedLanguageBinding.wrappedValue != launchLanguage {
+                HStack(spacing: 6) {
+                    Image(systemName: "info.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(CrateLoomTheme.brandPrimary)
+                    Text("Relaunch CrateLoom to apply the new language everywhere.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
     }
 }

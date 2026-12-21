@@ -41,7 +41,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         win.titleVisibility = .hidden
         win.isMovableByWindowBackground = true
         win.isReleasedWhenClosed = false
-        win.setContentSize(NSSize(width: 620, height: 560))
+        win.setContentSize(NSSize(width: 640, height: 600))
         win.center()
         win.delegate = self
 
@@ -79,8 +79,6 @@ struct OnboardingWizardView: View {
     @State private var currentStep: OnboardingStep = .welcome
     @State private var extensionStatus = FinderExtensionStatus.shared
     @State private var appearanceManager = AppAppearanceManager.shared
-    @State private var selectedLanguage: AppLanguagePreference
-    @State private var initialLanguage: AppLanguagePreference
 
     @AppStorage(AppPreferences.finderContextMenusOnExternalStorage)
     private var enableExternalStorageMenus = true
@@ -88,9 +86,6 @@ struct OnboardingWizardView: View {
     init(isReplay: Bool = false, onComplete: @escaping () -> Void) {
         self.isReplay = isReplay
         self.onComplete = onComplete
-        let currentLanguage = AppLanguageStore().language
-        _selectedLanguage = State(initialValue: currentLanguage)
-        _initialLanguage = State(initialValue: currentLanguage)
     }
 
     var body: some View {
@@ -118,7 +113,7 @@ struct OnboardingWizardView: View {
                 }
             }
         }
-        .frame(width: 620, height: 560)
+        .frame(width: 640, height: 600)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityID.onboardingWindow)
         .onAppear {
@@ -243,101 +238,117 @@ struct OnboardingWizardView: View {
     // MARK: - Step 2: Extensions & External Storage
 
     private var extensionsStep: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Enable Finder & Quick Look")
-                            .font(.title2.weight(.bold))
-                        Text("Turn on both CrateLoom extensions in System Settings for right-click menus and Spacebar previews.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Spacer(minLength: 8)
-
-                    Button {
-                        extensionStatus.refresh()
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .buttonStyle(CapsuleSecondaryButtonStyle())
-                    .help("Refresh extension status")
-                    .accessibilityLabel("Refresh extension status")
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Enable Finder & Quick Look")
+                        .font(.title2.weight(.bold))
+                    Text("Turn on both CrateLoom extensions in System Settings for right-click menus and Spacebar previews.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
 
-                // Live dual-extension status strip
-                HStack(spacing: 10) {
-                    extensionStatusPill(
-                        title: "File Provider",
-                        status: extensionStatus.fileProviderStatus
-                    )
-                    extensionStatusPill(
-                        title: "Quick Look",
-                        status: extensionStatus.quickLookStatus
-                    )
-                    Spacer(minLength: 0)
+                Spacer(minLength: 8)
+
+                Button {
+                    extensionStatus.refresh()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.caption.weight(.semibold))
                 }
-
-                // Reusable embedded SVG guide + numbered instructions + Open System Settings CTA
-                ExtensionSetupGuideView(
-                    focus: .both,
-                    presentation: .embedded,
-                    onOpenSystemSettings: {
-                        extensionStatus.openSystemSettings()
-                    }
-                )
-
-                // External storage context-menu toggle card
-                HStack(spacing: 14) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Enable Context Menus on External Storage")
-                            .font(.subheadline.weight(.semibold))
-                        Text("Show Finder right-click menus for files on external drives and removable storage.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Spacer(minLength: 8)
-
-                    Toggle("", isOn: $enableExternalStorageMenus)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .tint(CrateLoomTheme.brandPrimary)
-                        .accessibilityLabel("Enable Context Menus on External Storage")
-                        .accessibilityIdentifier(AccessibilityID.onboardingExternalStorageToggle)
-                }
-                .padding(12)
-                .background(
-                    RoundedRectangle(cornerRadius: CrateLoomTheme.cornerRadiusCard, style: .continuous)
-                        .fill(CrateLoomTheme.cardBackground)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: CrateLoomTheme.cornerRadiusCard, style: .continuous)
-                        .strokeBorder(CrateLoomTheme.cardBorder, lineWidth: 0.75)
-                )
+                .buttonStyle(CapsuleSecondaryButtonStyle())
+                .help("Refresh extension status")
+                .accessibilityLabel("Refresh extension status")
             }
-            .padding(.horizontal, 28)
-            .padding(.top, 28)
-            .padding(.bottom, 16)
+
+            // Live dual-extension status strip
+            HStack(spacing: 10) {
+                extensionStatusPill(
+                    title: "File Provider",
+                    status: extensionStatus.fileProviderStatus
+                )
+                extensionStatusPill(
+                    title: "Quick Look",
+                    status: extensionStatus.quickLookStatus
+                )
+                Spacer(minLength: 0)
+            }
+
+            // Reusable embedded SVG guide + numbered instructions + Open System Settings CTA
+            ExtensionSetupGuideView(
+                focus: .both,
+                presentation: .embedded,
+                onOpenSystemSettings: {
+                    extensionStatus.openSystemSettings()
+                }
+            )
+
+            // External storage context-menu toggle card
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Enable Context Menus on External Storage")
+                        .font(.subheadline.weight(.semibold))
+                    Text("Show Finder right-click menus for files on external drives and removable storage.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer(minLength: 8)
+
+                Toggle("", isOn: $enableExternalStorageMenus)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(CrateLoomTheme.brandPrimary)
+                    .accessibilityLabel("Enable Context Menus on External Storage")
+                    .accessibilityIdentifier(AccessibilityID.onboardingExternalStorageToggle)
+            }
+            .padding(11)
+            .background(
+                RoundedRectangle(cornerRadius: CrateLoomTheme.cornerRadiusCard, style: .continuous)
+                    .fill(CrateLoomTheme.cardBackground)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: CrateLoomTheme.cornerRadiusCard, style: .continuous)
+                    .strokeBorder(CrateLoomTheme.cardBorder, lineWidth: 0.75)
+            )
+
+            Spacer(minLength: 0)
         }
+        .padding(.horizontal, 28)
+        .padding(.top, 24)
+        .padding(.bottom, 10)
     }
 
     private func extensionStatusPill(
         title: LocalizedStringKey,
         status: ExtensionActivationStatus
     ) -> some View {
-        let isEnabled = status.isEnabled
-        let statusColor: Color = isEnabled ? .green : .orange
+        let statusColor: Color
+        let statusLabel: String
+        let statusIcon: String
+        switch status {
+        case .enabled:
+            statusColor = .green
+            statusLabel = String(localized: "Enabled")
+            statusIcon = "checkmark.circle.fill"
+        case .disabled:
+            statusColor = .orange
+            statusLabel = String(localized: "Disabled")
+            statusIcon = "exclamationmark.circle.fill"
+        case .unknown:
+            statusColor = .secondary
+            statusLabel = String(localized: "Checking…")
+            statusIcon = "ellipsis.circle"
+        }
+
         return HStack(spacing: 6) {
-            Image(systemName: isEnabled ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+            Image(systemName: statusIcon)
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(statusColor)
             Text(title)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.primary)
-            Text(isEnabled ? String(localized: "Enabled") : String(localized: "Disabled"))
+            Text(statusLabel)
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(statusColor)
         }
@@ -391,52 +402,17 @@ struct OnboardingWizardView: View {
                     .strokeBorder(CrateLoomTheme.cardBorder, lineWidth: 0.75)
             )
 
-            // Language selector card
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("App Language")
-                            .font(.subheadline.weight(.semibold))
-                        Text("Follow macOS system language or choose a dedicated language for CrateLoom.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Spacer(minLength: 8)
-
-                    Picker("App Language", selection: $selectedLanguage) {
-                        Text("System Default").tag(AppLanguagePreference.system)
-                        Text("English").tag(AppLanguagePreference.english)
-                        Text("简体中文").tag(AppLanguagePreference.simplifiedChinese)
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .frame(width: 150)
-                    .onChange(of: selectedLanguage) { _, newValue in
-                        AppLanguageStore().language = newValue
-                    }
-                }
-
-                if selectedLanguage != initialLanguage {
-                    HStack(spacing: 6) {
-                        Image(systemName: "info.circle.fill")
-                            .font(.caption)
-                            .foregroundStyle(CrateLoomTheme.brandPrimary)
-                        Text("Relaunch CrateLoom after setup to apply the new language everywhere.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .padding(14)
-            .background(
-                RoundedRectangle(cornerRadius: CrateLoomTheme.cornerRadiusCard, style: .continuous)
-                    .fill(CrateLoomTheme.cardBackground)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: CrateLoomTheme.cornerRadiusCard, style: .continuous)
-                    .strokeBorder(CrateLoomTheme.cardBorder, lineWidth: 0.75)
-            )
+            // Language selector card (shared with Settings via @AppStorage)
+            AppLanguageSettingView()
+                .padding(14)
+                .background(
+                    RoundedRectangle(cornerRadius: CrateLoomTheme.cornerRadiusCard, style: .continuous)
+                        .fill(CrateLoomTheme.cardBackground)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: CrateLoomTheme.cornerRadiusCard, style: .continuous)
+                        .strokeBorder(CrateLoomTheme.cardBorder, lineWidth: 0.75)
+                )
 
             Spacer(minLength: 0)
         }

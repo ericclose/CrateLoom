@@ -64,11 +64,12 @@ struct ArchiveStatusBar: View {
     var body: some View {
         let activeStats = selection.isEmpty ? overallStatistics : contents.selectionStatistics(for: selection)
 
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Text(entrySummary(overall: overallStatistics))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+                .minimumScaleFactor(0.9)
 
             Divider().frame(height: 12)
 
@@ -76,6 +77,7 @@ struct ArchiveStatusBar: View {
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+                .minimumScaleFactor(0.9)
 
             Divider().frame(height: 12)
 
@@ -83,8 +85,9 @@ struct ArchiveStatusBar: View {
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+                .minimumScaleFactor(0.9)
 
-            Spacer()
+            Spacer(minLength: 4)
 
             HStack(spacing: 6) {
                 StatusPillBadge(

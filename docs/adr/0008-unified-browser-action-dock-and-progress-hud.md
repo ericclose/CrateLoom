@@ -4,7 +4,7 @@ CrateLoom keeps the **Unified File Browser** as its only primary window. The win
 
 ## Considered options
 
-- **Separate Welcome, Mini, and Archive-only windows.** Rejected because removing local folder navigation breaks the **Unified File Browser** workflow and requires syncing state across multiple window types.
+- **Separate Welcome, Mini, and Archive-only windows.** Rejected because removing local folder navigation breaks the **Unified File Browser** workflow and requires syncing state across multiple window types. *(Note: a one-time first-launch setup onboarding wizard that persists completion and transitions into the Unified File Browser—and is replayable from Settings—is permitted as a non-persistent setup sheet/window.)*
 - **Columns view mode alongside Icons and List.** Rejected because SwiftUI column browsers on macOS add layout and keyboard-focus bugs that outweigh their benefit for archive inspection.
 - **Draft and Save toolbar workflow.** Rejected because ADR-0003 commits structural edits immediately instead of staging changes behind an explicit Save (`Cmd+S`) command.
 - **Keeping all primary actions in the top toolbar and multi-card Inspector.** Rejected because icon-only top bars and repeated Inspector action cards duplicated controls and crowded the window.
