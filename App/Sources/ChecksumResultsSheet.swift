@@ -174,7 +174,7 @@ private struct StandaloneChecksumView: View {
                     HStack {
                         Spacer()
                         Button("Cancel", role: .cancel, action: onClose)
-                            .controlSize(.regular)
+                            .buttonStyle(CapsuleSecondaryButtonStyle())
                     }
                 }
                 .padding(CrateLoomTheme.windowPadding)

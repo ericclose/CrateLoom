@@ -138,7 +138,7 @@ struct SettingsWindowView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(SettingsSection.allCases) { section in
-                    SettingsSidebarButton(
+                    IndigoSidebarRow(
                         title: section.title,
                         systemImage: section.systemImage,
                         isSelected: selectedSection == section
@@ -333,20 +333,18 @@ struct SettingsWindowView: View {
                     }
                     .padding(14)
                 }
+            } footer: {
+                VStack(alignment: .leading, spacing: 6) {
+                    SettingsFootnoteRow(
+                        systemImage: "info.circle",
+                        text: "In System Settings, choose Extensions → By App → CrateLoom ⓘ to enable both switches."
+                    )
+                    SettingsFootnoteRow(
+                        systemImage: "sparkles",
+                        text: "\"Compress with CrateLoom…\" is always available under Finder's Services / Quick Actions submenu."
+                    )
+                }
             }
-
-            VStack(alignment: .leading, spacing: 6) {
-                SettingsFootnoteRow(
-                    systemImage: "info.circle",
-                    text: "In System Settings, choose Extensions → By App → CrateLoom ⓘ to enable both switches."
-                )
-                SettingsFootnoteRow(
-                    systemImage: "sparkles",
-                    text: "\"Compress with CrateLoom…\" is always available under Finder's Services / Quick Actions submenu."
-                )
-            }
-            .padding(.horizontal, 4)
-            .padding(.top, -8)
 
             SettingsGroupSection(title: "External Storage") {
                 SettingsToggleRow(
@@ -447,14 +445,12 @@ struct SettingsWindowView: View {
                     }
                     .padding(14)
                 }
+            } footer: {
+                SettingsFootnoteRow(
+                    systemImage: "info.circle",
+                    text: "Temporary files are removed automatically when an Archive window closes or a preview is cancelled."
+                )
             }
-
-            SettingsFootnoteRow(
-                systemImage: "info.circle",
-                text: "Temporary files are removed automatically when an Archive window closes or a preview is cancelled."
-            )
-            .padding(.horizontal, 4)
-            .padding(.top, -8)
         }
     }
 
@@ -524,57 +520,29 @@ struct SettingsWindowView: View {
 
 // MARK: - Settings Reusable Components
 
-private struct SettingsSidebarButton: View {
-    let title: LocalizedStringKey
-    let systemImage: String
-    let isSelected: Bool
-    let action: () -> Void
-
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 9) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? CrateLoomTheme.brandPrimary : .secondary)
-                    .frame(width: 18)
-
-                Text(title)
-                    .font(.subheadline.weight(isSelected ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? .primary : .secondary)
-                    .lineLimit(1)
-
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(
-                        isSelected
-                            ? CrateLoomTheme.cardBackground
-                            : (isHovered ? CrateLoomTheme.subtleSurface.opacity(0.6) : Color.clear)
-                    )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(isSelected ? CrateLoomTheme.cardBorder : Color.clear, lineWidth: 0.75)
-            )
-            .shadow(color: isSelected ? Color.black.opacity(0.04) : .clear, radius: 3, x: 0, y: 1)
-            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering in
-            isHovered = hovering
-        }
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-}
-
-private struct SettingsGroupSection<Content: View>: View {
+private struct SettingsGroupSection<Content: View, Footer: View>: View {
     let title: LocalizedStringKey
     @ViewBuilder let content: Content
+    @ViewBuilder let footer: Footer
+
+    init(
+        title: LocalizedStringKey,
+        @ViewBuilder content: () -> Content,
+        @ViewBuilder footer: () -> Footer
+    ) {
+        self.title = title
+        self.content = content()
+        self.footer = footer()
+    }
+
+    init(
+        title: LocalizedStringKey,
+        @ViewBuilder content: () -> Content
+    ) where Footer == EmptyView {
+        self.title = title
+        self.content = content()
+        self.footer = EmptyView()
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -593,6 +561,12 @@ private struct SettingsGroupSection<Content: View>: View {
                     RoundedRectangle(cornerRadius: CrateLoomTheme.cornerRadiusCard, style: .continuous)
                         .strokeBorder(CrateLoomTheme.cardBorder, lineWidth: 0.75)
                 )
+
+            if Footer.self != EmptyView.self {
+                footer
+                    .padding(.horizontal, 4)
+                    .padding(.top, 2)
+            }
         }
     }
 }

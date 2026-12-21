@@ -214,6 +214,7 @@ private struct ArchiveConversionConfigView: View {
                                     Button("Choose…") {
                                         chooseDestination()
                                     }
+                                    .buttonStyle(CapsuleSecondaryButtonStyle())
                                     .controlSize(.small)
                                 }
                             }

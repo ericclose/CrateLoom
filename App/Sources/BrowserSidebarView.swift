@@ -115,15 +115,11 @@ struct BrowserSidebarView: View {
 
                     ForEach(sidebarShortcuts) { shortcut in
                         let itemSelection = SidebarSelection.location(shortcut.url)
-                        BrowserSidebarRow(
+                        IndigoSidebarRow(
                             title: shortcut.title,
+                            systemImage: shortcut.systemImage,
                             isSelected: currentSelection == itemSelection
                         ) {
-                            Image(systemName: shortcut.systemImage)
-                                .font(.system(size: 13, weight: currentSelection == itemSelection ? .semibold : .regular))
-                                .foregroundStyle(currentSelection == itemSelection ? CrateLoomTheme.brandPrimary : .secondary)
-                                .frame(width: 18)
-                        } action: {
                             select(itemSelection)
                         }
                     }
@@ -131,15 +127,11 @@ struct BrowserSidebarView: View {
                     ForEach(customBookmarks, id: \.self) { bookmarkURL in
                         let standardized = bookmarkURL.standardizedFileURL
                         let itemSelection = SidebarSelection.location(standardized)
-                        BrowserSidebarRow(
+                        IndigoSidebarRow(
                             title: standardized.lastPathComponent,
+                            systemImage: "folder",
                             isSelected: currentSelection == itemSelection
                         ) {
-                            Image(systemName: "folder")
-                                .font(.system(size: 13, weight: currentSelection == itemSelection ? .semibold : .regular))
-                                .foregroundStyle(currentSelection == itemSelection ? CrateLoomTheme.brandPrimary : .secondary)
-                                .frame(width: 18)
-                        } action: {
                             select(itemSelection)
                         }
                         .help(standardized.path)
@@ -173,7 +165,7 @@ struct BrowserSidebarView: View {
                         ForEach(recentArchives.urls, id: \.self) { archiveURL in
                             let standardized = archiveURL.standardizedFileURL
                             let itemSelection = SidebarSelection.recentArchive(standardized)
-                            BrowserSidebarRow(
+                            IndigoSidebarRow(
                                 title: archiveURL.lastPathComponent,
                                 isSelected: currentSelection == itemSelection
                             ) {
@@ -260,52 +252,5 @@ struct BrowserSidebarView: View {
             }
         }
         return true
-    }
-}
-
-private struct BrowserSidebarRow<IconContent: View>: View {
-    let title: String
-    let isSelected: Bool
-    @ViewBuilder let icon: () -> IconContent
-    let action: () -> Void
-
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 9) {
-                icon()
-
-                Text(title)
-                    .font(.subheadline.weight(isSelected ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? .primary : .secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(
-                        isSelected
-                            ? CrateLoomTheme.cardBackground
-                            : (isHovered ? CrateLoomTheme.subtleSurface.opacity(0.6) : Color.clear)
-                    )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(isSelected ? CrateLoomTheme.cardBorder : Color.clear, lineWidth: 0.75)
-            )
-            .shadow(color: isSelected ? Color.black.opacity(0.04) : .clear, radius: 3, x: 0, y: 1)
-            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering in
-            isHovered = hovering
-        }
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

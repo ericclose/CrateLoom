@@ -111,87 +111,210 @@ struct ModernWindowHeader<Trailing: View>: View {
     }
 }
 
-/// Branded indigo gradient primary button style with hover and press feedback.
-struct BrandPrimaryButtonStyle: ButtonStyle {
+/// Shared filled capsule button primitive used by primary and destructive CTAs.
+private struct FilledCapsuleButtonBody: View {
+    let label: ButtonStyleConfiguration.Label
+    let isPressed: Bool
+    let fill: AnyShapeStyle
+    let shadowColor: Color?
+    let verticalPadding: CGFloat
+    let pressedScale: CGFloat
+
     @Environment(\.isEnabled) private var isEnabled
     @State private var isHovered = false
 
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+    var body: some View {
+        label
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(.white)
             .padding(.horizontal, 16)
-            .padding(.vertical, 7)
+            .padding(.vertical, verticalPadding)
             .background(
                 Capsule(style: .continuous)
-                    .fill(CrateLoomTheme.brandGradient)
-                    .opacity(isEnabled ? (configuration.isPressed ? 0.85 : (isHovered ? 0.94 : 1.0)) : 0.42)
+                    .fill(fill)
+                    .opacity(isEnabled ? (isPressed ? 0.85 : (isHovered ? 0.94 : 1.0)) : 0.42)
             )
             .shadow(
-                color: CrateLoomTheme.brandButtonStart.opacity(isEnabled ? (isHovered ? 0.30 : 0.20) : 0),
-                radius: isHovered ? 8 : 5,
+                color: (shadowColor ?? .clear).opacity(isEnabled && shadowColor != nil ? (isHovered ? 0.34 : 0.24) : 0),
+                radius: isHovered ? 10 : 7,
                 x: 0,
-                y: 2
+                y: 3
             )
-            .scaleEffect(configuration.isPressed && isEnabled ? 0.98 : 1.0)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .scaleEffect(isPressed && isEnabled ? pressedScale : 1.0)
+            .animation(.easeOut(duration: 0.12), value: isPressed)
             .onHover { hovering in
                 isHovered = hovering
             }
+    }
+}
+
+/// Branded indigo gradient primary button style for sheets and confirmation dialogs.
+struct BrandPrimaryButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        FilledCapsuleButtonBody(
+            label: configuration.label,
+            isPressed: configuration.isPressed,
+            fill: AnyShapeStyle(CrateLoomTheme.brandGradient),
+            shadowColor: CrateLoomTheme.brandButtonStart,
+            verticalPadding: 7,
+            pressedScale: 0.98
+        )
     }
 }
 
 /// Destructive capsule CTA button style for irreversible actions (e.g. Replace in ConflictResolutionSheet).
 struct CapsuleDestructiveButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-    @State private var isHovered = false
-
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 7)
-            .background(
-                Capsule(style: .continuous)
-                    .fill(Color.red)
-                    .opacity(isEnabled ? (configuration.isPressed ? 0.82 : (isHovered ? 0.92 : 1.0)) : 0.42)
-            )
-            .scaleEffect(configuration.isPressed && isEnabled ? 0.98 : 1.0)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-            .onHover { hovering in
-                isHovered = hovering
-            }
+        FilledCapsuleButtonBody(
+            label: configuration.label,
+            isPressed: configuration.isPressed,
+            fill: AnyShapeStyle(Color.red),
+            shadowColor: nil,
+            verticalPadding: 7,
+            pressedScale: 0.98
+        )
     }
 }
 
 /// Elevated Indigo capsule CTA button style for the floating Action Dock and primary prompts.
 struct CapsulePrimaryButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
+    func makeBody(configuration: Configuration) -> some View {
+        FilledCapsuleButtonBody(
+            label: configuration.label,
+            isPressed: configuration.isPressed,
+            fill: AnyShapeStyle(CrateLoomTheme.brandGradient),
+            shadowColor: CrateLoomTheme.brandButtonStart,
+            verticalPadding: 8,
+            pressedScale: 0.97
+        )
+    }
+}
+
+/// Shared Indigo sidebar navigation row used by both the Unified File Browser and Settings window.
+struct IndigoSidebarRow<IconContent: View>: View {
+    let title: Text
+    let accessibilityTitle: String?
+    let isSelected: Bool
+    let verticalPadding: CGFloat
+    @ViewBuilder let icon: () -> IconContent
+    let action: () -> Void
+
     @State private var isHovered = false
 
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(
-                Capsule(style: .continuous)
-                    .fill(CrateLoomTheme.brandGradient)
-                    .opacity(isEnabled ? (configuration.isPressed ? 0.86 : (isHovered ? 0.94 : 1.0)) : 0.42)
-            )
-            .shadow(
-                color: CrateLoomTheme.brandButtonStart.opacity(isEnabled ? (isHovered ? 0.34 : 0.24) : 0),
-                radius: isHovered ? 10 : 7,
-                x: 0,
-                y: 3
-            )
-            .scaleEffect(configuration.isPressed && isEnabled ? 0.97 : 1.0)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-            .onHover { hovering in
-                isHovered = hovering
+    init(
+        title: String,
+        isSelected: Bool,
+        verticalPadding: CGFloat = 7,
+        @ViewBuilder icon: @escaping () -> IconContent,
+        action: @escaping () -> Void
+    ) {
+        self.title = Text(title)
+        self.accessibilityTitle = title
+        self.isSelected = isSelected
+        self.verticalPadding = verticalPadding
+        self.icon = icon
+        self.action = action
+    }
+
+    init(
+        title: LocalizedStringKey,
+        isSelected: Bool,
+        verticalPadding: CGFloat = 8,
+        @ViewBuilder icon: @escaping () -> IconContent,
+        action: @escaping () -> Void
+    ) {
+        self.title = Text(title)
+        self.accessibilityTitle = nil
+        self.isSelected = isSelected
+        self.verticalPadding = verticalPadding
+        self.icon = icon
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
+                icon()
+
+                title
+                    .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                    .foregroundStyle(isSelected ? .primary : .secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+
+                Spacer(minLength: 0)
             }
+            .padding(.horizontal, 10)
+            .padding(.vertical, verticalPadding)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(
+                        isSelected
+                            ? CrateLoomTheme.cardBackground
+                            : (isHovered ? CrateLoomTheme.subtleSurface.opacity(0.6) : Color.clear)
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(isSelected ? CrateLoomTheme.cardBorder : Color.clear, lineWidth: 0.75)
+            )
+            .shadow(color: isSelected ? Color.black.opacity(0.04) : .clear, radius: 3, x: 0, y: 1)
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            isHovered = hovering
+        }
+        .modifier(OptionalAccessibilityLabelModifier(label: accessibilityTitle))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+private struct OptionalAccessibilityLabelModifier: ViewModifier {
+    let label: String?
+
+    func body(content: Content) -> some View {
+        if let label {
+            content.accessibilityLabel(label)
+        } else {
+            content
+        }
+    }
+}
+
+extension IndigoSidebarRow where IconContent == AnyView {
+    init(
+        title: String,
+        systemImage: String,
+        isSelected: Bool,
+        verticalPadding: CGFloat = 7,
+        action: @escaping () -> Void
+    ) {
+        self.init(title: title, isSelected: isSelected, verticalPadding: verticalPadding, icon: {
+            AnyView(
+                Image(systemName: systemImage)
+                    .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                    .foregroundStyle(isSelected ? CrateLoomTheme.brandPrimary : .secondary)
+                    .frame(width: 18)
+            )
+        }, action: action)
+    }
+
+    init(
+        title: LocalizedStringKey,
+        systemImage: String,
+        isSelected: Bool,
+        verticalPadding: CGFloat = 8,
+        action: @escaping () -> Void
+    ) {
+        self.init(title: title, isSelected: isSelected, verticalPadding: verticalPadding, icon: {
+            AnyView(
+                Image(systemName: systemImage)
+                    .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                    .foregroundStyle(isSelected ? CrateLoomTheme.brandPrimary : .secondary)
+                    .frame(width: 18)
+            )
+        }, action: action)
     }
 }
 

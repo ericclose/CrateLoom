@@ -176,6 +176,7 @@ struct CompressionRequestSheet: View {
                         Button("Choose…") {
                             viewModel.chooseDestinationDirectory()
                         }
+                        .buttonStyle(CapsuleSecondaryButtonStyle())
                         .controlSize(.small)
                         .disabled(viewModel.isCompressing)
                     }
