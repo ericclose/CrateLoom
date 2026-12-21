@@ -65,6 +65,7 @@ struct ConflictResolutionSheet: View {
                 Button("Skip") {
                     state.resolve(ConflictDecision(action: .skip, applyToAll: applyToAll))
                 }
+                .buttonStyle(CapsuleSecondaryButtonStyle())
                 .keyboardShortcut(.cancelAction)
 
                 Spacer()
@@ -72,15 +73,17 @@ struct ConflictResolutionSheet: View {
                 Button("Keep Both") {
                     state.resolve(ConflictDecision(action: .keepBoth, applyToAll: applyToAll))
                 }
+                .buttonStyle(CapsuleSecondaryButtonStyle())
 
                 Button("Overwrite if Newer") {
                     state.resolve(ConflictDecision(action: .overwriteIfNewer, applyToAll: applyToAll))
                 }
+                .buttonStyle(CapsuleSecondaryButtonStyle())
 
                 Button("Replace", role: .destructive) {
                     state.resolve(ConflictDecision(action: .replace, applyToAll: applyToAll))
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(CapsuleDestructiveButtonStyle())
             }
         }
         .padding(CrateLoomTheme.windowPadding)

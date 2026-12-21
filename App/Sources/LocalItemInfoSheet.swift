@@ -70,9 +70,12 @@ struct LocalItemInfoSheet: View {
             .frame(minHeight: 180, maxHeight: .infinity)
 
             HStack {
-                Button("Reveal in Finder") {
+                Button {
                     NSWorkspace.shared.activateFileViewerSelecting([item.url])
+                } label: {
+                    Label("Reveal in Finder", systemImage: "folder")
                 }
+                .buttonStyle(CapsuleSecondaryButtonStyle())
                 Spacer()
                 Button("Done") {
                     onDismiss()

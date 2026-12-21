@@ -352,19 +352,22 @@ struct CompressionRequestSheet: View {
     }
 
     private var footerBar: some View {
-        HStack {
+        HStack(spacing: 10) {
             Spacer()
             if viewModel.isCompressing {
                 Button(viewModel.isPaused ? String(localized: "Resume") : String(localized: "Pause")) {
                     viewModel.togglePause()
                 }
+                .buttonStyle(CapsuleSecondaryButtonStyle())
                 Button("Cancel", role: .cancel) {
                     viewModel.cancelCompression()
                 }
+                .buttonStyle(CapsuleSecondaryButtonStyle())
             } else {
                 Button("Cancel", role: .cancel) {
                     onDismiss()
                 }
+                .buttonStyle(CapsuleSecondaryButtonStyle())
                 .keyboardShortcut(.cancelAction)
 
                 Button(viewModel.isSeparateArchivesMode

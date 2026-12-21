@@ -66,8 +66,7 @@ struct FinderOnboardingBanner: View {
             Button("Open System Settings") {
                 onOpenSettings()
             }
-            .buttonStyle(.borderedProminent)
-            .tint(CrateLoomTheme.brandButtonStart)
+            .buttonStyle(BrandPrimaryButtonStyle())
             .controlSize(.small)
 
             Button {

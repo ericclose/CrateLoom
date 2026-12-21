@@ -268,14 +268,14 @@ struct ArchiveBrowserView: View {
                     Button("Ignore") {
                         viewModel.ignoreEdit(for: modified.entryPath)
                     }
+                    .buttonStyle(CapsuleSecondaryButtonStyle())
                     .controlSize(.small)
                     .disabled(viewModel.isBusy)
 
                     Button("Update Archive") {
                         viewModel.writeBackEdit(for: modified.entryPath)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(CrateLoomTheme.brandPrimary)
+                    .buttonStyle(BrandPrimaryButtonStyle())
                     .controlSize(.small)
                     .disabled(viewModel.isBusy)
                 }
@@ -521,22 +521,24 @@ struct ArchiveBrowserView: View {
                     .font(.caption)
                     .foregroundStyle(.red)
             }
-            HStack {
+            HStack(spacing: 10) {
                 Spacer()
                 Button("Cancel", role: .cancel) {
                     isShowingGoToFolder = false
                 }
+                .buttonStyle(CapsuleSecondaryButtonStyle())
                 .keyboardShortcut(.cancelAction)
                 Button("Go") {
                     submitGoToFolder()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(BrandPrimaryButtonStyle())
                 .keyboardShortcut(.defaultAction)
                 .disabled(goToFolderInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
-        .padding(20)
+        .padding(CrateLoomTheme.windowPadding)
         .frame(width: 440)
+        .background(CrateLoomTheme.canvasBackground)
     }
 
     private func submitGoToFolder() {

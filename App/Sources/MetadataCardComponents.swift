@@ -93,6 +93,7 @@ struct ChecksumDigestRow: View {
                 .truncationMode(.middle)
             Spacer()
             Button(isCopied ? "Copied" : "Copy", action: onCopy)
+                .buttonStyle(CapsuleSecondaryButtonStyle())
                 .controlSize(.small)
         }
     }
@@ -109,7 +110,7 @@ struct InlineChecksumCard: View {
     @State private var checksumTask: Task<Void, Never>?
 
     var body: some View {
-        ModernCard(title: "Checksums", systemImage: "number") {
+        ModernCard(title: "Checksums", systemImage: "number.circle") {
             VStack(alignment: .leading, spacing: 8) {
                 if digests.isEmpty {
                     HStack(spacing: 8) {
@@ -120,9 +121,12 @@ struct InlineChecksumCard: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         } else {
-                            Button("Compute SHA-256, SHA-1 & CRC-32") {
+                            Button {
                                 startChecksumComputation()
+                            } label: {
+                                Label("Compute SHA-256, SHA-1 & CRC-32", systemImage: "checkmark.shield")
                             }
+                            .buttonStyle(CapsuleSecondaryButtonStyle())
                         }
                         Spacer()
                     }

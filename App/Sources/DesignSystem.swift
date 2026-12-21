@@ -123,9 +123,39 @@ struct BrandPrimaryButtonStyle: ButtonStyle {
             .padding(.horizontal, 16)
             .padding(.vertical, 7)
             .background(
-                RoundedRectangle(cornerRadius: CrateLoomTheme.cornerRadiusControl, style: .continuous)
+                Capsule(style: .continuous)
                     .fill(CrateLoomTheme.brandGradient)
                     .opacity(isEnabled ? (configuration.isPressed ? 0.85 : (isHovered ? 0.94 : 1.0)) : 0.42)
+            )
+            .shadow(
+                color: CrateLoomTheme.brandButtonStart.opacity(isEnabled ? (isHovered ? 0.30 : 0.20) : 0),
+                radius: isHovered ? 8 : 5,
+                x: 0,
+                y: 2
+            )
+            .scaleEffect(configuration.isPressed && isEnabled ? 0.98 : 1.0)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .onHover { hovering in
+                isHovered = hovering
+            }
+    }
+}
+
+/// Destructive capsule CTA button style for irreversible actions (e.g. Replace in ConflictResolutionSheet).
+struct CapsuleDestructiveButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 7)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(Color.red)
+                    .opacity(isEnabled ? (configuration.isPressed ? 0.82 : (isHovered ? 0.92 : 1.0)) : 0.42)
             )
             .scaleEffect(configuration.isPressed && isEnabled ? 0.98 : 1.0)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)

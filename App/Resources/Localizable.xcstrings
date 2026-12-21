@@ -85,6 +85,23 @@
         }
       }
     },
+    "\"Compress with CrateLoom…\" is always available under Finder's Services / Quick Actions submenu.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"Compress with CrateLoom…\" is always available under Finder's Services / Quick Actions submenu."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“使用 CrateLoom 压缩…”始终可在访达的“服务 / 快速操作”子菜单中使用。"
+          }
+        }
+      }
+    },
     "%@ Archive": {
       "extractionState": "manual",
       "localizations": {
@@ -4083,6 +4100,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "macOS 系统设置扩展界面示意图：已选择“按 App”并高亮 CrateLoom 信息按钮"
+          }
+        }
+      }
+    },
+    "In System Settings, choose Extensions → By App → CrateLoom ⓘ to enable both switches.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In System Settings, choose Extensions → By App → CrateLoom ⓘ to enable both switches."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在系统设置中选择“扩展 → 按 App → CrateLoom ⓘ”即可开启两项开关。"
           }
         }
       }

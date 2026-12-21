@@ -75,6 +75,7 @@ struct ChecksumResultsSheet: View {
                 Button(copiedKey == "__all__" ? "Copied All" : "Copy All") {
                     copyToPasteboard(report.formattedPlainText, key: "__all__")
                 }
+                .buttonStyle(CapsuleSecondaryButtonStyle())
                 Spacer()
                 Button("Done") {
                     onDismiss()

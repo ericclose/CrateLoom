@@ -63,7 +63,7 @@ final class CrateLoomE2ETests: XCTestCase {
             captureScreenshot(app: app, name: "01_sidebar_bookmark_pinned")
 
             // Unpin to keep user defaults clean after test.
-            let sidebarItem = window.outlines.staticTexts["PinnedFolder"].firstMatch
+            let sidebarItem = window.buttons["PinnedFolder"].firstMatch
             if sidebarItem.waitForExistence(timeout: 3) {
                 sidebarItem.rightClick()
                 let unpinItem = app.menuItems["Unpin from Sidebar"].firstMatch

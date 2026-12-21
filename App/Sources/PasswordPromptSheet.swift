@@ -1,4 +1,5 @@
 import CrateLoomCore
+import CrateLoomUI
 import SwiftUI
 
 struct PasswordPromptState: Identifiable {
@@ -16,56 +17,53 @@ struct PasswordPromptSheet: View {
     @State private var password = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 12) {
-                Image(systemName: "lock.shield.fill")
-                    .font(.title2)
-                    .foregroundStyle(.tint)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Password Required")
-                        .font(.headline)
-                    Text(state.archiveURL.lastPathComponent)
-                        .font(.subheadline)
+        VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
+            ModernWindowHeader(
+                icon: "lock.shield.fill",
+                title: String(localized: "Password Required"),
+                subtitle: state.archiveURL.lastPathComponent
+            )
+
+            ModernCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    SecureField("Enter archive password", text: $password)
+                        .textFieldStyle(.roundedBorder)
+                        .disabled(isSubmitting)
+                        .onSubmit {
+                            submitIfReady()
+                        }
+
+                    if let errorMessage = state.errorMessage {
+                        ModernAlertBanner(message: errorMessage)
+                    }
+
+                    Text("Password is kept only in memory for this Archive Session and cleared when closed.")
+                        .font(.caption)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
-            SecureField("Enter archive password", text: $password)
-                .textFieldStyle(.roundedBorder)
-                .disabled(isSubmitting)
-                .onSubmit {
-                    submitIfReady()
-                }
-
-            if let errorMessage = state.errorMessage {
-                Text(errorMessage)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-            }
-
-            Text("Password is kept only in memory for this Archive Session and cleared when closed.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            HStack {
+            HStack(spacing: 10) {
                 Spacer()
                 Button("Cancel", role: .cancel) {
                     onCancel()
                 }
+                .buttonStyle(CapsuleSecondaryButtonStyle())
                 .keyboardShortcut(.cancelAction)
                 .disabled(isSubmitting)
 
                 Button("Unlock") {
                     submitIfReady()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(BrandPrimaryButtonStyle())
                 .keyboardShortcut(.defaultAction)
                 .disabled(isSubmitting || password.isEmpty)
             }
         }
-        .padding(20)
-        .frame(width: 400)
+        .padding(CrateLoomTheme.windowPadding)
+        .frame(width: 420)
+        .background(CrateLoomTheme.canvasBackground)
         .interactiveDismissDisabled(isSubmitting)
     }
 

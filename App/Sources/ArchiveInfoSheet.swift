@@ -74,9 +74,12 @@ struct ArchiveInfoSheet: View {
             .frame(minHeight: 200, maxHeight: .infinity)
 
             HStack {
-                Button("Reveal in Finder") {
+                Button {
                     NSWorkspace.shared.activateFileViewerSelecting([contents.url])
+                } label: {
+                    Label("Reveal in Finder", systemImage: "folder")
                 }
+                .buttonStyle(CapsuleSecondaryButtonStyle())
                 Spacer()
                 Button("Done") {
                     onDismiss()
@@ -164,6 +167,7 @@ struct EntryQuickInfoSheet: View {
 
             HStack {
                 Button("Extract…", action: onExtract)
+                    .buttonStyle(CapsuleSecondaryButtonStyle())
                 Spacer()
                 Button("Done", action: onDismiss)
                     .buttonStyle(BrandPrimaryButtonStyle())

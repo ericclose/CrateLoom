@@ -263,6 +263,7 @@ private struct ArchiveConversionConfigView: View {
                 }
                 Spacer()
                 Button("Cancel", role: .cancel, action: onClose)
+                    .buttonStyle(CapsuleSecondaryButtonStyle())
                     .keyboardShortcut(.cancelAction)
                 Button("Convert") {
                     let targetEncryption: ArchiveEncryption? = (targetFormat.supportsEncryption && encryptEnabled && !password.isEmpty)

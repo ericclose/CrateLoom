@@ -318,27 +318,35 @@ struct SettingsWindowView: View {
                         .frame(height: 0.5)
                         .padding(.horizontal, 14)
 
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 10) {
-                            Button("Open System Settings…") {
-                                status.openSystemSettings()
-                            }
-                            .buttonStyle(CapsulePrimaryButtonStyle())
-
-                            Button("Refresh Status") {
-                                status.refresh()
-                            }
-                            .buttonStyle(CapsuleSecondaryButtonStyle())
+                    HStack(spacing: 10) {
+                        Button("Open System Settings…") {
+                            status.openSystemSettings()
                         }
+                        .buttonStyle(CapsulePrimaryButtonStyle())
 
-                        Text("In System Settings, open Extensions → By App → CrateLoom ⓘ to toggle both File Provider and Quick Look. Even when File Provider is disabled, \"Compress with CrateLoom…\" remains available under Finder's Services / Quick Actions submenu.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        Button("Refresh Status") {
+                            status.refresh()
+                        }
+                        .buttonStyle(CapsuleSecondaryButtonStyle())
+
+                        Spacer(minLength: 0)
                     }
                     .padding(14)
                 }
             }
+
+            VStack(alignment: .leading, spacing: 6) {
+                SettingsFootnoteRow(
+                    systemImage: "info.circle",
+                    text: "In System Settings, choose Extensions → By App → CrateLoom ⓘ to enable both switches."
+                )
+                SettingsFootnoteRow(
+                    systemImage: "sparkles",
+                    text: "\"Compress with CrateLoom…\" is always available under Finder's Services / Quick Actions submenu."
+                )
+            }
+            .padding(.horizontal, 4)
+            .padding(.top, -8)
 
             SettingsGroupSection(title: "External Storage") {
                 SettingsToggleRow(
@@ -421,13 +429,6 @@ struct SettingsWindowView: View {
                         .padding(.horizontal, 14)
 
                     HStack(spacing: 12) {
-                        Text("Temporary files are removed automatically when an Archive window closes or a preview is cancelled.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-
-                        Spacer(minLength: 12)
-
                         Button("Clear Preview Cache") {
                             let protected = BrowserWindowController.shared.protectedPreviewCacheDirectories()
                             Task.detached(priority: .utility) {
@@ -441,10 +442,19 @@ struct SettingsWindowView: View {
                         .buttonStyle(CapsuleSecondaryButtonStyle())
                         .disabled(previewCacheBytes == 0)
                         .accessibilityIdentifier(AccessibilityID.clearPreviewCacheButton)
+
+                        Spacer(minLength: 0)
                     }
                     .padding(14)
                 }
             }
+
+            SettingsFootnoteRow(
+                systemImage: "info.circle",
+                text: "Temporary files are removed automatically when an Archive window closes or a preview is cancelled."
+            )
+            .padding(.horizontal, 4)
+            .padding(.top, -8)
         }
     }
 
@@ -614,6 +624,24 @@ private struct SettingsToggleRow: View {
                 .accessibilityIdentifier(toggleAccessibilityID ?? "")
         }
         .padding(14)
+    }
+}
+
+private struct SettingsFootnoteRow: View {
+    let systemImage: String
+    let text: LocalizedStringKey
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: systemImage)
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .frame(width: 12)
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 
