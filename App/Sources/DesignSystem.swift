@@ -5,13 +5,17 @@ import SwiftUI
 /// Centralized visual tokens for CrateLoom's modern card design system (Scheme B),
 /// anchored on the Material Design 3 indigo palette and adaptive to Light & Dark appearances.
 enum CrateLoomTheme {
-    /// Adaptive indigo accent used for text, icons, and badges (brighter in Dark Mode for WCAG AA contrast).
-    static let brandPrimaryNSColor = NSColor(name: nil) { appearance in
-        if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
-            return NSColor(srgbRed: 0.52, green: 0.58, blue: 1.0, alpha: 1.0)
+    private static func adaptiveColor(light: NSColor, dark: NSColor) -> NSColor {
+        NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
         }
-        return NSColor(srgbRed: 0.31, green: 0.35, blue: 0.90, alpha: 1.0)
     }
+
+    /// Adaptive indigo accent used for text, icons, and badges (brighter in Dark Mode for WCAG AA contrast).
+    static let brandPrimaryNSColor = adaptiveColor(
+        light: NSColor(srgbRed: 0.31, green: 0.35, blue: 0.90, alpha: 1.0),
+        dark: NSColor(srgbRed: 0.52, green: 0.58, blue: 1.0, alpha: 1.0)
+    )
 
     static var brandPrimary: Color { Color(nsColor: brandPrimaryNSColor) }
     static let brandButtonStart = Color(red: 0.31, green: 0.35, blue: 0.90)
@@ -25,54 +29,40 @@ enum CrateLoomTheme {
 
     static var brandTint: Color { brandPrimary.opacity(0.14) }
 
-    static let canvasNSColor = NSColor(name: nil) { appearance in
-        if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
-            return NSColor(srgbRed: 0.095, green: 0.100, blue: 0.122, alpha: 1.0)
-        }
-        return NSColor(srgbRed: 0.962, green: 0.966, blue: 0.984, alpha: 1.0)
-    }
+    static let canvasNSColor = adaptiveColor(
+        light: NSColor(srgbRed: 0.962, green: 0.966, blue: 0.984, alpha: 1.0),
+        dark: NSColor(srgbRed: 0.095, green: 0.100, blue: 0.122, alpha: 1.0)
+    )
 
-    static let cardNSColor = NSColor(name: nil) { appearance in
-        if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
-            return NSColor(srgbRed: 0.138, green: 0.145, blue: 0.178, alpha: 1.0)
-        }
-        return NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
-    }
+    static let cardNSColor = adaptiveColor(
+        light: NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0),
+        dark: NSColor(srgbRed: 0.138, green: 0.145, blue: 0.178, alpha: 1.0)
+    )
 
-    static let subtleSurfaceNSColor = NSColor(name: nil) { appearance in
-        if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
-            return NSColor(srgbRed: 0.180, green: 0.190, blue: 0.232, alpha: 1.0)
-        }
-        return NSColor(srgbRed: 0.935, green: 0.941, blue: 0.968, alpha: 1.0)
-    }
+    static let subtleSurfaceNSColor = adaptiveColor(
+        light: NSColor(srgbRed: 0.935, green: 0.941, blue: 0.968, alpha: 1.0),
+        dark: NSColor(srgbRed: 0.180, green: 0.190, blue: 0.232, alpha: 1.0)
+    )
 
-    static let tintedSidebarSurfaceNSColor = NSColor(name: nil) { appearance in
-        if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
-            return NSColor(srgbRed: 0.114, green: 0.120, blue: 0.152, alpha: 1.0)
-        }
-        return NSColor(srgbRed: 0.944, green: 0.948, blue: 0.978, alpha: 1.0)
-    }
+    static let tintedSidebarSurfaceNSColor = adaptiveColor(
+        light: NSColor(srgbRed: 0.944, green: 0.948, blue: 0.978, alpha: 1.0),
+        dark: NSColor(srgbRed: 0.114, green: 0.120, blue: 0.152, alpha: 1.0)
+    )
 
-    static let floatingDockSurfaceNSColor = NSColor(name: nil) { appearance in
-        if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
-            return NSColor(srgbRed: 0.155, green: 0.163, blue: 0.200, alpha: 0.92)
-        }
-        return NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.94)
-    }
+    static let floatingDockSurfaceNSColor = adaptiveColor(
+        light: NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.94),
+        dark: NSColor(srgbRed: 0.155, green: 0.163, blue: 0.200, alpha: 0.92)
+    )
 
-    static let cardBorderNSColor = NSColor(name: nil) { appearance in
-        if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
-            return NSColor.white.withAlphaComponent(0.08)
-        }
-        return NSColor.black.withAlphaComponent(0.06)
-    }
+    static let cardBorderNSColor = adaptiveColor(
+        light: NSColor.black.withAlphaComponent(0.06),
+        dark: NSColor.white.withAlphaComponent(0.08)
+    )
 
-    static let dividerHairlineNSColor = NSColor(name: nil) { appearance in
-        if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
-            return NSColor.white.withAlphaComponent(0.07)
-        }
-        return NSColor.black.withAlphaComponent(0.065)
-    }
+    static let dividerHairlineNSColor = adaptiveColor(
+        light: NSColor.black.withAlphaComponent(0.065),
+        dark: NSColor.white.withAlphaComponent(0.07)
+    )
 
     static var canvasBackground: Color { Color(nsColor: canvasNSColor) }
     static var cardBackground: Color { Color(nsColor: cardNSColor) }
@@ -90,63 +80,6 @@ enum CrateLoomTheme {
     static let windowPadding: CGFloat = 20
     static let cardPadding: CGFloat = 14
     static let sectionSpacing: CGFloat = 12
-}
-
-/// Applies and observes the persisted `AppAppearanceMode` across all application windows.
-@MainActor
-@Observable
-final class AppAppearanceManager {
-    static let shared = AppAppearanceManager()
-
-    private let store: AppAppearanceStore
-    private var defaultsObserver: NSObjectProtocol?
-
-    private(set) var mode: AppAppearanceMode
-
-    private init(store: AppAppearanceStore = AppAppearanceStore()) {
-        self.store = store
-        self.mode = store.mode
-    }
-
-    func startObserving() {
-        apply(store.mode)
-        guard defaultsObserver == nil else { return }
-        defaultsObserver = NotificationCenter.default.addObserver(
-            forName: UserDefaults.didChangeNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                let storedMode = self.store.mode
-                if storedMode != self.mode {
-                    self.apply(storedMode)
-                }
-            }
-        }
-    }
-
-    func setMode(_ newMode: AppAppearanceMode) {
-        store.mode = newMode
-        apply(newMode)
-    }
-
-    private func apply(_ newMode: AppAppearanceMode) {
-        mode = newMode
-        let targetAppearance: NSAppearance?
-        switch newMode {
-        case .automatic:
-            targetAppearance = nil
-        case .light:
-            targetAppearance = NSAppearance(named: .aqua)
-        case .dark:
-            targetAppearance = NSAppearance(named: .darkAqua)
-        }
-        NSApplication.shared.appearance = targetAppearance
-        for window in NSApplication.shared.windows {
-            window.appearance = targetAppearance
-        }
-    }
 }
 
 /// Elevated rounded card container with optional section header label.
@@ -364,56 +297,98 @@ struct ShortcutKeycapBadge: View {
     }
 }
 
-/// Custom vector folded-document format badge icon for major Archive formats (ZIP, 7Z, TAR, RAR, DMG, etc.).
+/// Custom vector folded-document format badge icon for major Archive formats (ZIP, 7Z, TAR, RAR, DMG, and generic containers).
 struct ArchiveFormatBadgeIcon: View {
-    let format: ArchiveFormat
+    let format: ArchiveFormat?
     var size: CGFloat = 64
 
     @Environment(\.colorScheme) private var colorScheme
 
-    private var shortLabel: String {
-        switch format {
-        case .zip: return "ZIP"
-        case .sevenZip: return "7Z"
-        case .tar: return "TAR"
-        case .tarGz: return "TGZ"
-        case .tarBz2: return "TBZ2"
-        case .tarXz: return "TXZ"
-        case .tarZst: return "TZST"
-        case .rar: return "RAR"
-        case .dmg: return "DMG"
-        case .iso: return "ISO"
-        case .splitVolume: return "001"
-        default:
-            return format.rawValue.uppercased()
-        }
+    private struct FormatBadgeDescriptor {
+        let label: String
+        let colors: [Color]
     }
 
-    private var headerGradient: LinearGradient {
-        let colors: [Color]
+    private var descriptor: FormatBadgeDescriptor {
+        guard let format else {
+            return FormatBadgeDescriptor(
+                label: "ARC",
+                colors: [Color(red: 0.20, green: 0.62, blue: 0.68), Color(red: 0.32, green: 0.74, blue: 0.78)]
+            )
+        }
+
         switch format {
         case .zip:
-            colors = [Color(red: 0.36, green: 0.39, blue: 0.96), Color(red: 0.56, green: 0.42, blue: 0.98)]
+            return FormatBadgeDescriptor(
+                label: "ZIP",
+                colors: [Color(red: 0.36, green: 0.39, blue: 0.96), Color(red: 0.56, green: 0.42, blue: 0.98)]
+            )
         case .sevenZip:
-            colors = [Color(red: 0.24, green: 0.52, blue: 0.96), Color(red: 0.35, green: 0.67, blue: 0.98)]
-        case .tar, .tarGz, .tarBz2, .tarXz, .tarZst:
-            colors = [Color(red: 0.92, green: 0.55, blue: 0.20), Color(red: 0.96, green: 0.70, blue: 0.26)]
+            return FormatBadgeDescriptor(
+                label: "7Z",
+                colors: [Color(red: 0.24, green: 0.52, blue: 0.96), Color(red: 0.35, green: 0.67, blue: 0.98)]
+            )
+        case .tar:
+            return FormatBadgeDescriptor(
+                label: "TAR",
+                colors: [Color(red: 0.92, green: 0.55, blue: 0.20), Color(red: 0.96, green: 0.70, blue: 0.26)]
+            )
+        case .tarGz:
+            return FormatBadgeDescriptor(
+                label: "TGZ",
+                colors: [Color(red: 0.92, green: 0.55, blue: 0.20), Color(red: 0.96, green: 0.70, blue: 0.26)]
+            )
+        case .tarBz2:
+            return FormatBadgeDescriptor(
+                label: "TBZ2",
+                colors: [Color(red: 0.92, green: 0.55, blue: 0.20), Color(red: 0.96, green: 0.70, blue: 0.26)]
+            )
+        case .tarXz:
+            return FormatBadgeDescriptor(
+                label: "TXZ",
+                colors: [Color(red: 0.92, green: 0.55, blue: 0.20), Color(red: 0.96, green: 0.70, blue: 0.26)]
+            )
+        case .tarZst:
+            return FormatBadgeDescriptor(
+                label: "TZST",
+                colors: [Color(red: 0.92, green: 0.55, blue: 0.20), Color(red: 0.96, green: 0.70, blue: 0.26)]
+            )
         case .rar:
-            colors = [Color(red: 0.84, green: 0.30, blue: 0.55), Color(red: 0.64, green: 0.35, blue: 0.92)]
-        case .dmg, .iso:
-            colors = [Color(red: 0.36, green: 0.43, blue: 0.58), Color(red: 0.48, green: 0.55, blue: 0.72)]
+            return FormatBadgeDescriptor(
+                label: "RAR",
+                colors: [Color(red: 0.84, green: 0.30, blue: 0.55), Color(red: 0.64, green: 0.35, blue: 0.92)]
+            )
+        case .dmg:
+            return FormatBadgeDescriptor(
+                label: "DMG",
+                colors: [Color(red: 0.36, green: 0.43, blue: 0.58), Color(red: 0.48, green: 0.55, blue: 0.72)]
+            )
+        case .iso:
+            return FormatBadgeDescriptor(
+                label: "ISO",
+                colors: [Color(red: 0.36, green: 0.43, blue: 0.58), Color(red: 0.48, green: 0.55, blue: 0.72)]
+            )
+        case .splitVolume:
+            return FormatBadgeDescriptor(
+                label: "001",
+                colors: [Color(red: 0.20, green: 0.62, blue: 0.68), Color(red: 0.32, green: 0.74, blue: 0.78)]
+            )
         default:
-            colors = [Color(red: 0.20, green: 0.62, blue: 0.68), Color(red: 0.32, green: 0.74, blue: 0.78)]
+            return FormatBadgeDescriptor(
+                label: format.rawValue.uppercased(),
+                colors: [Color(red: 0.20, green: 0.62, blue: 0.68), Color(red: 0.32, green: 0.74, blue: 0.78)]
+            )
         }
-        return LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
     var body: some View {
+        let badge = descriptor
+        let headerGradient = LinearGradient(colors: badge.colors, startPoint: .topLeading, endPoint: .bottomTrailing)
         let width = size * 0.84
         let height = size
         let cornerRadius = size * 0.16
         let foldSize = size * 0.24
-        let labelFontSize = shortLabel.count >= 4 ? size * 0.18 : size * 0.23
+        let labelFontSize = badge.label.count >= 4 ? size * 0.18 : size * 0.23
 
         ZStack(alignment: .topTrailing) {
             // Base document card
@@ -429,7 +404,7 @@ struct ArchiveFormatBadgeIcon: View {
                     .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                 }
                 .overlay(alignment: .bottom) {
-                    Text(shortLabel)
+                    Text(badge.label)
                         .font(.system(size: labelFontSize, weight: .bold, design: .rounded))
                         .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.92) : Color(red: 0.16, green: 0.18, blue: 0.24))
                         .lineLimit(1)
@@ -445,11 +420,10 @@ struct ArchiveFormatBadgeIcon: View {
                         )
                 )
 
-            // Subtle folded-corner accent in top-right
+            // Subtle folded-corner accent in top-right (masked first, then positioned as a unit)
             RoundedRectangle(cornerRadius: foldSize * 0.28, style: .continuous)
                 .fill(Color.white.opacity(colorScheme == .dark ? 0.18 : 0.34))
                 .frame(width: foldSize, height: foldSize)
-                .offset(x: -size * 0.04, y: size * 0.04)
                 .mask(
                     Path { path in
                         path.move(to: CGPoint(x: 0, y: 0))
@@ -458,6 +432,7 @@ struct ArchiveFormatBadgeIcon: View {
                         path.closeSubpath()
                     }
                 )
+                .offset(x: -size * 0.04, y: size * 0.04)
         }
         .frame(width: width, height: height)
         .shadow(
