@@ -422,7 +422,7 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
             let window = NSWindow(contentViewController: hosting)
             window.title = String(localized: "Settings")
             window.styleMask = [.titled, .closable]
-            window.setContentSize(NSSize(width: 540, height: 340))
+            window.setContentSize(NSSize(width: 720, height: 520))
             window.center()
             NSApplication.shared.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)

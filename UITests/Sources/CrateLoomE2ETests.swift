@@ -33,6 +33,27 @@ final class CrateLoomE2ETests: XCTestCase {
         XCTAssertTrue(folderCell.waitForExistence(timeout: 6))
         captureScreenshot(app: app, name: "01_local_browsing")
 
+        // Verify local selection activates the bottom Action Dock.
+        let readmeCell = window.staticTexts["readme.txt"].firstMatch
+        XCTAssertTrue(readmeCell.waitForExistence(timeout: 4))
+        readmeCell.click()
+        let dockCompress = window.buttons["DockCompressButton"].firstMatch
+        XCTAssertTrue(dockCompress.waitForExistence(timeout: 4))
+        captureScreenshot(app: app, name: "01_local_action_dock")
+
+        // Switch to Icons view mode and back to List.
+        let iconsButton = window.buttons["Icons View"].firstMatch
+        XCTAssertTrue(iconsButton.waitForExistence(timeout: 4))
+        iconsButton.click()
+        let localGrid = window.descendants(matching: .any)["LocalFilesGrid"].firstMatch
+        XCTAssertTrue(localGrid.waitForExistence(timeout: 4))
+        captureScreenshot(app: app, name: "01_local_icons_grid")
+
+        let listButton = window.buttons["List View"].firstMatch
+        XCTAssertTrue(listButton.waitForExistence(timeout: 4))
+        listButton.click()
+        XCTAssertTrue(window.descendants(matching: .any)["LocalFilesTable"].firstMatch.waitForExistence(timeout: 4))
+
         // Pin PinnedFolder to Sidebar via right-click context menu.
         folderCell.rightClick()
         let pinMenuItem = app.menuItems["Pin to Sidebar"].firstMatch
@@ -108,9 +129,27 @@ final class CrateLoomE2ETests: XCTestCase {
         XCTAssertTrue(table.staticTexts["docs"].waitForExistence(timeout: 6))
         captureScreenshot(app: app, name: "03_archive_browsing")
 
-        // Toggle collapsible Inspector Pane via ⌥⌘I.
+        // Verify floating Action Dock controls are available in Archive mode.
+        let extractAllButton = window.buttons["DockExtractAllButton"].firstMatch
+        XCTAssertTrue(extractAllButton.waitForExistence(timeout: 4))
+
+        // Switch between Icons and List view modes inside the Archive.
+        let iconsButton = window.buttons["Icons View"].firstMatch
+        XCTAssertTrue(iconsButton.waitForExistence(timeout: 4))
+        iconsButton.click()
+        let archiveGrid = window.descendants(matching: .any)["ArchiveEntriesGrid"].firstMatch
+        XCTAssertTrue(archiveGrid.waitForExistence(timeout: 4))
+        captureScreenshot(app: app, name: "03_archive_icons_grid")
+
+        let listButton = window.buttons["List View"].firstMatch
+        XCTAssertTrue(listButton.waitForExistence(timeout: 4))
+        listButton.click()
+        XCTAssertTrue(table.waitForExistence(timeout: 4))
+
+        // Toggle collapsible single-card Inspector Pane via ⌥⌘I.
         window.typeKey("i", modifierFlags: [.command, .option])
-        Thread.sleep(forTimeInterval: 0.5)
+        let inspectorPane = window.descendants(matching: .any)["InspectorPane"].firstMatch
+        XCTAssertTrue(inspectorPane.waitForExistence(timeout: 4))
         captureScreenshot(app: app, name: "03_archive_inspector_pane")
 
         // Use search field to filter across Archive.
@@ -208,32 +247,34 @@ final class CrateLoomE2ETests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: expectedOutput.path))
     }
 
-    // MARK: - Scenario 7: Native 4-Tab Settings & Preview Cache
+    // MARK: - Scenario 7: Sidebar Settings, Appearance Picker & Preview Cache
 
-    func test07_MultiTabSettingsAndPreviewCache() throws {
+    func test07_SidebarSettingsAndPreviewCache() throws {
         let app = launchApp(arguments: ["--uitesting", "--uitesting-settings"])
         let window = app.windows.firstMatch
         XCTAssertTrue(window.waitForExistence(timeout: 8))
-        captureScreenshot(app: app, name: "07_settings_tab1_general")
 
-        for (tabTitle, shotName) in [
-            ("Extraction & Compression", "07_settings_tab2_extraction"),
-            ("Finder Integration", "07_settings_tab3_finder"),
-            ("Preview Cache", "07_settings_tab4_cache"),
+        let generalButton = window.buttons["SettingsSectionGeneral"].firstMatch
+        XCTAssertTrue(generalButton.waitForExistence(timeout: 4))
+        XCTAssertTrue(window.buttons["SettingsAppearanceLight"].firstMatch.waitForExistence(timeout: 4))
+        XCTAssertTrue(window.buttons["SettingsAppearanceDark"].firstMatch.waitForExistence(timeout: 4))
+        XCTAssertTrue(window.buttons["SettingsAppearanceAutomatic"].firstMatch.waitForExistence(timeout: 4))
+        captureScreenshot(app: app, name: "07_settings_general")
+
+        for (sectionID, shotName) in [
+            ("SettingsSectionExtraction", "07_settings_extraction"),
+            ("SettingsSectionFinder", "07_settings_finder"),
+            ("SettingsSectionPreviewCache", "07_settings_cache"),
+            ("SettingsSectionAbout", "07_settings_about"),
         ] {
-            let tabControl: XCUIElement
-            if window.tabs[tabTitle].firstMatch.exists {
-                tabControl = window.tabs[tabTitle].firstMatch
-            } else if window.radioButtons[tabTitle].firstMatch.exists {
-                tabControl = window.radioButtons[tabTitle].firstMatch
-            } else {
-                tabControl = window.buttons[tabTitle].firstMatch
+            let sectionButton = window.buttons[sectionID].firstMatch
+            XCTAssertTrue(sectionButton.waitForExistence(timeout: 4), "Missing sidebar button \(sectionID)")
+            sectionButton.click()
+            Thread.sleep(forTimeInterval: 0.3)
+            if sectionID == "SettingsSectionPreviewCache" {
+                XCTAssertTrue(window.buttons["ClearPreviewCacheButton"].firstMatch.waitForExistence(timeout: 4))
             }
-            if tabControl.waitForExistence(timeout: 3) {
-                tabControl.click()
-                Thread.sleep(forTimeInterval: 0.35)
-                captureScreenshot(app: app, name: shotName)
-            }
+            captureScreenshot(app: app, name: shotName)
         }
     }
 

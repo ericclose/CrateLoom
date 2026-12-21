@@ -35,6 +35,7 @@ public struct ArchiveQuickLookSummary: Sendable, Equatable {
     public let totalEntryCount: Int
     public let uncompressedSize: UInt64
     public let compressedSize: UInt64?
+    public let archiveFileSize: UInt64?
     public let compressionRatioPercentage: Int?
     public let entries: [QuickLookEntry]
     public let truncatedCount: Int
@@ -50,6 +51,7 @@ public struct ArchiveQuickLookSummary: Sendable, Equatable {
         totalEntryCount: Int,
         uncompressedSize: UInt64,
         compressedSize: UInt64?,
+        archiveFileSize: UInt64? = nil,
         compressionRatioPercentage: Int?,
         entries: [QuickLookEntry],
         truncatedCount: Int,
@@ -64,6 +66,7 @@ public struct ArchiveQuickLookSummary: Sendable, Equatable {
         self.totalEntryCount = totalEntryCount
         self.uncompressedSize = uncompressedSize
         self.compressedSize = compressedSize
+        self.archiveFileSize = archiveFileSize
         self.compressionRatioPercentage = compressionRatioPercentage
         self.entries = entries
         self.truncatedCount = truncatedCount
@@ -128,6 +131,7 @@ public enum ArchiveQuickLookSummaryBuilder {
             totalEntryCount: stats.totalEntryCount,
             uncompressedSize: stats.uncompressedSize,
             compressedSize: stats.compressedSize,
+            archiveFileSize: archiveFileSize,
             compressionRatioPercentage: stats.compressionRatioPercentage,
             entries: displayed,
             truncatedCount: overflow,
@@ -539,5 +543,144 @@ enum InProcessZipReader {
             value |= UInt64(data[offset + idx]) << (8 * idx)
         }
         return value
+    }
+}
+
+/// Hierarchical node built from flattened `QuickLookEntry` items for expandable Quick Look previews.
+public struct QuickLookTreeNode: Sendable, Equatable, Identifiable {
+    public var id: String { path }
+    public let path: String
+    public let name: String
+    public let isDirectory: Bool
+    public let uncompressedSize: UInt64
+    public let isEncrypted: Bool
+    public let children: [QuickLookTreeNode]
+
+    public var hasChildren: Bool { !children.isEmpty }
+
+    public init(
+        path: String,
+        name: String,
+        isDirectory: Bool,
+        uncompressedSize: UInt64,
+        isEncrypted: Bool,
+        children: [QuickLookTreeNode] = []
+    ) {
+        self.path = path
+        self.name = name
+        self.isDirectory = isDirectory
+        self.uncompressedSize = uncompressedSize
+        self.isEncrypted = isEncrypted
+        self.children = children
+    }
+}
+
+/// Flattened visible row produced from a `QuickLookTreeNode` hierarchy and an expanded path set.
+public struct QuickLookVisibleRow: Sendable, Equatable, Identifiable {
+    public var id: String { node.path }
+    public let node: QuickLookTreeNode
+    public let depth: Int
+
+    public init(node: QuickLookTreeNode, depth: Int) {
+        self.node = node
+        self.depth = depth
+    }
+}
+
+/// Builds a sorted folder-first tree and visible row list from `QuickLookEntry` items.
+public enum QuickLookTreeBuilder {
+    private final class MutableNode {
+        let path: String
+        let name: String
+        var isDirectory: Bool
+        var uncompressedSize: UInt64
+        var isEncrypted: Bool
+        var children: [String: MutableNode] = [:]
+
+        init(path: String, name: String, isDirectory: Bool, uncompressedSize: UInt64, isEncrypted: Bool) {
+            self.path = path
+            self.name = name
+            self.isDirectory = isDirectory
+            self.uncompressedSize = uncompressedSize
+            self.isEncrypted = isEncrypted
+        }
+
+        func freeze() -> QuickLookTreeNode {
+            let sortedChildren = children.values
+                .map { $0.freeze() }
+                .sorted { lhs, rhs in
+                    if lhs.isDirectory != rhs.isDirectory {
+                        return lhs.isDirectory && !rhs.isDirectory
+                    }
+                    return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+                }
+            return QuickLookTreeNode(
+                path: path,
+                name: name,
+                isDirectory: isDirectory || !sortedChildren.isEmpty,
+                uncompressedSize: uncompressedSize,
+                isEncrypted: isEncrypted,
+                children: sortedChildren
+            )
+        }
+    }
+
+    public static func build(from entries: [QuickLookEntry]) -> [QuickLookTreeNode] {
+        let root = MutableNode(path: "", name: "", isDirectory: true, uncompressedSize: 0, isEncrypted: false)
+
+        for entry in entries {
+            let components = entry.path
+                .split(separator: "/", omittingEmptySubsequences: true)
+                .map(String.init)
+            guard !components.isEmpty else { continue }
+
+            var current = root
+            var currentPath = ""
+            for (index, component) in components.enumerated() {
+                currentPath = currentPath.isEmpty ? component : "\(currentPath)/\(component)"
+                let isLast = index == components.count - 1
+                if let existing = current.children[component] {
+                    if isLast {
+                        existing.isDirectory = existing.isDirectory || entry.isDirectory
+                        existing.uncompressedSize = entry.uncompressedSize
+                        existing.isEncrypted = existing.isEncrypted || entry.isEncrypted
+                    } else {
+                        existing.isDirectory = true
+                    }
+                    current = existing
+                } else {
+                    let node = MutableNode(
+                        path: currentPath,
+                        name: component,
+                        isDirectory: isLast ? entry.isDirectory : true,
+                        uncompressedSize: isLast ? entry.uncompressedSize : 0,
+                        isEncrypted: isLast ? entry.isEncrypted : false
+                    )
+                    current.children[component] = node
+                    current = node
+                }
+            }
+        }
+
+        return root.freeze().children
+    }
+
+    public static func visibleRows(
+        from roots: [QuickLookTreeNode],
+        expandedPaths: Set<String>
+    ) -> [QuickLookVisibleRow] {
+        var rows: [QuickLookVisibleRow] = []
+
+        func append(_ nodes: [QuickLookTreeNode], depth: Int) {
+            for node in nodes {
+                rows.append(QuickLookVisibleRow(node: node, depth: depth))
+                if node.isDirectory, expandedPaths.contains(node.path), !node.children.isEmpty {
+                    append(node.children, depth: depth + 1)
+                }
+            }
+        }
+
+        append(roots, depth: 0)
+        return rows
     }
 }

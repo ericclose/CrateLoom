@@ -807,4 +807,32 @@ struct ArchiveQuickLookSummaryTests {
             #expect(!FileManager.default.fileExists(atPath: outDir.appendingPathComponent("rom/99-large-blob.bin").path))
         }
     }
+
+    @Test("Builds sorted folder-first Quick Look tree and expands visible rows")
+    func buildsQuickLookEntryTreeAndVisibleRows() {
+        let entries = [
+            QuickLookEntry(path: "z-file.txt", name: "z-file.txt", isDirectory: false, uncompressedSize: 120, isEncrypted: false),
+            QuickLookEntry(path: "docs/guide/intro.md", name: "intro.md", isDirectory: false, uncompressedSize: 450, isEncrypted: true),
+            QuickLookEntry(path: "a-file.txt", name: "a-file.txt", isDirectory: false, uncompressedSize: 80, isEncrypted: false),
+            QuickLookEntry(path: "assets", name: "assets", isDirectory: true, uncompressedSize: 0, isEncrypted: false),
+        ]
+
+        let tree = QuickLookTreeBuilder.build(from: entries)
+        #expect(tree.map(\.name) == ["assets", "docs", "a-file.txt", "z-file.txt"])
+        #expect(tree[0].isDirectory == true)
+        #expect(tree[0].hasChildren == false)
+        #expect(tree[1].isDirectory == true)
+        #expect(tree[1].hasChildren == true)
+        #expect(tree[1].children.map(\.name) == ["guide"])
+        #expect(tree[1].children[0].children.map(\.name) == ["intro.md"])
+        #expect(tree[1].children[0].children[0].isEncrypted == true)
+
+        let collapsed = QuickLookTreeBuilder.visibleRows(from: tree, expandedPaths: [])
+        #expect(collapsed.map(\.node.path) == ["assets", "docs", "a-file.txt", "z-file.txt"])
+        #expect(collapsed.allSatisfy { $0.depth == 0 })
+
+        let expanded = QuickLookTreeBuilder.visibleRows(from: tree, expandedPaths: ["docs", "docs/guide"])
+        #expect(expanded.map(\.node.path) == ["assets", "docs", "docs/guide", "docs/guide/intro.md", "a-file.txt", "z-file.txt"])
+        #expect(expanded.map(\.depth) == [0, 0, 1, 2, 0, 0])
+    }
 }

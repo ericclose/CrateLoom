@@ -8,7 +8,7 @@ final class PreviewViewController: NSViewController, QLPreviewingController {
     private var hostingView: NSHostingView<QuickLookArchiveCardView>?
 
     override func loadView() {
-        view = NSView(frame: NSRect(x: 0, y: 0, width: 580, height: 500))
+        view = NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 500))
     }
 
     func preparePreviewOfFile(at url: URL) async throws {
@@ -22,7 +22,7 @@ final class PreviewViewController: NSViewController, QLPreviewingController {
         let engine = (try? ArchiveEngine.resolveSevenZipURL()).map { ArchiveEngine(sevenZipURL: $0) }
         let state = try await ArchiveQuickLookSummaryBuilder.inspect(archiveURL: url, engine: engine)
 
-        let cardView = QuickLookArchiveCardView(state: state)
+        let cardView = QuickLookArchiveCardView(previewID: UUID(), state: state)
         if let existing = hostingView {
             existing.rootView = cardView
         } else {
@@ -40,9 +40,9 @@ final class PreviewViewController: NSViewController, QLPreviewingController {
 
         switch state {
         case .loaded:
-            preferredContentSize = NSSize(width: 580, height: 500)
+            preferredContentSize = NSSize(width: 600, height: 500)
         case .lockedHeaderEncrypted, .openInAppFallback:
-            preferredContentSize = NSSize(width: 460, height: 260)
+            preferredContentSize = NSSize(width: 460, height: 270)
         }
     }
 }
@@ -50,48 +50,62 @@ final class PreviewViewController: NSViewController, QLPreviewingController {
 // MARK: - Quick Look Theme & System Icon Cache
 
 private enum QuickLookTheme {
-    static let brandPrimaryNSColor = NSColor(name: nil) { appearance in
-        if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
-            return NSColor(srgbRed: 0.52, green: 0.58, blue: 1.0, alpha: 1.0)
-        }
-        return NSColor(srgbRed: 0.31, green: 0.35, blue: 0.90, alpha: 1.0)
+    private static func adaptiveColor(light: NSColor, dark: NSColor) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
+                return dark
+            }
+            return light
+        })
     }
 
-    static var brandPrimary: Color { Color(nsColor: brandPrimaryNSColor) }
-    static let brandGradient = LinearGradient(
-        colors: [
-            Color(red: 0.31, green: 0.35, blue: 0.90),
-            Color(red: 0.44, green: 0.38, blue: 0.95),
-        ],
-        startPoint: .topLeading,
-        endPoint: .bottomTrailing
-    )
+    static var brandPrimary: Color {
+        adaptiveColor(
+            light: NSColor(srgbRed: 0.31, green: 0.35, blue: 0.90, alpha: 1.0),
+            dark: NSColor(srgbRed: 0.52, green: 0.58, blue: 1.0, alpha: 1.0)
+        )
+    }
+
+    static var brandGradient: LinearGradient {
+        LinearGradient(
+            colors: [
+                Color(red: 0.36, green: 0.39, blue: 0.96),
+                Color(red: 0.56, green: 0.42, blue: 0.98),
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
     static var brandTint: Color { brandPrimary.opacity(0.14) }
 
-    static let canvasNSColor = NSColor(name: nil) { appearance in
-        if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
-            return NSColor(srgbRed: 0.095, green: 0.100, blue: 0.122, alpha: 1.0)
-        }
-        return NSColor(srgbRed: 0.955, green: 0.960, blue: 0.978, alpha: 1.0)
+    static var headerBackground: Color {
+        adaptiveColor(
+            light: NSColor(srgbRed: 0.962, green: 0.965, blue: 0.984, alpha: 1.0),
+            dark: NSColor(srgbRed: 0.125, green: 0.130, blue: 0.158, alpha: 1.0)
+        )
     }
 
-    static let cardNSColor = NSColor(name: nil) { appearance in
-        if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
-            return NSColor(srgbRed: 0.138, green: 0.145, blue: 0.178, alpha: 1.0)
-        }
-        return NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
+    static var cardBackground: Color {
+        adaptiveColor(
+            light: NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0),
+            dark: NSColor(srgbRed: 0.105, green: 0.110, blue: 0.132, alpha: 1.0)
+        )
     }
 
-    static let cardBorderNSColor = NSColor(name: nil) { appearance in
-        if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
-            return NSColor.white.withAlphaComponent(0.09)
-        }
-        return NSColor.black.withAlphaComponent(0.075)
+    static var pillBackground: Color {
+        adaptiveColor(
+            light: NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.92),
+            dark: NSColor(srgbRed: 0.18, green: 0.19, blue: 0.23, alpha: 0.95)
+        )
     }
 
-    static var canvasBackground: Color { Color(nsColor: canvasNSColor) }
-    static var cardBackground: Color { Color(nsColor: cardNSColor) }
-    static var cardBorder: Color { Color(nsColor: cardBorderNSColor) }
+    static var dividerHairline: Color {
+        adaptiveColor(
+            light: NSColor.black.withAlphaComponent(0.08),
+            dark: NSColor.white.withAlphaComponent(0.09)
+        )
+    }
 }
 
 @MainActor
@@ -113,11 +127,11 @@ private final class QuickLookIconCache {
         self.genericIcon = generic
     }
 
-    func icon(for entry: QuickLookEntry) -> NSImage {
-        if entry.isDirectory {
+    func icon(for node: QuickLookTreeNode) -> NSImage {
+        if node.isDirectory {
             return folderIcon
         }
-        let ext = (entry.name as NSString).pathExtension.lowercased()
+        let ext = (node.name as NSString).pathExtension.lowercased()
         guard !ext.isEmpty else { return genericIcon }
         let key = ext as NSString
         if let cached = extensionCache.object(forKey: key) {
@@ -131,10 +145,209 @@ private final class QuickLookIconCache {
     }
 }
 
-// MARK: - Quick Look Modern Card View
+// MARK: - Custom Vector Format Badge Icon
+
+private struct QuickLookFormatBadgeIcon: View {
+    let format: ArchiveFormat
+    var size: CGFloat = 46
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    private struct Descriptor {
+        let label: String
+        let colors: [Color]
+    }
+
+    private var descriptor: Descriptor {
+        switch format {
+        case .zip:
+            return Descriptor(
+                label: "ZIP",
+                colors: [Color(red: 0.36, green: 0.39, blue: 0.96), Color(red: 0.56, green: 0.42, blue: 0.98)]
+            )
+        case .sevenZip:
+            return Descriptor(
+                label: "7Z",
+                colors: [Color(red: 0.24, green: 0.52, blue: 0.96), Color(red: 0.35, green: 0.67, blue: 0.98)]
+            )
+        case .tar:
+            return Descriptor(
+                label: "TAR",
+                colors: [Color(red: 0.92, green: 0.55, blue: 0.20), Color(red: 0.96, green: 0.70, blue: 0.26)]
+            )
+        case .tarGz:
+            return Descriptor(
+                label: "TGZ",
+                colors: [Color(red: 0.92, green: 0.55, blue: 0.20), Color(red: 0.96, green: 0.70, blue: 0.26)]
+            )
+        case .tarBz2:
+            return Descriptor(
+                label: "TBZ2",
+                colors: [Color(red: 0.92, green: 0.55, blue: 0.20), Color(red: 0.96, green: 0.70, blue: 0.26)]
+            )
+        case .tarXz:
+            return Descriptor(
+                label: "TXZ",
+                colors: [Color(red: 0.92, green: 0.55, blue: 0.20), Color(red: 0.96, green: 0.70, blue: 0.26)]
+            )
+        case .tarZst:
+            return Descriptor(
+                label: "TZST",
+                colors: [Color(red: 0.92, green: 0.55, blue: 0.20), Color(red: 0.96, green: 0.70, blue: 0.26)]
+            )
+        case .rar:
+            return Descriptor(
+                label: "RAR",
+                colors: [Color(red: 0.84, green: 0.30, blue: 0.55), Color(red: 0.64, green: 0.35, blue: 0.92)]
+            )
+        case .dmg:
+            return Descriptor(
+                label: "DMG",
+                colors: [Color(red: 0.36, green: 0.43, blue: 0.58), Color(red: 0.48, green: 0.55, blue: 0.72)]
+            )
+        case .iso:
+            return Descriptor(
+                label: "ISO",
+                colors: [Color(red: 0.36, green: 0.43, blue: 0.58), Color(red: 0.48, green: 0.55, blue: 0.72)]
+            )
+        case .splitVolume:
+            return Descriptor(
+                label: "001",
+                colors: [Color(red: 0.20, green: 0.62, blue: 0.68), Color(red: 0.32, green: 0.74, blue: 0.78)]
+            )
+        default:
+            return Descriptor(
+                label: format.rawValue.uppercased(),
+                colors: [Color(red: 0.20, green: 0.62, blue: 0.68), Color(red: 0.32, green: 0.74, blue: 0.78)]
+            )
+        }
+    }
+
+    var body: some View {
+        let badge = descriptor
+        let headerGradient = LinearGradient(colors: badge.colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+        let width = size * 0.84
+        let height = size
+        let cornerRadius = size * 0.16
+        let foldSize = size * 0.24
+        let labelFontSize = badge.label.count >= 4 ? size * 0.18 : size * 0.23
+
+        ZStack(alignment: .topTrailing) {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .fill(colorScheme == .dark ? Color(red: 0.18, green: 0.19, blue: 0.23) : Color(red: 0.96, green: 0.97, blue: 0.99))
+                .overlay(alignment: .top) {
+                    VStack(spacing: 0) {
+                        headerGradient
+                            .frame(height: height * 0.46)
+                        Spacer(minLength: 0)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                }
+                .overlay(alignment: .bottom) {
+                    Text(badge.label)
+                        .font(.system(size: labelFontSize, weight: .bold, design: .rounded))
+                        .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.92) : Color(red: 0.16, green: 0.18, blue: 0.24))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
+                        .padding(.horizontal, size * 0.08)
+                        .padding(.bottom, height * 0.14)
+                }
+                .overlay(
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .strokeBorder(
+                            colorScheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.08),
+                            lineWidth: max(0.75, size * 0.015)
+                        )
+                )
+                .mask {
+                    FoldedCornerDocumentShape(cornerRadius: cornerRadius, foldSize: foldSize)
+                }
+
+            Path { path in
+                path.move(to: CGPoint(x: 0, y: 0))
+                path.addLine(to: CGPoint(x: 0, y: foldSize))
+                path.addLine(to: CGPoint(x: foldSize, y: foldSize))
+                path.closeSubpath()
+            }
+            .fill(Color.white.opacity(colorScheme == .dark ? 0.24 : 0.45))
+            .frame(width: foldSize, height: foldSize)
+        }
+        .frame(width: width, height: height)
+        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.32 : 0.10), radius: size * 0.08, x: 0, y: size * 0.04)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct FoldedCornerDocumentShape: Shape {
+    let cornerRadius: CGFloat
+    let foldSize: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let r = min(cornerRadius, min(rect.width, rect.height) * 0.25)
+        let f = min(foldSize, min(rect.width, rect.height) * 0.35)
+
+        path.move(to: CGPoint(x: rect.minX + r, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX - f, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + f))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - r))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.maxX - r, y: rect.maxY),
+            control: CGPoint(x: rect.maxX, y: rect.maxY)
+        )
+        path.addLine(to: CGPoint(x: rect.minX + r, y: rect.maxY))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.minX, y: rect.maxY - r),
+            control: CGPoint(x: rect.minX, y: rect.maxY)
+        )
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + r))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.minX + r, y: rect.minY),
+            control: CGPoint(x: rect.minX, y: rect.minY)
+        )
+        path.closeSubpath()
+        return path
+    }
+}
+
+// MARK: - Quick Look Archive Card View
 
 private struct QuickLookArchiveCardView: View {
+    let previewID: UUID
     let state: ArchiveQuickLookPreviewState
+
+    var body: some View {
+        switch state {
+        case .loaded(let summary):
+            QuickLookLoadedArchiveView(summary: summary)
+                .id(previewID)
+        case .lockedHeaderEncrypted(let archiveName, let format, let archiveFileSize):
+            QuickLookPlaceholderView(
+                archiveName: archiveName,
+                format: format,
+                archiveFileSize: archiveFileSize,
+                badgeIcon: "lock.fill",
+                badgeTint: .orange,
+                message: LocalizedStringKey("Encrypted Archive — Open in CrateLoom to unlock")
+            )
+        case .openInAppFallback(let archiveName, let format, let archiveFileSize, let reason):
+            QuickLookPlaceholderView(
+                archiveName: archiveName,
+                format: format,
+                archiveFileSize: archiveFileSize,
+                badgeIcon: nil,
+                badgeTint: nil,
+                message: LocalizedStringKey(reason)
+            )
+        }
+    }
+}
+
+private struct QuickLookLoadedArchiveView: View {
+    let summary: ArchiveQuickLookSummary
+
+    @State private var expandedPaths: Set<String> = []
+    private let rootNodes: [QuickLookTreeNode]
 
     private static let byteFormatter: ByteCountFormatter = {
         let formatter = ByteCountFormatter()
@@ -142,261 +355,172 @@ private struct QuickLookArchiveCardView: View {
         return formatter
     }()
 
+    init(summary: ArchiveQuickLookSummary) {
+        self.summary = summary
+        self.rootNodes = QuickLookTreeBuilder.build(from: summary.entries)
+    }
+
     var body: some View {
-        switch state {
-        case .loaded(let summary):
-            loadedView(summary)
-        case .lockedHeaderEncrypted(let archiveName, let format, let archiveFileSize):
-            placeholderView(
-                icon: "lock.shield.fill",
-                iconTint: .orange,
-                archiveName: archiveName,
-                format: format,
-                archiveFileSize: archiveFileSize,
-                message: LocalizedStringKey("Encrypted Archive — Open in CrateLoom to unlock")
-            )
-        case .openInAppFallback(let archiveName, let format, let archiveFileSize, let reason):
-            placeholderView(
-                icon: "archivebox.fill",
-                iconTint: nil,
-                archiveName: archiveName,
-                format: format,
-                archiveFileSize: archiveFileSize,
-                message: LocalizedStringKey(reason)
-            )
-        }
-    }
+        let visibleRows = QuickLookTreeBuilder.visibleRows(from: rootNodes, expandedPaths: expandedPaths)
 
-    private func placeholderView(
-        icon: String,
-        iconTint: Color?,
-        archiveName: String,
-        format: ArchiveFormat,
-        archiveFileSize: UInt64?,
-        message: LocalizedStringKey
-    ) -> some View {
-        ZStack {
-            QuickLookTheme.canvasBackground.ignoresSafeArea()
+        VStack(spacing: 0) {
+            headerBar
 
-            VStack(spacing: 14) {
-                ZStack {
-                    if let iconTint {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(iconTint.opacity(0.16))
-                        Image(systemName: icon)
-                            .font(.system(size: 28, weight: .semibold))
-                            .foregroundStyle(iconTint)
-                    } else {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(QuickLookTheme.brandGradient)
-                        Image(systemName: icon)
-                            .font(.system(size: 28, weight: .semibold))
-                            .foregroundStyle(.white)
-                    }
-                }
-                .frame(width: 56, height: 56)
-                .accessibilityHidden(true)
+            QuickLookTheme.dividerHairline
+                .frame(height: 1)
 
-                VStack(spacing: 6) {
-                    Text(archiveName)
-                        .font(.headline)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+            columnHeaderBar
 
-                    HStack(spacing: 6) {
-                        formatBadge(format.rawValue.uppercased())
-                        if let archiveFileSize {
-                            Text(Self.byteFormatter.string(fromByteCount: Int64(clamping: archiveFileSize)))
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
+            QuickLookTheme.dividerHairline
+                .frame(height: 0.75)
 
-                Text(message)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(24)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .cardChrome()
-            .padding(18)
-        }
-    }
-
-    private func loadedView(_ summary: ArchiveQuickLookSummary) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            // Header card
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(QuickLookTheme.brandGradient)
-                    Image(systemName: "archivebox.fill")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(.white)
-                }
-                .frame(width: 38, height: 38)
-                .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(summary.archiveName)
-                        .font(.headline)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-
-                    HStack(spacing: 6) {
-                        formatBadge(summary.format.rawValue.uppercased())
-                        if !summary.isEditable {
-                            statusPill("Read-Only", systemImage: "lock.fill", color: .orange)
-                        }
-                        if summary.hasEncryptedEntries {
-                            statusPill("Encrypted", systemImage: "key.fill", color: QuickLookTheme.brandPrimary)
-                        }
-                        if summary.isPartialPreview {
-                            statusPill("Partial Preview", systemImage: "bolt.horizontal.fill", color: QuickLookTheme.brandPrimary)
-                        }
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(12)
-            .cardChrome()
-
-            // Metric summary cards
-            HStack(spacing: 10) {
-                metricCard(
-                    label: "Entries",
-                    value: String(localized: "\(summary.totalEntryCount) (\(summary.fileCount) files, \(summary.folderCount) folders)")
-                )
-                metricCard(
-                    label: "Uncompressed",
-                    value: Self.byteFormatter.string(fromByteCount: Int64(clamping: summary.uncompressedSize))
-                )
-                metricCard(
-                    label: "Compressed",
-                    value: compressedSummary(for: summary)
-                )
-            }
-
-            // Entries list card
-            VStack(spacing: 0) {
-                if summary.entries.isEmpty {
-                    VStack(spacing: 10) {
-                        ZStack {
-                            Circle()
-                                .fill(QuickLookTheme.brandTint)
-                                .frame(width: 44, height: 44)
-                            Image(systemName: "archivebox")
-                                .font(.title3)
-                                .foregroundStyle(QuickLookTheme.brandPrimary)
-                        }
-                        .accessibilityHidden(true)
-                        Text("This Archive contains no Entries.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(20)
-                } else {
-                    ScrollView {
-                        LazyVStack(spacing: 0) {
-                            ForEach(Array(summary.entries.enumerated()), id: \.element.id) { index, entry in
-                                if index > 0 {
-                                    Divider()
-                                        .padding(.leading, 38)
+            if visibleRows.isEmpty {
+                emptyStateView
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(visibleRows) { row in
+                            QuickLookTreeRowView(
+                                row: row,
+                                isExpanded: expandedPaths.contains(row.node.path),
+                                formattedSize: row.node.isDirectory
+                                    ? "—"
+                                    : Self.byteFormatter.string(fromByteCount: Int64(clamping: row.node.uncompressedSize)),
+                                onToggleExpand: {
+                                    toggleExpansion(for: row.node)
                                 }
-                                HStack(spacing: 8) {
-                                    Image(nsImage: QuickLookIconCache.shared.icon(for: entry))
-                                        .resizable()
-                                        .interpolation(.high)
-                                        .aspectRatio(contentMode: .fit)
-                                        .frame(width: 16, height: 16)
-                                        .accessibilityHidden(true)
-
-                                    Text(entry.path)
-                                        .font(.callout)
-                                        .lineLimit(1)
-                                        .truncationMode(.middle)
-
-                                    if entry.isEncrypted {
-                                        Image(systemName: "lock.fill")
-                                            .font(.caption2)
-                                            .foregroundStyle(.orange)
-                                            .accessibilityLabel(Text("Encrypted"))
-                                    }
-
-                                    Spacer(minLength: 8)
-
-                                    Text(entry.isDirectory ? "—" : Self.byteFormatter.string(fromByteCount: Int64(clamping: entry.uncompressedSize)))
-                                        .font(.caption.monospacedDigit())
-                                        .foregroundStyle(entry.isDirectory ? .tertiary : .secondary)
-                                }
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .accessibilityElement(children: .combine)
-                            }
+                            )
                         }
                     }
-                    .frame(minHeight: 160, maxHeight: .infinity)
+                    .padding(.vertical, 4)
                 }
-
-                if summary.isPartialPreview || summary.truncatedCount > 0 {
-                    Divider()
-                    HStack(spacing: 6) {
-                        Image(systemName: "ellipsis.circle.fill")
-                            .font(.caption)
-                            .foregroundStyle(QuickLookTheme.brandPrimary)
-                            .accessibilityHidden(true)
-                        if summary.isPartialPreview {
-                            Text("Partial preview — Open in CrateLoom to browse all Entries.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        } else {
-                            Text("and \(summary.truncatedCount) more Entries. Open in CrateLoom to browse all.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(QuickLookTheme.brandTint.opacity(0.6))
-                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(QuickLookTheme.cardBackground)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .cardChrome()
+
+            QuickLookTheme.dividerHairline
+                .frame(height: 0.75)
+
+            footerBar
         }
-        .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(QuickLookTheme.canvasBackground)
+        .background(QuickLookTheme.cardBackground)
     }
 
-    private func metricCard(label: LocalizedStringKey, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(label)
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(.secondary)
-            Text(value)
-                .font(.caption.weight(.semibold).monospacedDigit())
-                .lineLimit(1)
-                .truncationMode(.tail)
+    private var headerBar: some View {
+        HStack(spacing: 14) {
+            QuickLookFormatBadgeIcon(format: summary.format, size: 46)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(summary.archiveName)
+                    .font(.headline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+
+                HStack(spacing: 6) {
+                    Text(headerSubtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+
+                    if summary.hasEncryptedEntries {
+                        statusPill("Encrypted", systemImage: "lock.fill", color: .orange)
+                    }
+                    if summary.isPartialPreview {
+                        statusPill("Partial", systemImage: "bolt.horizontal.fill", color: QuickLookTheme.brandPrimary)
+                    }
+                }
+            }
+
+            Spacer(minLength: 12)
+
+            crateLoomPreviewBadge
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .cardChrome(cornerRadius: 10)
-        .accessibilityElement(children: .combine)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .background(QuickLookTheme.headerBackground)
     }
 
-    private func formatBadge(_ text: String) -> some View {
-        Text(text)
-            .font(.caption2.monospaced().weight(.semibold))
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(QuickLookTheme.brandTint, in: Capsule())
-            .foregroundStyle(QuickLookTheme.brandPrimary)
+    private var columnHeaderBar: some View {
+        HStack(spacing: 8) {
+            Text("Name")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .padding(.leading, 40)
+
+            Spacer(minLength: 8)
+
+            Text("Size")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 7)
+        .background(QuickLookTheme.cardBackground)
+    }
+
+    private var emptyStateView: some View {
+        VStack(spacing: 10) {
+            ZStack {
+                Circle()
+                    .fill(QuickLookTheme.brandTint)
+                    .frame(width: 44, height: 44)
+                Image(systemName: "archivebox")
+                    .font(.title3)
+                    .foregroundStyle(QuickLookTheme.brandPrimary)
+            }
+            .accessibilityHidden(true)
+
+            Text("This Archive contains no Entries.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(QuickLookTheme.cardBackground)
+    }
+
+    private var footerBar: some View {
+        HStack(spacing: 8) {
+            Text(footerText)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+
+            Spacer(minLength: 8)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 9)
+        .background(QuickLookTheme.headerBackground)
+    }
+
+    private var headerSubtitle: String {
+        let formatLabel = displayFormatName(for: summary.format)
+        let displaySize = summary.archiveFileSize ?? summary.compressedSize ?? summary.uncompressedSize
+        let sizeText = Self.byteFormatter.string(fromByteCount: Int64(clamping: displaySize))
+        return "\(formatLabel) · \(sizeText)"
+    }
+
+    private var footerText: String {
+        let countLabel = summary.totalEntryCount == 1
+            ? String(localized: "1 item")
+            : String(localized: "\(summary.totalEntryCount) items")
+        if summary.isPartialPreview {
+            return String(localized: "\(countLabel) · Partial Read-Only Preview")
+        }
+        if summary.truncatedCount > 0 {
+            return String(localized: "\(countLabel) · Showing first \(summary.entries.count) · Read-Only Preview")
+        }
+        return String(localized: "\(countLabel) · Read-Only Preview")
+    }
+
+    private func toggleExpansion(for node: QuickLookTreeNode) {
+        guard node.isDirectory, node.hasChildren else { return }
+        if expandedPaths.contains(node.path) {
+            expandedPaths.remove(node.path)
+        } else {
+            expandedPaths.insert(node.path)
+        }
     }
 
     private func statusPill(_ text: LocalizedStringKey, systemImage: String, color: Color) -> some View {
@@ -407,34 +531,215 @@ private struct QuickLookArchiveCardView: View {
             Text(text)
                 .font(.caption2.weight(.medium))
         }
-        .padding(.horizontal, 7)
+        .padding(.horizontal, 6)
         .padding(.vertical, 2)
         .background(color.opacity(0.14), in: Capsule())
         .foregroundStyle(color)
         .accessibilityElement(children: .combine)
     }
+}
 
-    private func compressedSummary(for summary: ArchiveQuickLookSummary) -> String {
-        guard let compressed = summary.compressedSize else { return "—" }
-        let formatted = Self.byteFormatter.string(fromByteCount: Int64(clamping: compressed))
-        if let ratio = summary.compressionRatioPercentage {
-            return "\(formatted) (\(ratio)%)"
+private struct QuickLookTreeRowView: View {
+    let row: QuickLookVisibleRow
+    let isExpanded: Bool
+    let formattedSize: String
+    let onToggleExpand: () -> Void
+
+    private var isExpandableFolder: Bool {
+        row.node.isDirectory && row.node.hasChildren
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if isExpandableFolder {
+                Button(action: onToggleExpand) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                        .frame(width: 16, height: 16)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHidden(true)
+            } else {
+                Spacer()
+                    .frame(width: 16)
+            }
+
+            Image(nsImage: QuickLookIconCache.shared.icon(for: row.node))
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 18, height: 18)
+                .accessibilityHidden(true)
+
+            Text(row.node.name)
+                .font(.callout)
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+
+            if row.node.isEncrypted {
+                Image(systemName: "lock.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+                    .accessibilityLabel(Text("Encrypted"))
+            }
+
+            Spacer(minLength: 10)
+
+            Text(formattedSize)
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(row.node.isDirectory ? .tertiary : .secondary)
         }
-        return formatted
+        .padding(.leading, 18 + CGFloat(min(row.depth, 10)) * 18)
+        .padding(.trailing, 18)
+        .padding(.vertical, 7)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if isExpandableFolder {
+                onToggleExpand()
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isExpandableFolder ? .isButton : [])
+        .accessibilityValue(isExpandableFolder ? (isExpanded ? Text("Expanded") : Text("Collapsed")) : Text(""))
+        .accessibilityAction {
+            if isExpandableFolder {
+                onToggleExpand()
+            }
+        }
     }
 }
 
-private extension View {
-    func cardChrome(cornerRadius: CGFloat = 12) -> some View {
-        self
-            .background(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(QuickLookTheme.cardBackground)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(QuickLookTheme.cardBorder, lineWidth: 1)
-            )
-            .shadow(color: Color.black.opacity(0.035), radius: 5, x: 0, y: 2)
+private struct QuickLookPlaceholderView: View {
+    let archiveName: String
+    let format: ArchiveFormat
+    let archiveFileSize: UInt64?
+    let badgeIcon: String?
+    let badgeTint: Color?
+    let message: LocalizedStringKey
+
+    private static let byteFormatter: ByteCountFormatter = {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        return formatter
+    }()
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Spacer(minLength: 0)
+                crateLoomPreviewBadge
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 14)
+
+            VStack(spacing: 12) {
+                ZStack(alignment: .bottomTrailing) {
+                    QuickLookFormatBadgeIcon(format: format, size: 60)
+
+                    if let badgeIcon, let badgeTint {
+                        Image(systemName: badgeIcon)
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(5)
+                            .background(badgeTint, in: Circle())
+                            .offset(x: 4, y: 4)
+                            .accessibilityHidden(true)
+                    }
+                }
+
+                VStack(spacing: 4) {
+                    Text(archiveName)
+                        .font(.headline.weight(.semibold))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+
+                    Text(subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+
+                Text(message)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 2)
+            }
+            .padding(.horizontal, 24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            QuickLookTheme.dividerHairline
+                .frame(height: 0.75)
+
+            HStack {
+                Text("Read-Only Preview")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 9)
+            .background(QuickLookTheme.headerBackground)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(QuickLookTheme.cardBackground)
+    }
+
+    private var subtitle: String {
+        let formatLabel = displayFormatName(for: format)
+        if let archiveFileSize {
+            let sizeText = Self.byteFormatter.string(fromByteCount: Int64(clamping: archiveFileSize))
+            return "\(formatLabel) · \(sizeText)"
+        }
+        return formatLabel
+    }
+}
+
+private var crateLoomPreviewBadge: some View {
+    HStack(spacing: 8) {
+        ZStack {
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(QuickLookTheme.brandGradient)
+            Image(systemName: "archivebox.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white)
+        }
+        .frame(width: 26, height: 26)
+        .accessibilityHidden(true)
+
+        VStack(alignment: .leading, spacing: 1) {
+            Text("CrateLoom")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.primary)
+            Text("Preview")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1)
+                .background(QuickLookTheme.pillBackground, in: Capsule())
+        }
+    }
+    .accessibilityElement(children: .combine)
+    .accessibilityLabel(Text("CrateLoom Preview"))
+}
+
+private func displayFormatName(for format: ArchiveFormat) -> String {
+    switch format {
+    case .zip: return "ZIP"
+    case .sevenZip: return "7-Zip"
+    case .tar: return "TAR"
+    case .tarGz: return "TAR.GZ"
+    case .tarBz2: return "TAR.BZ2"
+    case .tarXz: return "TAR.XZ"
+    case .tarZst: return "TAR.ZST"
+    case .rar: return "RAR"
+    case .dmg: return "DMG"
+    case .iso: return "ISO"
+    case .splitVolume: return "Split Archive"
+    default: return format.rawValue.uppercased()
     }
 }
