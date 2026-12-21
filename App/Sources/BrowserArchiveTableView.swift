@@ -402,10 +402,19 @@ private struct ArchiveEntriesNSTableView: NSViewRepresentable {
                 return true
             }
 
-            // Return or Cmd+Down -> Open single selected Entry
-            if (event.keyCode == 36 || event.keyCode == 76) && modifiers.isEmpty
-                || (event.keyCode == 125 && modifiers == .command)
-            {
+            // Return or Cmd+Down -> Open single selected Entry, or Extract All when Return is pressed with no selection
+            if (event.keyCode == 36 || event.keyCode == 76) && modifiers.isEmpty {
+                if openSingleSelectedEntry() {
+                    return true
+                }
+                if parent.selection.isEmpty && !parent.viewModel.isBusy && !parent.contents.rootEntries.isEmpty {
+                    parent.viewModel.presentExtractAllPanel()
+                    return true
+                }
+                return false
+            }
+
+            if event.keyCode == 125 && modifiers == .command {
                 return openSingleSelectedEntry()
             }
 

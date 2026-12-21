@@ -111,7 +111,7 @@ struct ArchiveStatusBar: View {
             }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 6)
+        .padding(.vertical, 5)
         .background(.bar)
     }
 

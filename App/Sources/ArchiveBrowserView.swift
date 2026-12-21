@@ -444,11 +444,12 @@ struct ArchiveBrowserView: View {
 
             if let contents = viewModel.contents {
                 BrowserActionDock(
-                    mode: .archive(
-                        contents: contents,
-                        selection: archiveSelection,
+                    mode: .archive(BrowserActionDock.ArchiveConfiguration(
+                        isArchiveEmpty: contents.rootEntries.isEmpty,
+                        isEditable: contents.isEditable,
+                        hasSelection: !archiveSelection.isEmpty,
                         previewableEntry: viewModel.previewableEntry(for: archiveSelection),
-                        isBusy: viewModel.isBusy,
+                        isBusy: viewModel.isBusy || viewModel.isLoading,
                         onExtractAll: {
                             viewModel.presentExtractAllPanel()
                         },
@@ -464,14 +465,15 @@ struct ArchiveBrowserView: View {
                         onAddFiles: {
                             viewModel.presentAddFilesPanel(targetDirectory: viewModel.currentArchiveDirectoryPath)
                         }
-                    )
+                    ))
                 )
             } else {
                 BrowserActionDock(
-                    mode: .local(
-                        selectedItems: selectedLocalItems,
-                        selectedArchives: selectedLocalArchives,
-                        isBusy: viewModel.isBusy,
+                    mode: .local(BrowserActionDock.LocalConfiguration(
+                        hasSelection: !selectedLocalItems.isEmpty,
+                        areAllSelectedArchives: !selectedLocalItems.isEmpty
+                            && selectedLocalArchives.count == selectedLocalItems.count,
+                        isBusy: viewModel.isBusy || viewModel.isLoading,
                         onCompress: {
                             if selectedLocalItems.isEmpty {
                                 presentCompressPanel()
@@ -503,7 +505,7 @@ struct ArchiveBrowserView: View {
                                 archiveURLs: selectedLocalArchives.map(\.url)
                             )
                         }
-                    )
+                    ))
                 )
             }
 

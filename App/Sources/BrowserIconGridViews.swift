@@ -524,7 +524,14 @@ struct BrowserArchiveIconGridView: View {
                     return .handled
                 }
                 .onKeyPress(.return) {
-                    openSingleSelectedEntry()
+                    if openSingleSelectedEntry() == .handled {
+                        return .handled
+                    }
+                    if selection.isEmpty && !viewModel.isBusy && !contents.rootEntries.isEmpty {
+                        viewModel.presentExtractAllPanel()
+                        return .handled
+                    }
+                    return .ignored
                 }
                 .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow], phases: .down) { press in
                     if press.key == .downArrow && press.modifiers == .command {
