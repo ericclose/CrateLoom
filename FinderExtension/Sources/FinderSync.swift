@@ -3,6 +3,8 @@ import CrateLoomCore
 import FinderSync
 
 final class FinderSync: FIFinderSync {
+    private let externalStoragePreferences = FinderExternalStoragePreferenceStore.sharedForExtension()
+
     override init() {
         super.init()
         FIFinderSyncController.default().directoryURLs = [URL(fileURLWithPath: "/")]
@@ -13,7 +15,10 @@ final class FinderSync: FIFinderSync {
             return nil
         }
         let urls = selectedTargetURLs()
-        guard !urls.isEmpty else {
+        guard FinderExternalStoragePolicy.shouldShowContextMenu(
+            for: urls,
+            allowExternalStorage: externalStoragePreferences.isEnabled
+        ) else {
             return nil
         }
 

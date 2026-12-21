@@ -1,36 +1,7 @@
 import AppKit
 import CrateLoomCore
 import CrateLoomUI
-import FinderSync
 import SwiftUI
-
-@MainActor
-@Observable
-final class FinderExtensionStatus {
-    static let shared = FinderExtensionStatus()
-    private(set) var isEnabled: Bool = FIFinderSyncController.isExtensionEnabled
-    private var observer: NSObjectProtocol?
-
-    private init() {
-        observer = NotificationCenter.default.addObserver(
-            forName: NSApplication.didBecomeActiveNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in
-                self?.refresh()
-            }
-        }
-    }
-
-    func refresh() {
-        isEnabled = FIFinderSyncController.isExtensionEnabled
-    }
-
-    func openSystemSettings() {
-        FIFinderSyncController.showExtensionManagementInterface()
-    }
-}
 
 struct FinderOnboardingBanner: View {
     let onOpenSettings: () -> Void

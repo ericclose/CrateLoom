@@ -345,6 +345,7 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
             AppPreferences.appearanceMode: AppAppearanceMode.automatic.rawValue,
             AppPreferences.browserViewMode: BrowserViewMode.list.rawValue,
             AppPreferences.progressHUDKeepOnTop: true,
+            AppPreferences.finderContextMenusOnExternalStorage: true,
         ])
         AppAppearanceManager.shared.startObserving()
         PreviewCache.purgeStaleCaches()
