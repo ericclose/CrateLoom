@@ -669,28 +669,8 @@ private struct BrowserSheetsModifier: ViewModifier {
                     }
                 )
             }
-            .sheet(item: Binding(
-                get: { viewModel.passwordPrompt },
-                set: { newValue in
-                    if newValue == nil {
-                        viewModel.cancelPasswordPrompt()
-                    } else {
-                        viewModel.passwordPrompt = newValue
-                    }
-                }
-            )) { promptState in
-                PasswordPromptSheet(
-                    state: promptState,
-                    isSubmitting: false,
-                    onCancel: { viewModel.cancelPasswordPrompt() },
-                    onSubmit: { password in
-                        viewModel.submitPassword(password)
-                    }
-                )
-            }
-            .sheet(item: $viewModel.conflictPrompt) { conflictState in
-                ConflictResolutionSheet(state: conflictState)
-            }
+            .batchPasswordSheet(viewModel.passwordPromptCoordinator)
+            .batchConflictSheet(viewModel.conflictPromptCoordinator)
             .sheet(item: $viewModel.integrityReport) { report in
                 IntegrityTestReportSheet(report: report) {
                     viewModel.integrityReport = nil

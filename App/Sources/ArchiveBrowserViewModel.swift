@@ -3,49 +3,18 @@ import CrateLoomCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// AppKit dialog adapter bridging `ArchiveBrowserCoordinator` to `PasswordPromptSheet` and `NSAlert`.
+/// AppKit dialog adapter bridging `ArchiveBrowserCoordinator` to the shared cancellation-safe
+/// `BatchPasswordPromptCoordinator` and `NSAlert` for unapplied Edit Workspace confirmation.
 @MainActor
 private final class AppKitBrowserDialogAdapter: ArchiveBrowserDialogAdapter {
-    weak var viewModel: ArchiveBrowserViewModel?
-    private var pendingPasswordContinuation: CheckedContinuation<String?, Never>?
-    private var activePromptToken: UUID?
+    private let passwordCoordinator: BatchPasswordPromptCoordinator
 
-    func resolvePassword(_ password: String?, expectedToken: UUID? = nil) {
-        if let expectedToken, activePromptToken != expectedToken {
-            return
-        }
-        activePromptToken = nil
-        viewModel?.passwordPrompt = nil
-        guard let continuation = pendingPasswordContinuation else { return }
-        pendingPasswordContinuation = nil
-        continuation.resume(returning: password)
+    init(passwordCoordinator: BatchPasswordPromptCoordinator) {
+        self.passwordCoordinator = passwordCoordinator
     }
 
     func promptPassword(for archiveURL: URL, errorMessage: String?) async -> String? {
-        guard !Task.isCancelled, let viewModel else { return nil }
-        // Resolve any stale in-flight prompt before opening a new one so continuations never leak.
-        if pendingPasswordContinuation != nil {
-            resolvePassword(nil)
-        }
-        let token = UUID()
-        return await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                if Task.isCancelled {
-                    continuation.resume(returning: nil)
-                    return
-                }
-                activePromptToken = token
-                pendingPasswordContinuation = continuation
-                viewModel.passwordPrompt = PasswordPromptState(
-                    archiveURL: archiveURL,
-                    errorMessage: errorMessage
-                )
-            }
-        } onCancel: {
-            Task { @MainActor [weak self] in
-                self?.resolvePassword(nil, expectedToken: token)
-            }
-        }
+        await passwordCoordinator.prompt(for: archiveURL, errorMessage: errorMessage)
     }
 
     func confirmUnappliedEdits() async -> UnappliedEditsResolution {
@@ -78,29 +47,20 @@ final class ArchiveBrowserViewModel {
     private(set) var isLoading = false
     private(set) var isUnlocking = false
     var isBusy = false
-    var isOperationPaused = false
-    var operationPauseController = OperationPauseController()
     var busyLabel = ""
-    var operationProgress = OperationProgress(percentage: 0)
-    var operationStartDate: Date?
-    var operationThroughputEstimator = ThroughputEstimator(totalBytes: 0)
+    let operationRunner = BatchOperationRunner()
+    var operationSnapshot = BatchOperationSnapshot()
     private(set) var archiveFileSize: UInt64?
     private(set) var archiveModifiedDate: Date?
     private(set) var overallStatistics: ArchiveStatistics?
     private(set) var selectedEncoding: FilenameEncoding = .automatic
     private(set) var isSessionUnlocked = false
-    var pendingModifiedEdits: [TrackedEdit] = [] {
-        didSet {
-            if coordinator.pendingModifiedEdits != pendingModifiedEdits {
-                coordinator.pendingModifiedEdits = pendingModifiedEdits
-            }
-        }
-    }
+    private(set) var pendingModifiedEdits: [TrackedEdit] = []
     var previewURL: URL?
     var quickInfoEntry: ArchiveEntry?
     var pendingLargePreviewEntry: ArchiveEntry?
-    var passwordPrompt: PasswordPromptState?
-    var conflictPrompt: ConflictPromptState?
+    let passwordPromptCoordinator = BatchPasswordPromptCoordinator()
+    let conflictPromptCoordinator = BatchConflictPromptCoordinator()
     var integrityReport: IntegrityTestReport?
     var errorMessage: String?
     private(set) var searchFocusTrigger: UInt64 = 0
@@ -109,12 +69,17 @@ final class ArchiveBrowserViewModel {
     var isInspectorPresented = false
 
     let coordinator: ArchiveBrowserCoordinator
-    private let dialogAdapter: AppKitBrowserDialogAdapter
     var session: ArchiveSession?
     private(set) var sessionStack = NestedArchiveSessionStack()
     var activeOperationTask: Task<Void, Never>?
     private var localListingTask: Task<Void, Never>?
     private var lastSyncedContentsRevision: UInt64 = .max
+
+    var isOperationPaused: Bool { operationSnapshot.isPaused }
+    var operationPauseController: OperationPauseController { operationRunner.pauseController }
+    var operationProgress: OperationProgress { operationSnapshot.progress }
+    var operationStartDate: Date? { isBusy ? operationSnapshot.startDate : nil }
+    var operationThroughputEstimator: ThroughputEstimator { operationSnapshot.throughputEstimator }
 
     func focusSearchField() {
         searchFocusTrigger &+= 1
@@ -186,14 +151,12 @@ final class ArchiveBrowserViewModel {
             return ArchiveEngine(sevenZipURL: sevenZipURL, zstdURL: zstdURL)
         }
     ) {
-        let adapter = AppKitBrowserDialogAdapter()
-        self.dialogAdapter = adapter
+        let adapter = AppKitBrowserDialogAdapter(passwordCoordinator: passwordPromptCoordinator)
         self.coordinator = ArchiveBrowserCoordinator(
             engineProvider: engineProvider,
             dialogAdapter: adapter,
             wrongPasswordMessage: String(localized: "Incorrect password. Please try again.")
         )
-        adapter.viewModel = self
         self.coordinator.onStateChange = { [weak self] in
             self?.syncFromCoordinator()
         }
@@ -201,7 +164,8 @@ final class ArchiveBrowserViewModel {
             RecentArchivesStore.shared.record(url)
         }
         self.coordinator.onSessionReset = { [weak self] in
-            self?.cancelPasswordPrompt()
+            self?.passwordPromptCoordinator.resolve(nil)
+            self?.conflictPromptCoordinator.resolve(ConflictDecision(action: .skip, applyToAll: true))
             self?.previewURL = nil
         }
         self.coordinator.onWriteBackBusyChange = { [weak self] active in
@@ -467,7 +431,7 @@ final class ArchiveBrowserViewModel {
     }
 
     func requestUnlockForCurrentArchive() {
-        guard session != nil, !isBusy, !isUnlocking, passwordPrompt == nil else { return }
+        guard session != nil, !isBusy, !isUnlocking, passwordPromptCoordinator.promptState == nil else { return }
         Task {
             isUnlocking = true
             defer { isUnlocking = false }
@@ -479,14 +443,6 @@ final class ArchiveBrowserViewModel {
                 errorMessage = error.localizedDescription
             }
         }
-    }
-
-    func submitPassword(_ password: String) {
-        dialogAdapter.resolvePassword(password)
-    }
-
-    func cancelPasswordPrompt() {
-        dialogAdapter.resolvePassword(nil)
     }
 
     func reload(with encoding: FilenameEncoding) async {
@@ -569,25 +525,18 @@ final class ArchiveBrowserViewModel {
         }
 
         runBusyOperation(
-            label: String(localized: "Preparing Quick Look…"),
-            expectedBytes: expectedBytes
-        ) { [weak self] in
+            label: String(localized: "Preparing Quick Look…")
+        ) { [weak self] context in
             guard let self else { return }
-            let onProgress = self.makeProgressHandler()
-            do {
-                let extractedURL = try await self.coordinator.withActiveSessionUnlockRetry { session in
-                    try await session.extractForPreview(
-                        entry: entry,
-                        onProgress: onProgress
-                    )
-                }
-                guard !Task.isCancelled, let extractedURL else { return }
-                self.previewURL = extractedURL
-            } catch is CancellationError {
-                // Cancelled by user
-            } catch {
-                self.errorMessage = error.localizedDescription
+            let onProgress = context.beginAttempt(expectedBytes: expectedBytes)
+            let extractedURL = try await self.coordinator.withActiveSessionUnlockRetry { session in
+                try await session.extractForPreview(
+                    entry: entry,
+                    onProgress: onProgress
+                )
             }
+            guard !Task.isCancelled, let extractedURL else { return }
+            self.previewURL = extractedURL
         }
     }
 
@@ -596,31 +545,13 @@ final class ArchiveBrowserViewModel {
     func testCurrentArchive() {
         guard !isBusy, session != nil else { return }
         let expectedBytes = archiveFileSize ?? overallStatistics?.uncompressedSize ?? 0
-        runBusyOperation(label: String(localized: "Testing Archive Integrity…"), expectedBytes: expectedBytes) { [weak self] in
+        runBusyOperation(label: String(localized: "Testing Archive Integrity…")) { [weak self] context in
             guard let self else { return }
-            let onProgress = self.makeProgressHandler()
-            do {
-                if let result = try await self.coordinator.withActiveSessionUnlockRetry({ session in
-                    try await session.testIntegrity(onProgress: onProgress)
-                }) {
-                    self.integrityReport = IntegrityTestReport(results: [result])
-                }
-            } catch is CancellationError {
-                // Cancelled by user
-            } catch {
-                self.errorMessage = error.localizedDescription
-            }
-        }
-    }
-
-    func makeProgressHandler(tracksThroughput: Bool = true) -> @Sendable (OperationProgress) -> Void {
-        { [weak self] update in
-            Task { @MainActor in
-                if tracksThroughput {
-                    self?.updateOperationProgress(update)
-                } else {
-                    self?.operationProgress = update
-                }
+            let onProgress = context.beginAttempt(expectedBytes: expectedBytes)
+            if let result = try await self.coordinator.withActiveSessionUnlockRetry({ session in
+                try await session.testIntegrity(onProgress: onProgress)
+            }) {
+                self.integrityReport = IntegrityTestReport(results: [result])
             }
         }
     }
@@ -629,24 +560,16 @@ final class ArchiveBrowserViewModel {
 
     func toggleOperationPause() {
         guard isBusy else { return }
-        if isOperationPaused {
-            operationPauseController.resume()
-            isOperationPaused = false
-        } else {
-            operationPauseController.pause()
-            isOperationPaused = true
-        }
+        operationRunner.togglePause()
     }
 
     func cancelActiveOperation() {
-        operationPauseController.resumeAllForCancellation()
-        isOperationPaused = false
+        operationRunner.resumeForCancellation()
         activeOperationTask?.cancel()
     }
 
     func closeSession() {
-        operationPauseController.resumeAllForCancellation()
-        isOperationPaused = false
+        operationRunner.resumeForCancellation()
         activeOperationTask?.cancel()
         activeOperationTask = nil
         localListingTask?.cancel()

@@ -237,15 +237,20 @@ final class StandaloneUtilityWindowHost: NSObject, NSWindowDelegate {
     }
 }
 
-/// Coordinates async password prompts for batch standalone utility operations
-/// with structured task cancellation safety and one-shot continuation resolution.
+/// Coordinates async password prompts across the Unified File Browser and standalone
+/// utility operations with structured task cancellation safety and one-shot resolution.
 @MainActor
 @Observable
 final class BatchPasswordPromptCoordinator: BatchPasswordPrompter {
     var promptState: PasswordPromptState?
     private var pendingContinuation: CheckedContinuation<String?, Never>?
+    private var activePromptToken: UUID?
 
-    func resolve(_ password: String?) {
+    func resolve(_ password: String?, expectedToken: UUID? = nil) {
+        if let expectedToken, activePromptToken != expectedToken {
+            return
+        }
+        activePromptToken = nil
         promptState = nil
         guard let continuation = pendingContinuation else { return }
         pendingContinuation = nil
@@ -258,12 +263,17 @@ final class BatchPasswordPromptCoordinator: BatchPasswordPrompter {
 
     func prompt(for archiveURL: URL, errorMessage: String?) async -> String? {
         guard !Task.isCancelled else { return nil }
+        if pendingContinuation != nil {
+            resolve(nil)
+        }
+        let token = UUID()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 if Task.isCancelled {
                     continuation.resume(returning: nil)
                     return
                 }
+                activePromptToken = token
                 pendingContinuation = continuation
                 promptState = PasswordPromptState(
                     archiveURL: archiveURL,
@@ -271,22 +281,27 @@ final class BatchPasswordPromptCoordinator: BatchPasswordPrompter {
                 )
             }
         } onCancel: {
-            Task { @MainActor in
-                self.resolve(nil)
+            Task { @MainActor [weak self] in
+                self?.resolve(nil, expectedToken: token)
             }
         }
     }
 }
 
-/// Coordinates async file-conflict prompts for batch extraction with cancellation safety
-/// and one-shot continuation resolution.
+/// Coordinates async file-conflict prompts across the Unified File Browser and batch
+/// extraction with cancellation safety and one-shot continuation resolution.
 @MainActor
 @Observable
 final class BatchConflictPromptCoordinator {
     var conflictPrompt: ConflictPromptState?
     private var pendingContinuation: CheckedContinuation<ConflictDecision, Never>?
+    private var activePromptToken: UUID?
 
-    func resolve(_ decision: ConflictDecision) {
+    func resolve(_ decision: ConflictDecision, expectedToken: UUID? = nil) {
+        if let expectedToken, activePromptToken != expectedToken {
+            return
+        }
+        activePromptToken = nil
         conflictPrompt = nil
         guard let continuation = pendingContinuation else { return }
         pendingContinuation = nil
@@ -297,20 +312,25 @@ final class BatchConflictPromptCoordinator {
         guard !Task.isCancelled else {
             return ConflictDecision(action: .skip, applyToAll: true)
         }
+        if pendingContinuation != nil {
+            resolve(ConflictDecision(action: .skip, applyToAll: false))
+        }
+        let token = UUID()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 if Task.isCancelled {
                     continuation.resume(returning: ConflictDecision(action: .skip, applyToAll: true))
                     return
                 }
+                activePromptToken = token
                 pendingContinuation = continuation
                 conflictPrompt = ConflictPromptState(conflict: conflict) { [weak self] decision in
-                    self?.resolve(decision)
+                    self?.resolve(decision, expectedToken: token)
                 }
             }
         } onCancel: {
-            Task { @MainActor in
-                self.resolve(ConflictDecision(action: .skip, applyToAll: true))
+            Task { @MainActor [weak self] in
+                self?.resolve(ConflictDecision(action: .skip, applyToAll: true), expectedToken: token)
             }
         }
     }
@@ -371,18 +391,7 @@ struct StandaloneBatchProgressHUDView<Item: Sendable, Output: Sendable>: View {
             onCancel: onCancel
         )
         .batchPasswordSheet(passwordCoordinator)
-        .sheet(item: Binding(
-            get: { conflictCoordinator.conflictPrompt },
-            set: { newValue in
-                if newValue == nil {
-                    conflictCoordinator.resolve(ConflictDecision(action: .skip, applyToAll: false))
-                } else {
-                    conflictCoordinator.conflictPrompt = newValue
-                }
-            }
-        )) { conflictState in
-            ConflictResolutionSheet(state: conflictState)
-        }
+        .batchConflictSheet(conflictCoordinator)
         .task {
             runner.onSnapshotChange = { updated in
                 snapshot = updated
@@ -431,6 +440,21 @@ extension View {
                     coordinator.resolve(password)
                 }
             )
+        }
+    }
+
+    func batchConflictSheet(_ coordinator: BatchConflictPromptCoordinator) -> some View {
+        sheet(item: Binding(
+            get: { coordinator.conflictPrompt },
+            set: { newValue in
+                if newValue == nil {
+                    coordinator.resolve(ConflictDecision(action: .skip, applyToAll: false))
+                } else {
+                    coordinator.conflictPrompt = newValue
+                }
+            }
+        )) { conflictState in
+            ConflictResolutionSheet(state: conflictState)
         }
     }
 }

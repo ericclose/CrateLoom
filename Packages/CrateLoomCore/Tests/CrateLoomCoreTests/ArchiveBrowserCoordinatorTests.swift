@@ -214,9 +214,10 @@ struct ArchiveBrowserCoordinatorTests {
         defer { coordinator.closeSession() }
 
         try await coordinator.openArchive(at: plainZip)
-        coordinator.pendingModifiedEdits = [
-            TrackedEdit(entryPath: "doc.txt", localURL: fileURL)
-        ]
+        coordinator.recordExternalEdit(
+            TrackedEdit(entryPath: "doc.txt", localURL: fileURL),
+            isBusy: false
+        )
 
         // Cancel keeps the active Archive Session open.
         let leftWhenCancelled = try await coordinator.enterLocalDirectory(fixture)
@@ -259,5 +260,61 @@ struct ArchiveBrowserCoordinatorTests {
         // Active location must remain the local directory, not the superseded Archive.
         #expect(coordinator.isInArchiveMode == false)
         #expect(coordinator.session == nil)
+    }
+
+    @Test("Manages Edit Workspace auto-writeback queueing, idle draining, write-back, and ignore")
+    @MainActor
+    func managesEditWorkspaceAutoWritebackAndDrain() async throws {
+        let engine = try makeEngine()
+        let fixture = try TestSupport.makeTempDir(prefix: "CrateLoom-Coord-AutoWB")
+        defer { try? FileManager.default.removeItem(at: fixture) }
+
+        let fileURL = fixture.appendingPathComponent("note.txt")
+        try Data("v1".utf8).write(to: fileURL)
+        let zipURL = try await engine.compress(
+            CompressionRequest(sources: [fileURL], destinationDirectory: fixture, archiveName: "notes", format: .zip)
+        )
+
+        let autoWritebackFlag = Locked<Bool>(false)
+        let dialog = FakeBrowserDialogAdapter()
+        let coordinator = ArchiveBrowserCoordinator(
+            engineProvider: { engine },
+            dialogAdapter: dialog,
+            isAutoWritebackEnabled: { autoWritebackFlag.value }
+        )
+        defer { coordinator.closeSession() }
+
+        try await coordinator.openArchive(at: zipURL)
+        let entry = try #require(coordinator.contents?.rootEntries.first { $0.name == "note.txt" })
+        let tracked = try await coordinator.session!.openForEditing(entry: entry) { _ in }
+        try Data("v2-updated".utf8).write(to: tracked.localURL)
+
+        // Manual mode (auto-writeback disabled): queues edit without scheduling auto-writeback.
+        let manualTarget = coordinator.recordExternalEdit(tracked, isBusy: false)
+        #expect(manualTarget == nil)
+        #expect(coordinator.pendingModifiedEdits.map(\.entryPath) == ["note.txt"])
+        #expect(coordinator.nextPendingAutoWritebackEntryPath(isBusy: false) == nil)
+
+        // Duplicate notifications do not duplicate the pending edit.
+        _ = coordinator.recordExternalEdit(tracked, isBusy: false)
+        #expect(coordinator.pendingModifiedEdits.count == 1)
+
+        // Auto-writeback enabled while busy: holds in queue until idle.
+        autoWritebackFlag.value = true
+        #expect(coordinator.recordExternalEdit(tracked, isBusy: true) == nil)
+        #expect(coordinator.nextPendingAutoWritebackEntryPath(isBusy: true) == nil)
+        #expect(coordinator.nextPendingAutoWritebackEntryPath(isBusy: false) == "note.txt")
+
+        // Writing back clears pendingModifiedEdits and updates the Archive on disk.
+        let wroteBack = try await coordinator.writeBackEdit(for: "note.txt")
+        #expect(wroteBack == true)
+        #expect(coordinator.pendingModifiedEdits.isEmpty)
+        #expect(coordinator.nextPendingAutoWritebackEntryPath(isBusy: false) == nil)
+
+        // Ignoring removes the pending edit without writing back.
+        let secondEdit = TrackedEdit(entryPath: "note.txt", localURL: tracked.localURL)
+        #expect(coordinator.recordExternalEdit(secondEdit, isBusy: false) == "note.txt")
+        await coordinator.ignoreEdit(for: "note.txt")
+        #expect(coordinator.pendingModifiedEdits.isEmpty)
     }
 }

@@ -23,39 +23,33 @@ extension ArchiveBrowserViewModel {
         guard !isBusy, let activeSession = session else { return }
         let uncompressed = overallStatistics?.uncompressedSize ?? 0
         let expectedBytes = uncompressed > 0 ? uncompressed : (archiveFileSize ?? 0)
-        runBusyOperation(label: String(localized: "Extracting…"), expectedBytes: expectedBytes) { [weak self] in
+        runBusyOperation(label: String(localized: "Extracting…")) { [weak self] context in
             guard let self else { return }
-            let onProgress = self.makeProgressHandler()
-            do {
-                guard let extracted = try await self.coordinator.withActiveSessionUnlockRetry(targetSession: activeSession, { session in
-                    try await session.extractAll(
-                        to: destination,
-                        strategy: strategy,
-                        onProgress: onProgress,
-                        onConflict: { conflict in
-                            await self.promptForConflict(conflict)
-                        }
-                    )
-                }) else {
-                    return
-                }
-                if AppPreferencesStore.shared.moveSourceToTrashAfterExtraction,
-                   !extracted.isEmpty,
-                   !self.isViewingNestedArchive
-                {
-                    let sourceURL = activeSession.archiveURL
-                    let parentDir = sourceURL.deletingLastPathComponent()
-                    self.closeSession()
-                    try? FileManager.default.trashItem(at: sourceURL, resultingItemURL: nil)
-                    await self.openLocalDirectory(parentDir)
-                }
-                if AppPreferencesStore.shared.revealOutputInFinder, let first = extracted.first {
-                    NSWorkspace.shared.activateFileViewerSelecting([first])
-                }
-            } catch is CancellationError {
-                // Cancelled by user
-            } catch {
-                self.errorMessage = error.localizedDescription
+            let onProgress = context.beginAttempt(expectedBytes: expectedBytes)
+            guard let extracted = try await self.coordinator.withActiveSessionUnlockRetry(targetSession: activeSession, { session in
+                try await session.extractAll(
+                    to: destination,
+                    strategy: strategy,
+                    onProgress: onProgress,
+                    onConflict: { conflict in
+                        await self.promptForConflict(conflict)
+                    }
+                )
+            }) else {
+                return
+            }
+            if AppPreferencesStore.shared.moveSourceToTrashAfterExtraction,
+               !extracted.isEmpty,
+               !self.isViewingNestedArchive
+            {
+                let sourceURL = activeSession.archiveURL
+                let parentDir = sourceURL.deletingLastPathComponent()
+                self.closeSession()
+                try? FileManager.default.trashItem(at: sourceURL, resultingItemURL: nil)
+                await self.openLocalDirectory(parentDir)
+            }
+            if AppPreferencesStore.shared.revealOutputInFinder, let first = extracted.first {
+                NSWorkspace.shared.activateFileViewerSelecting([first])
             }
         }
     }
@@ -63,29 +57,23 @@ extension ArchiveBrowserViewModel {
     func startExtractEntries(_ selectedEntries: [ArchiveEntry], to destination: URL) {
         guard !isBusy, !selectedEntries.isEmpty, let activeSession = session else { return }
         let expectedBytes = Self.recursiveUncompressedBytes(of: selectedEntries)
-        runBusyOperation(label: String(localized: "Extracting…"), expectedBytes: expectedBytes) { [weak self] in
+        runBusyOperation(label: String(localized: "Extracting…")) { [weak self] context in
             guard let self else { return }
-            let onProgress = self.makeProgressHandler()
-            do {
-                guard let extracted = try await self.coordinator.withActiveSessionUnlockRetry(targetSession: activeSession, { session in
-                    try await session.extractEntries(
-                        selectedEntries,
-                        to: destination,
-                        onProgress: onProgress,
-                        onConflict: { conflict in
-                            await self.promptForConflict(conflict)
-                        }
-                    )
-                }) else {
-                    return
-                }
-                if AppPreferencesStore.shared.revealOutputInFinder && !extracted.isEmpty {
-                    NSWorkspace.shared.activateFileViewerSelecting(extracted)
-                }
-            } catch is CancellationError {
-                // Cancelled by user
-            } catch {
-                self.errorMessage = error.localizedDescription
+            let onProgress = context.beginAttempt(expectedBytes: expectedBytes)
+            guard let extracted = try await self.coordinator.withActiveSessionUnlockRetry(targetSession: activeSession, { session in
+                try await session.extractEntries(
+                    selectedEntries,
+                    to: destination,
+                    onProgress: onProgress,
+                    onConflict: { conflict in
+                        await self.promptForConflict(conflict)
+                    }
+                )
+            }) else {
+                return
+            }
+            if AppPreferencesStore.shared.revealOutputInFinder && !extracted.isEmpty {
+                NSWorkspace.shared.activateFileViewerSelecting(extracted)
             }
         }
     }
@@ -108,11 +96,10 @@ extension ArchiveBrowserViewModel {
     func addSources(_ sources: [URL], into targetDirectory: String) {
         guard !sources.isEmpty else { return }
         let encoding = selectedEncoding
-        let onProgress = makeProgressHandler()
-        runEditableOperation(label: String(localized: "Adding to Archive…")) { activeSession in
+        runEditableOperation(label: String(localized: "Adding to Archive…")) { activeSession, context in
             let sourceBytes = await ThroughputEstimator.computeTotalByteSize(of: sources)
             try Task.checkCancellation()
-            self.setOperationExpectedBytes(sourceBytes)
+            let onProgress = context.beginAttempt(expectedBytes: sourceBytes)
             return try await activeSession.addSources(
                 sources,
                 into: targetDirectory,
@@ -128,9 +115,9 @@ extension ArchiveBrowserViewModel {
     func deleteEntries(_ entryPaths: [String]) {
         guard !entryPaths.isEmpty else { return }
         let encoding = selectedEncoding
-        let onProgress = makeProgressHandler(tracksThroughput: false)
-        runEditableOperation(label: String(localized: "Deleting Entries…")) { activeSession in
-            try await activeSession.deleteEntries(
+        runEditableOperation(label: String(localized: "Deleting Entries…")) { activeSession, context in
+            let onProgress = context.beginAttempt(expectedBytes: 0)
+            return try await activeSession.deleteEntries(
                 entryPaths,
                 filenameEncoding: encoding,
                 onProgress: onProgress
@@ -140,7 +127,7 @@ extension ArchiveBrowserViewModel {
 
     func renameEntry(at oldPath: String, to newName: String) {
         let encoding = selectedEncoding
-        runEditableOperation(label: String(localized: "Renaming Entry…")) { activeSession in
+        runEditableOperation(label: String(localized: "Renaming Entry…")) { activeSession, _ in
             try await activeSession.renameEntry(
                 at: oldPath,
                 to: newName,
@@ -151,7 +138,7 @@ extension ArchiveBrowserViewModel {
 
     func createFolder(named name: String, in targetDirectory: String) {
         let encoding = selectedEncoding
-        runEditableOperation(label: String(localized: "Creating Folder…")) { activeSession in
+        runEditableOperation(label: String(localized: "Creating Folder…")) { activeSession, _ in
             try await activeSession.createFolder(
                 named: name,
                 in: targetDirectory,
@@ -184,47 +171,22 @@ extension ArchiveBrowserViewModel {
     }
 
     func writeBackEdit(for entryPath: String) {
-        guard !isBusy, let targetSession = sessionStack.rootLayer?.session ?? session else { return }
-        let encoding = sessionStack.rootLayer?.contents.filenameEncoding ?? selectedEncoding
-        runBusyOperation(label: String(localized: "Updating Archive…")) { [weak self] in
+        guard !isBusy, sessionStack.rootLayer?.session != nil || session != nil else { return }
+        runBusyOperation(label: String(localized: "Updating Archive…")) { [weak self] context in
             guard let self else { return }
-            let onProgress = self.makeProgressHandler(tracksThroughput: false)
-            do {
-                if let updated = try await self.coordinator.withActiveSessionUnlockRetry(targetSession: targetSession, { session in
-                    try await session.writeBackEdit(
-                        for: entryPath,
-                        filenameEncoding: encoding,
-                        onProgress: onProgress
-                    )
-                }) {
-                    self.pendingModifiedEdits.removeAll { $0.entryPath == entryPath }
-                    self.updateRootLoadedContents(updated)
-                }
-            } catch is CancellationError {
-                // Cancelled by user
-            } catch {
-                self.errorMessage = error.localizedDescription
-            }
+            let onProgress = context.beginAttempt(expectedBytes: 0)
+            _ = try await self.coordinator.writeBackEdit(for: entryPath, onProgress: onProgress)
         }
     }
 
     func ignoreEdit(for entryPath: String) {
-        pendingModifiedEdits.removeAll { $0.entryPath == entryPath }
-        guard let targetSession = sessionStack.rootLayer?.session ?? session else { return }
         Task {
-            await targetSession.ignoreEdit(for: entryPath)
+            await coordinator.ignoreEdit(for: entryPath)
         }
     }
 
     func writeBackAllPendingEdits() async -> Bool {
         guard sessionStack.rootLayer?.session != nil || session != nil else { return true }
-        isBusy = true
-        busyLabel = String(localized: "Updating Archive…")
-        defer {
-            isBusy = false
-            busyLabel = ""
-            AppIdleQuitCoordinator.shared.evaluate()
-        }
         do {
             return try await coordinator.writeBackAllPendingEdits()
         } catch {
@@ -234,39 +196,28 @@ extension ArchiveBrowserViewModel {
     }
 
     func handleExternalEditDetected(_ modified: TrackedEdit) {
-        if !pendingModifiedEdits.contains(where: { $0.entryPath == modified.entryPath }) {
-            pendingModifiedEdits.append(modified)
-        }
-        if AppPreferencesStore.shared.autoWritebackEnabled && !isBusy {
-            writeBackEdit(for: modified.entryPath)
+        if let entryPathToWriteBack = coordinator.recordExternalEdit(modified, isBusy: isBusy) {
+            writeBackEdit(for: entryPathToWriteBack)
         }
     }
 
     func drainAutoWritebackIfNeeded() {
-        guard AppPreferencesStore.shared.autoWritebackEnabled,
-              !isBusy,
-              let next = pendingModifiedEdits.first
-        else {
-            return
+        if let nextPath = coordinator.nextPendingAutoWritebackEntryPath(isBusy: isBusy) {
+            writeBackEdit(for: nextPath)
         }
-        writeBackEdit(for: next.entryPath)
     }
 
     func runEditableOperation(
         label: String,
-        operation: @escaping @MainActor (ArchiveSession) async throws -> ArchiveContents
+        operation: @escaping @MainActor (ArchiveSession, BatchItemContext) async throws -> ArchiveContents
     ) {
         guard !isBusy, contents?.isEditable == true, let activeSession = session else { return }
-        runBusyOperation(label: label) { [weak self] in
+        runBusyOperation(label: label) { [weak self] context in
             guard let self else { return }
-            do {
-                if let updated = try await self.coordinator.withActiveSessionUnlockRetry(targetSession: activeSession, operation) {
-                    self.updateLoadedContents(updated)
-                }
-            } catch is CancellationError {
-                // Cancelled by user
-            } catch {
-                self.errorMessage = error.localizedDescription
+            if let updated = try await self.coordinator.withActiveSessionUnlockRetry(targetSession: activeSession, { session in
+                try await operation(session, context)
+            }) {
+                self.updateLoadedContents(updated)
             }
         }
     }
@@ -289,50 +240,38 @@ extension ArchiveBrowserViewModel {
         }
     }
 
-    func updateOperationProgress(_ update: OperationProgress) {
-        operationProgress = update
-        if let start = operationStartDate {
-            operationThroughputEstimator.update(
-                percentage: update.percentage,
-                elapsedSeconds: operationPauseController.activeElapsedSeconds(since: start)
-            )
-        }
-    }
-
-    func setOperationExpectedBytes(_ bytes: UInt64) {
-        let now = Date()
-        operationStartDate = now
-        operationPauseController.resetElapsedClock(at: now)
-        operationThroughputEstimator = ThroughputEstimator(totalBytes: bytes)
-    }
-
     func runBusyOperation(
         label: String,
-        expectedBytes: UInt64 = 0,
-        _ operation: @escaping @MainActor () async -> Void
+        _ operation: @escaping @MainActor (BatchItemContext) async throws -> Void
     ) {
-        let controller = OperationPauseController()
-        operationPauseController = controller
-        isOperationPaused = false
         isBusy = true
         busyLabel = label
         errorMessage = nil
-        operationProgress = OperationProgress(percentage: 0)
-        operationStartDate = Date()
-        operationThroughputEstimator = ThroughputEstimator(totalBytes: expectedBytes)
-        activeOperationTask = Task {
+        operationRunner.onSnapshotChange = { [weak self] updated in
+            self?.operationSnapshot = updated
+        }
+        activeOperationTask = Task { [weak self] in
+            guard let self else { return }
             defer {
-                isBusy = false
-                isOperationPaused = false
-                busyLabel = ""
-                operationStartDate = nil
-                operationThroughputEstimator = ThroughputEstimator(totalBytes: 0)
-                activeOperationTask = nil
-                drainAutoWritebackIfNeeded()
+                self.isBusy = false
+                self.busyLabel = ""
+                self.activeOperationTask = nil
+                self.drainAutoWritebackIfNeeded()
                 AppIdleQuitCoordinator.shared.evaluate()
             }
-            await OperationPauseController.withController(controller) {
-                await operation()
+            let outcome = await self.operationRunner.run(
+                items: [label],
+                itemLabel: { $0 },
+                activityObserver: AppIdleQuitActivityObserver()
+            ) { _, context in
+                try await operation(context)
+                return ()
+            }
+            switch outcome {
+            case .completed, .cancelled:
+                break
+            case .failed(_, let error):
+                self.errorMessage = error.localizedDescription
             }
         }
     }
@@ -354,12 +293,7 @@ extension ArchiveBrowserViewModel {
     }
 
     func promptForConflict(_ conflict: FileConflict) async -> ConflictDecision {
-        await withCheckedContinuation { continuation in
-            conflictPrompt = ConflictPromptState(conflict: conflict) { [weak self] decision in
-                self?.conflictPrompt = nil
-                continuation.resume(returning: decision)
-            }
-        }
+        await conflictPromptCoordinator.prompt(for: conflict)
     }
 
     func chooseDestinationDirectory(prompt: String, initialDirectory: URL? = nil) -> URL? {

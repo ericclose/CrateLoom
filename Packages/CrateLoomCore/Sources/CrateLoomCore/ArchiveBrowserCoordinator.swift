@@ -40,7 +40,7 @@ public final class ArchiveBrowserCoordinator {
     public private(set) var isLoading = false
     public private(set) var navigationGeneration: UInt64 = 0
     public private(set) var contentsRevision: UInt64 = 0
-    public var pendingModifiedEdits: [TrackedEdit] = []
+    public private(set) var pendingModifiedEdits: [TrackedEdit] = []
 
     public var onStateChange: (@MainActor () -> Void)?
     public var onArchiveActivated: (@MainActor (URL) -> Void)?
@@ -50,17 +50,20 @@ public final class ArchiveBrowserCoordinator {
     private let engineProvider: @Sendable () throws -> ArchiveEngine
     private let dialogAdapter: any ArchiveBrowserDialogAdapter
     private let wrongPasswordMessage: String
+    private let isAutoWritebackEnabled: @Sendable () -> Bool
 
     public init(
         navigator: UnifiedBrowserNavigator = UnifiedBrowserNavigator(),
         engineProvider: @escaping @Sendable () throws -> ArchiveEngine,
         dialogAdapter: any ArchiveBrowserDialogAdapter,
-        wrongPasswordMessage: String = "Incorrect password. Please try again."
+        wrongPasswordMessage: String = "Incorrect password. Please try again.",
+        isAutoWritebackEnabled: @escaping @Sendable () -> Bool = { AppPreferencesStore.shared.autoWritebackEnabled }
     ) {
         self.navigator = navigator
         self.engineProvider = engineProvider
         self.dialogAdapter = dialogAdapter
         self.wrongPasswordMessage = wrongPasswordMessage
+        self.isAutoWritebackEnabled = isAutoWritebackEnabled
     }
 
     public var isInArchiveMode: Bool {
@@ -442,6 +445,56 @@ public final class ArchiveBrowserCoordinator {
         } else {
             updateLoadedContents(loaded)
         }
+    }
+
+    /// Records an external **Edit Workspace** modification without duplicating existing entries.
+    /// Returns the entry path to write back immediately when auto-writeback is enabled and the browser is idle.
+    @discardableResult
+    public func recordExternalEdit(_ modified: TrackedEdit, isBusy: Bool) -> String? {
+        if !pendingModifiedEdits.contains(where: { $0.entryPath == modified.entryPath }) {
+            pendingModifiedEdits.append(modified)
+            notifyStateChange()
+        }
+        guard isAutoWritebackEnabled(), !isBusy else { return nil }
+        return modified.entryPath
+    }
+
+    /// Returns the next queued **Edit Workspace** entry path to write back automatically when idle,
+    /// or `nil` when auto-writeback is disabled, the browser is busy, or no edits are pending.
+    public func nextPendingAutoWritebackEntryPath(isBusy: Bool) -> String? {
+        guard isAutoWritebackEnabled(), !isBusy else { return nil }
+        return pendingModifiedEdits.first?.entryPath
+    }
+
+    /// Writes a single pending **Edit Workspace** modification back into the root **Editable Archive**.
+    /// Returns `true` when written back, `false` if there is no active session or password unlock was cancelled.
+    @discardableResult
+    public func writeBackEdit(
+        for entryPath: String,
+        onProgress: (@Sendable (OperationProgress) -> Void)? = nil
+    ) async throws -> Bool {
+        guard let targetSession = sessionStack.rootLayer?.session ?? session else { return false }
+        let encoding = sessionStack.rootLayer?.contents.filenameEncoding ?? selectedEncoding
+        guard let updated = try await withActiveSessionUnlockRetry(targetSession: targetSession, { session in
+            try await session.writeBackEdit(
+                for: entryPath,
+                filenameEncoding: encoding,
+                onProgress: onProgress
+            )
+        }) else {
+            return false
+        }
+        pendingModifiedEdits.removeAll { $0.entryPath == entryPath }
+        updateRootLoadedContents(updated)
+        return true
+    }
+
+    /// Discards a pending **Edit Workspace** modification without writing it back to the **Archive**.
+    public func ignoreEdit(for entryPath: String) async {
+        pendingModifiedEdits.removeAll { $0.entryPath == entryPath }
+        notifyStateChange()
+        guard let targetSession = sessionStack.rootLayer?.session ?? session else { return }
+        await targetSession.ignoreEdit(for: entryPath)
     }
 
     public func writeBackAllPendingEdits() async throws -> Bool {
