@@ -237,24 +237,69 @@ final class StandaloneUtilityWindowHost: NSObject, NSWindowDelegate {
     }
 }
 
+/// Token-guarded one-shot continuation gate ensuring prompts never leak or resolve twice
+/// across task cancellation, sheet dismissal, or superseded prompt requests.
+@MainActor
+private final class OneShotPromptGate<Result: Sendable> {
+    private var pendingContinuation: CheckedContinuation<Result, Never>?
+    private var activeToken: UUID?
+
+    func resolve(
+        _ value: Result,
+        expectedToken: UUID? = nil,
+        clearState: () -> Void
+    ) {
+        if let expectedToken, activeToken != expectedToken {
+            return
+        }
+        activeToken = nil
+        clearState()
+        guard let continuation = pendingContinuation else { return }
+        pendingContinuation = nil
+        continuation.resume(returning: value)
+    }
+
+    func awaitPrompt(
+        cancelledResult: Result,
+        supersededResult: Result,
+        clearState: @escaping @MainActor () -> Void,
+        present: @escaping @MainActor (_ token: UUID) -> Void
+    ) async -> Result {
+        guard !Task.isCancelled else { return cancelledResult }
+        if pendingContinuation != nil {
+            resolve(supersededResult, clearState: clearState)
+        }
+        let token = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume(returning: cancelledResult)
+                    return
+                }
+                activeToken = token
+                pendingContinuation = continuation
+                present(token)
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.resolve(cancelledResult, expectedToken: token, clearState: clearState)
+            }
+        }
+    }
+}
+
 /// Coordinates async password prompts across the Unified File Browser and standalone
 /// utility operations with structured task cancellation safety and one-shot resolution.
 @MainActor
 @Observable
 final class BatchPasswordPromptCoordinator: BatchPasswordPrompter {
     var promptState: PasswordPromptState?
-    private var pendingContinuation: CheckedContinuation<String?, Never>?
-    private var activePromptToken: UUID?
+    private let gate = OneShotPromptGate<String?>()
 
     func resolve(_ password: String?, expectedToken: UUID? = nil) {
-        if let expectedToken, activePromptToken != expectedToken {
-            return
+        gate.resolve(password, expectedToken: expectedToken) {
+            self.promptState = nil
         }
-        activePromptToken = nil
-        promptState = nil
-        guard let continuation = pendingContinuation else { return }
-        pendingContinuation = nil
-        continuation.resume(returning: password)
     }
 
     func promptPassword(for archiveURL: URL, errorMessage: String?) async -> String? {
@@ -262,29 +307,17 @@ final class BatchPasswordPromptCoordinator: BatchPasswordPrompter {
     }
 
     func prompt(for archiveURL: URL, errorMessage: String?) async -> String? {
-        guard !Task.isCancelled else { return nil }
-        if pendingContinuation != nil {
-            resolve(nil)
-        }
-        let token = UUID()
-        return await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                if Task.isCancelled {
-                    continuation.resume(returning: nil)
-                    return
-                }
-                activePromptToken = token
-                pendingContinuation = continuation
-                promptState = PasswordPromptState(
+        await gate.awaitPrompt(
+            cancelledResult: nil,
+            supersededResult: nil,
+            clearState: { [weak self] in self?.promptState = nil },
+            present: { [weak self] _ in
+                self?.promptState = PasswordPromptState(
                     archiveURL: archiveURL,
                     errorMessage: errorMessage
                 )
             }
-        } onCancel: {
-            Task { @MainActor [weak self] in
-                self?.resolve(nil, expectedToken: token)
-            }
-        }
+        )
     }
 }
 
@@ -294,45 +327,25 @@ final class BatchPasswordPromptCoordinator: BatchPasswordPrompter {
 @Observable
 final class BatchConflictPromptCoordinator {
     var conflictPrompt: ConflictPromptState?
-    private var pendingContinuation: CheckedContinuation<ConflictDecision, Never>?
-    private var activePromptToken: UUID?
+    private let gate = OneShotPromptGate<ConflictDecision>()
 
     func resolve(_ decision: ConflictDecision, expectedToken: UUID? = nil) {
-        if let expectedToken, activePromptToken != expectedToken {
-            return
+        gate.resolve(decision, expectedToken: expectedToken) {
+            self.conflictPrompt = nil
         }
-        activePromptToken = nil
-        conflictPrompt = nil
-        guard let continuation = pendingContinuation else { return }
-        pendingContinuation = nil
-        continuation.resume(returning: decision)
     }
 
     func prompt(for conflict: FileConflict) async -> ConflictDecision {
-        guard !Task.isCancelled else {
-            return ConflictDecision(action: .skip, applyToAll: true)
-        }
-        if pendingContinuation != nil {
-            resolve(ConflictDecision(action: .skip, applyToAll: false))
-        }
-        let token = UUID()
-        return await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                if Task.isCancelled {
-                    continuation.resume(returning: ConflictDecision(action: .skip, applyToAll: true))
-                    return
-                }
-                activePromptToken = token
-                pendingContinuation = continuation
-                conflictPrompt = ConflictPromptState(conflict: conflict) { [weak self] decision in
+        await gate.awaitPrompt(
+            cancelledResult: ConflictDecision(action: .skip, applyToAll: true),
+            supersededResult: ConflictDecision(action: .skip, applyToAll: false),
+            clearState: { [weak self] in self?.conflictPrompt = nil },
+            present: { [weak self] token in
+                self?.conflictPrompt = ConflictPromptState(conflict: conflict) { [weak self] decision in
                     self?.resolve(decision, expectedToken: token)
                 }
             }
-        } onCancel: {
-            Task { @MainActor [weak self] in
-                self?.resolve(ConflictDecision(action: .skip, applyToAll: true), expectedToken: token)
-            }
-        }
+        )
     }
 }
 

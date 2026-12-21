@@ -9,27 +9,28 @@ struct ArchiveInfoSheet: View {
     let isSessionUnlocked: Bool
     let onDismiss: () -> Void
 
-    private var entryCountSummary: String {
-        String(localized: "\(overallStatistics.totalEntryCount) (\(overallStatistics.fileCount) files, \(overallStatistics.folderCount) folders)")
-    }
-
-    private var capabilityPills: [InspectorCapabilityPill] {
-        BrowserInspectorModel.capabilityPills(
-            for: contents.format,
-            isEncrypted: contents.hasEncryptedEntries,
-            isUnlocked: isSessionUnlocked
+    private var snapshot: ArchiveInfoSnapshot {
+        BrowserInspectorModel.archiveInfoSnapshot(
+            contents: contents,
+            overallStatistics: overallStatistics,
+            isSessionUnlocked: isSessionUnlocked
         )
     }
 
+    private var entryCountSummary: String {
+        String(localized: "\(snapshot.totalEntryCount) (\(snapshot.fileCount) files, \(snapshot.folderCount) folders)")
+    }
+
     var body: some View {
+        let info = snapshot
         VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
             ModernWindowHeader(
                 icon: "archivebox.fill",
-                title: contents.url.lastPathComponent,
-                subtitle: contents.url.deletingLastPathComponent().path
+                title: info.title,
+                subtitle: info.parentDirectoryPath
             ) {
                 StatusPillBadge(
-                    contents.format.rawValue.uppercased(),
+                    info.format.rawValue.uppercased(),
                     color: CrateLoomTheme.brandPrimary,
                     isMonospaced: true
                 )
@@ -41,11 +42,9 @@ struct ArchiveInfoSheet: View {
                         VStack(alignment: .leading, spacing: 8) {
                             CardFieldRow("Format") {
                                 HStack(spacing: 6) {
-                                    Text(MetadataFormatters.formatSubtitle(for: contents.format))
+                                    Text(MetadataFormatters.formatSubtitle(for: info.format))
                                         .font(.subheadline.weight(.medium))
-                                    if let modePill = capabilityPills.first {
-                                        InspectorCapabilityPillBadge(pill: modePill)
-                                    }
+                                    InspectorCapabilityPillBadge(pill: info.modePill)
                                 }
                             }
                             Divider()
@@ -55,23 +54,23 @@ struct ArchiveInfoSheet: View {
                             }
                             Divider()
                             CardFieldRow("Uncompressed Size") {
-                                Text(AppFormatters.formatBytes(overallStatistics.uncompressedSize))
+                                Text(AppFormatters.formatBytes(info.uncompressedSize))
                                     .font(.subheadline.monospacedDigit())
                             }
                             Divider()
                             CardFieldRow("Compressed Size") {
                                 Text(MetadataFormatters.compressedSizeText(
-                                    compressed: overallStatistics.compressedSize,
-                                    ratioPercentage: overallStatistics.compressionRatioPercentage
+                                    compressed: info.compressedSize,
+                                    ratioPercentage: info.ratioPercentage
                                 ))
                                 .font(.subheadline.monospacedDigit())
-                                .foregroundStyle(overallStatistics.compressedSize == nil ? .secondary : .primary)
+                                .foregroundStyle(info.compressedSize == nil ? .secondary : .primary)
                             }
                             Divider()
                             CardFieldRow("Encryption") {
                                 EncryptionStatusBadge(
-                                    isEncrypted: contents.hasEncryptedEntries,
-                                    isUnlocked: isSessionUnlocked
+                                    isEncrypted: info.isEncrypted,
+                                    isUnlocked: info.isSessionUnlocked
                                 )
                             }
                         }
@@ -113,7 +112,7 @@ struct EntryQuickInfoSheet: View {
 
     private var ratioPercentage: Int? {
         guard !entry.isDirectory else { return nil }
-        return MetadataFormatters.ratioPercentage(
+        return BrowserInspectorModel.ratioPercentage(
             compressed: entry.compressedSize,
             uncompressed: entry.uncompressedSize
         )

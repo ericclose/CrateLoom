@@ -7,23 +7,28 @@ struct LocalItemInfoSheet: View {
     let item: LocalFileItem
     let onDismiss: () -> Void
 
+    private var snapshot: LocalItemInfoSnapshot {
+        BrowserInspectorModel.localItemInfoSnapshot(for: item)
+    }
+
     var body: some View {
+        let info = snapshot
         VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
             HStack(spacing: 12) {
                 LocalSystemFileIconView(item: item, size: 38)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.name)
+                    Text(info.title)
                         .font(.headline)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    Text(item.url.deletingLastPathComponent().path)
+                    Text(info.parentDirectoryPath)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
                 Spacer(minLength: 8)
-                if let format = item.archiveFormat {
+                if let format = info.archiveFormat {
                     StatusPillBadge(
                         format.rawValue.uppercased(),
                         color: CrateLoomTheme.brandPrimary,
@@ -37,23 +42,22 @@ struct LocalItemInfoSheet: View {
                     ModernCard(title: "Item Details", systemImage: "info.circle") {
                         VStack(alignment: .leading, spacing: 8) {
                             CardFieldRow("Kind") {
-                                Text(item.kindDescription)
+                                Text(info.kindDescription)
                                     .font(.subheadline)
                             }
                             Divider()
                             CardFieldRow("Size") {
-                                Text(item.fileSize.map { AppFormatters.formatBytes($0) } ?? "—")
+                                Text(info.fileSize.map { AppFormatters.formatBytes($0) } ?? "—")
                                     .font(.subheadline.monospacedDigit())
-                                    .foregroundStyle(item.fileSize == nil ? .secondary : .primary)
+                                    .foregroundStyle(info.fileSize == nil ? .secondary : .primary)
                             }
                             Divider()
                             CardFieldRow("Modified") {
-                                Text(MetadataFormatters.modifiedDateText(item.modifiedDate))
+                                Text(MetadataFormatters.modifiedDateText(info.modifiedDate))
                                     .font(.subheadline.monospacedDigit())
-                                    .foregroundStyle(item.modifiedDate == nil ? .secondary : .primary)
+                                    .foregroundStyle(info.modifiedDate == nil ? .secondary : .primary)
                             }
-                            if let format = item.archiveFormat,
-                               let modePill = BrowserInspectorModel.capabilityPills(for: format).first {
+                            if let modePill = info.modePill {
                                 Divider()
                                 CardFieldRow("Archive Mode") {
                                     InspectorCapabilityPillBadge(pill: modePill)
@@ -62,7 +66,7 @@ struct LocalItemInfoSheet: View {
                         }
                     }
 
-                    if item.isRegularFile {
+                    if info.supportsChecksums {
                         InlineChecksumCard(fileURL: item.url)
                     }
                 }

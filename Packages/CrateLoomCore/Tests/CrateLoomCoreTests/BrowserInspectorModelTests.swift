@@ -209,4 +209,42 @@ struct BrowserInspectorModelTests {
         #expect(BrowserInspectorModel.ratioPercentage(compressed: nil, uncompressed: 1000) == nil)
         #expect(BrowserInspectorModel.ratioPercentage(compressed: 500, uncompressed: 0) == nil)
     }
+
+    @Test("Derives ArchiveInfoSnapshot and LocalItemInfoSnapshot consistently")
+    func infoSheetSnapshots() {
+        let entry = ArchiveEntry(
+            path: "a.txt",
+            name: "a.txt",
+            isDirectory: false,
+            uncompressedSize: 2000,
+            compressedSize: 1000,
+            modifiedDate: nil,
+            isEncrypted: true
+        )
+        let contents = makeSampleArchive(format: .sevenZip, entries: [entry])
+        let stats = contents.overallStatistics(archiveFileSize: 1000)
+        let archiveInfo = BrowserInspectorModel.archiveInfoSnapshot(
+            contents: contents,
+            overallStatistics: stats,
+            isSessionUnlocked: true
+        )
+        #expect(archiveInfo.title == "sample.7z")
+        #expect(archiveInfo.modePill == .editable)
+        #expect(archiveInfo.isEncrypted == true)
+        #expect(archiveInfo.isSessionUnlocked == true)
+        #expect(archiveInfo.ratioPercentage == 50)
+
+        let localArchive = LocalFileItem(
+            url: URL(fileURLWithPath: "/tmp/backup.tar.zst"),
+            name: "backup.tar.zst",
+            isDirectory: false,
+            archiveFormat: .tarZst,
+            fileSize: 4096,
+            modifiedDate: nil
+        )
+        let localInfo = BrowserInspectorModel.localItemInfoSnapshot(for: localArchive)
+        #expect(localInfo.title == "backup.tar.zst")
+        #expect(localInfo.modePill == .readOnly)
+        #expect(localInfo.supportsChecksums == true)
+    }
 }

@@ -468,15 +468,17 @@ public final class ArchiveBrowserCoordinator {
 
     /// Writes a single pending **Edit Workspace** modification back into the root **Editable Archive**.
     /// Returns `true` when written back, `false` if there is no active session or password unlock was cancelled.
+    /// `beginAttempt` is invoked on each attempt (including retries after password unlock) for stale-progress safety.
     @discardableResult
     public func writeBackEdit(
         for entryPath: String,
-        onProgress: (@Sendable (OperationProgress) -> Void)? = nil
+        beginAttempt: (@MainActor () -> (@Sendable (OperationProgress) -> Void))? = nil
     ) async throws -> Bool {
         guard let targetSession = sessionStack.rootLayer?.session ?? session else { return false }
         let encoding = sessionStack.rootLayer?.contents.filenameEncoding ?? selectedEncoding
         guard let updated = try await withActiveSessionUnlockRetry(targetSession: targetSession, { session in
-            try await session.writeBackEdit(
+            let onProgress = beginAttempt?()
+            return try await session.writeBackEdit(
                 for: entryPath,
                 filenameEncoding: encoding,
                 onProgress: onProgress

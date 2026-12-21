@@ -26,7 +26,7 @@ struct ArchiveBrowserView: View {
     private var hasDismissedFinderOnboarding = AppPreferencesStore.Defaults.hasDismissedFinderOnboarding
     @AppStorage(AppPreferencesStore.Key.browserViewMode)
     private var storedViewModeRawValue = AppPreferencesStore.Defaults.browserViewMode.rawValue
-    @State private var finderStatus = SystemExtensionsStatus.shared
+    @State private var extensionsStatus = SystemExtensionsStatus.shared
     @State private var recentArchives = RecentArchivesStore.shared
 
     private var browserViewMode: BrowserViewMode {
@@ -249,9 +249,9 @@ struct ArchiveBrowserView: View {
 
     private var detailContentView: some View {
         VStack(spacing: 0) {
-            if !hasDismissedFinderOnboarding && !finderStatus.isEnabled {
+            if !hasDismissedFinderOnboarding && !extensionsStatus.isEnabled {
                 FinderOnboardingBanner(
-                    onOpenSettings: { finderStatus.openSystemSettings() },
+                    onOpenSettings: { extensionsStatus.openSystemSettings() },
                     onDismiss: { hasDismissedFinderOnboarding = true }
                 )
                 Divider()

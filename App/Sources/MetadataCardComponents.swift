@@ -6,10 +6,6 @@ import SwiftUI
 /// Shared metadata formatting and pasteboard helpers for Inspector Pane and Info sheets.
 @MainActor
 enum MetadataFormatters {
-    static func ratioPercentage(compressed: UInt64?, uncompressed: UInt64) -> Int? {
-        BrowserInspectorModel.ratioPercentage(compressed: compressed, uncompressed: uncompressed)
-    }
-
     static func formatSubtitle(for format: ArchiveFormat) -> String {
         switch format {
         case .zip: return String(localized: "ZIP Archive")
@@ -62,21 +58,6 @@ struct InspectorCapabilityPillBadge: View {
         case .unlocked:
             StatusPillBadge(String(localized: "Unlocked"), systemImage: "lock.open.fill", color: .green)
         }
-    }
-}
-
-/// Shared semantic badge for Editable vs. Read-Only Archive mode.
-struct ArchiveModeBadge: View {
-    let isEditable: Bool
-    var compact: Bool = false
-
-    var body: some View {
-        StatusPillBadge(
-            compact
-                ? (isEditable ? String(localized: "Editable") : String(localized: "Read-Only"))
-                : (isEditable ? String(localized: "Editable Archive") : String(localized: "Read-Only Archive")),
-            color: isEditable ? .secondary : .orange
-        )
     }
 }
 

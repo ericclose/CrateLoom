@@ -25,9 +25,9 @@ extension ArchiveBrowserViewModel {
         let expectedBytes = uncompressed > 0 ? uncompressed : (archiveFileSize ?? 0)
         runBusyOperation(label: String(localized: "Extracting…")) { [weak self] context in
             guard let self else { return }
-            let onProgress = context.beginAttempt(expectedBytes: expectedBytes)
             guard let extracted = try await self.coordinator.withActiveSessionUnlockRetry(targetSession: activeSession, { session in
-                try await session.extractAll(
+                let onProgress = context.beginAttempt(expectedBytes: expectedBytes)
+                return try await session.extractAll(
                     to: destination,
                     strategy: strategy,
                     onProgress: onProgress,
@@ -59,9 +59,9 @@ extension ArchiveBrowserViewModel {
         let expectedBytes = Self.recursiveUncompressedBytes(of: selectedEntries)
         runBusyOperation(label: String(localized: "Extracting…")) { [weak self] context in
             guard let self else { return }
-            let onProgress = context.beginAttempt(expectedBytes: expectedBytes)
             guard let extracted = try await self.coordinator.withActiveSessionUnlockRetry(targetSession: activeSession, { session in
-                try await session.extractEntries(
+                let onProgress = context.beginAttempt(expectedBytes: expectedBytes)
+                return try await session.extractEntries(
                     selectedEntries,
                     to: destination,
                     onProgress: onProgress,
@@ -174,8 +174,9 @@ extension ArchiveBrowserViewModel {
         guard !isBusy, sessionStack.rootLayer?.session != nil || session != nil else { return }
         runBusyOperation(label: String(localized: "Updating Archive…")) { [weak self] context in
             guard let self else { return }
-            let onProgress = context.beginAttempt(expectedBytes: 0)
-            _ = try await self.coordinator.writeBackEdit(for: entryPath, onProgress: onProgress)
+            _ = try await self.coordinator.writeBackEdit(for: entryPath) {
+                context.beginAttempt(expectedBytes: 0)
+            }
         }
     }
 

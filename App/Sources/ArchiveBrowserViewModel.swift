@@ -528,9 +528,9 @@ final class ArchiveBrowserViewModel {
             label: String(localized: "Preparing Quick Look…")
         ) { [weak self] context in
             guard let self else { return }
-            let onProgress = context.beginAttempt(expectedBytes: expectedBytes)
             let extractedURL = try await self.coordinator.withActiveSessionUnlockRetry { session in
-                try await session.extractForPreview(
+                let onProgress = context.beginAttempt(expectedBytes: expectedBytes)
+                return try await session.extractForPreview(
                     entry: entry,
                     onProgress: onProgress
                 )
@@ -547,9 +547,9 @@ final class ArchiveBrowserViewModel {
         let expectedBytes = archiveFileSize ?? overallStatistics?.uncompressedSize ?? 0
         runBusyOperation(label: String(localized: "Testing Archive Integrity…")) { [weak self] context in
             guard let self else { return }
-            let onProgress = context.beginAttempt(expectedBytes: expectedBytes)
             if let result = try await self.coordinator.withActiveSessionUnlockRetry({ session in
-                try await session.testIntegrity(onProgress: onProgress)
+                let onProgress = context.beginAttempt(expectedBytes: expectedBytes)
+                return try await session.testIntegrity(onProgress: onProgress)
             }) {
                 self.integrityReport = IntegrityTestReport(results: [result])
             }

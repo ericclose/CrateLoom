@@ -349,4 +349,68 @@ public enum BrowserInspectorModel {
             actions: []
         )
     }
+
+    /// Derives structured presentation data for `ArchiveInfoSheet`.
+    public static func archiveInfoSnapshot(
+        contents: ArchiveContents,
+        overallStatistics: ArchiveStatistics,
+        isSessionUnlocked: Bool
+    ) -> ArchiveInfoSnapshot {
+        ArchiveInfoSnapshot(
+            title: contents.url.lastPathComponent,
+            parentDirectoryPath: contents.url.deletingLastPathComponent().path,
+            format: contents.format,
+            modePill: contents.isEditable ? .editable : .readOnly,
+            totalEntryCount: overallStatistics.totalEntryCount,
+            fileCount: overallStatistics.fileCount,
+            folderCount: overallStatistics.folderCount,
+            uncompressedSize: overallStatistics.uncompressedSize,
+            compressedSize: overallStatistics.compressedSize,
+            ratioPercentage: overallStatistics.compressionRatioPercentage,
+            isEncrypted: contents.hasEncryptedEntries,
+            isSessionUnlocked: isSessionUnlocked
+        )
+    }
+
+    /// Derives structured presentation data for `LocalItemInfoSheet`.
+    public static func localItemInfoSnapshot(for item: LocalFileItem) -> LocalItemInfoSnapshot {
+        LocalItemInfoSnapshot(
+            title: item.name,
+            parentDirectoryPath: item.url.deletingLastPathComponent().path,
+            kindDescription: item.kindDescription,
+            fileSize: item.fileSize,
+            modifiedDate: item.modifiedDate,
+            archiveFormat: item.archiveFormat,
+            modePill: item.archiveFormat.map { $0.isEditable ? .editable : .readOnly },
+            supportsChecksums: item.isRegularFile
+        )
+    }
+}
+
+/// Structured presentation snapshot for `ArchiveInfoSheet`.
+public struct ArchiveInfoSnapshot: Sendable, Equatable {
+    public let title: String
+    public let parentDirectoryPath: String
+    public let format: ArchiveFormat
+    public let modePill: InspectorCapabilityPill
+    public let totalEntryCount: Int
+    public let fileCount: Int
+    public let folderCount: Int
+    public let uncompressedSize: UInt64
+    public let compressedSize: UInt64?
+    public let ratioPercentage: Int?
+    public let isEncrypted: Bool
+    public let isSessionUnlocked: Bool
+}
+
+/// Structured presentation snapshot for `LocalItemInfoSheet`.
+public struct LocalItemInfoSnapshot: Sendable, Equatable {
+    public let title: String
+    public let parentDirectoryPath: String
+    public let kindDescription: String
+    public let fileSize: UInt64?
+    public let modifiedDate: Date?
+    public let archiveFormat: ArchiveFormat?
+    public let modePill: InspectorCapabilityPill?
+    public let supportsChecksums: Bool
 }

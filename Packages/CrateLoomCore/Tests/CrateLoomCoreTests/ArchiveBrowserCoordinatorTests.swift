@@ -316,5 +316,18 @@ struct ArchiveBrowserCoordinatorTests {
         #expect(coordinator.recordExternalEdit(secondEdit, isBusy: false) == "note.txt")
         await coordinator.ignoreEdit(for: "note.txt")
         #expect(coordinator.pendingModifiedEdits.isEmpty)
+
+        // Task cancellation during writeBackEdit preserves pendingModifiedEdits cleanly.
+        let thirdEdit = TrackedEdit(entryPath: "note.txt", localURL: tracked.localURL)
+        _ = coordinator.recordExternalEdit(thirdEdit, isBusy: true)
+        let cancelledTask = Task { @MainActor in
+            try await coordinator.writeBackEdit(for: "note.txt")
+        }
+        cancelledTask.cancel()
+        let result = await cancelledTask.result
+        if case .failure(let error) = result {
+            #expect(error is CancellationError)
+        }
+        #expect(coordinator.pendingModifiedEdits.map(\.entryPath) == ["note.txt"])
     }
 }
