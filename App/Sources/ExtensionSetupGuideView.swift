@@ -110,7 +110,7 @@ struct ExtensionSetupGuideView: View {
     init(
         focus: ExtensionGuideFocus = .both,
         presentation: ExtensionGuidePresentation = .sheet,
-        onOpenSystemSettings: @escaping () -> Void = { FinderExtensionStatus.shared.openSystemSettings() },
+        onOpenSystemSettings: @escaping () -> Void = { SystemExtensionsStatus.shared.openSystemSettings() },
         onDismiss: (() -> Void)? = nil
     ) {
         self.focus = focus

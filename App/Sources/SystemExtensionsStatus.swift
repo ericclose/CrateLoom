@@ -4,18 +4,18 @@ import FinderSync
 import Foundation
 import Observation
 
-/// Tracks activation state for CrateLoom's bundled File Provider (Finder Sync) and Quick Look extensions,
-/// and opens macOS System Settings -> Login Items & Extensions -> Extensions with graceful fallback.
+/// Thin AppKit/SwiftUI adapter over `SystemExtensionsMonitor` tracking activation state for
+/// CrateLoom's bundled File Provider (Finder Sync) and Quick Look extensions.
 @MainActor
 @Observable
-final class FinderExtensionStatus {
-    static let shared = FinderExtensionStatus()
+final class SystemExtensionsStatus {
+    static let shared = SystemExtensionsStatus()
 
     private(set) var fileProviderStatus: ExtensionActivationStatus
-    private(set) var quickLookStatus: ExtensionActivationStatus = .checking
+    private(set) var quickLookStatus: ExtensionActivationStatus
 
+    private let monitor: SystemExtensionsMonitor
     private var observer: NSObjectProtocol?
-    private var quickLookRefreshTask: Task<Void, Never>?
 
     var isEnabled: Bool {
         fileProviderStatus.isEnabled
@@ -33,7 +33,23 @@ final class FinderExtensionStatus {
     }
 
     private init() {
-        self.fileProviderStatus = FIFinderSyncController.isExtensionEnabled ? .enabled : .disabled
+        let monitor = SystemExtensionsMonitor(
+            isFileProviderEnabled: { FIFinderSyncController.isExtensionEnabled },
+            queryQuickLookOutput: { bundleIdentifier in
+                await Task.detached(priority: .utility) {
+                    Self.queryPlugInKitOutput(bundleIdentifier: bundleIdentifier)
+                }.value
+            }
+        )
+        self.monitor = monitor
+        self.fileProviderStatus = monitor.snapshot.fileProvider
+        self.quickLookStatus = monitor.snapshot.quickLook
+
+        monitor.onSnapshotChange = { [weak self] updated in
+            self?.fileProviderStatus = updated.fileProvider
+            self?.quickLookStatus = updated.quickLook
+        }
+
         observer = NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification,
             object: nil,
@@ -47,18 +63,7 @@ final class FinderExtensionStatus {
     }
 
     func refresh() {
-        fileProviderStatus = FIFinderSyncController.isExtensionEnabled ? .enabled : .disabled
-        if quickLookStatus == .unknown {
-            quickLookStatus = .checking
-        }
-        quickLookRefreshTask?.cancel()
-        quickLookRefreshTask = Task { [weak self] in
-            let resolved = await Task.detached(priority: .utility) {
-                Self.queryQuickLookExtensionStatus()
-            }.value
-            guard let self, !Task.isCancelled else { return }
-            self.quickLookStatus = resolved
-        }
+        monitor.refresh()
     }
 
     @discardableResult
@@ -73,14 +78,14 @@ final class FinderExtensionStatus {
         )
     }
 
-    nonisolated private static func queryQuickLookExtensionStatus() -> ExtensionActivationStatus {
+    nonisolated private static func queryPlugInKitOutput(bundleIdentifier: String) -> String? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/pluginkit")
         process.arguments = [
             "-m",
             "-v",
             "-i",
-            PlugInKitStatusParser.quickLookExtensionIdentifier,
+            bundleIdentifier,
         ]
 
         let stdoutPipe = Pipe()
@@ -90,21 +95,15 @@ final class FinderExtensionStatus {
         do {
             try process.run()
         } catch {
-            return .unknown
+            return nil
         }
 
         let data = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
 
-        guard process.terminationStatus == 0,
-              let output = String(data: data, encoding: .utf8) else {
-            return .unknown
+        guard process.terminationStatus == 0 else {
+            return nil
         }
-
-        return PlugInKitStatusParser.parseStatus(
-            from: output,
-            bundleIdentifier: PlugInKitStatusParser.quickLookExtensionIdentifier,
-            defaultElectionIsEnabled: true
-        )
+        return String(data: data, encoding: .utf8)
     }
 }

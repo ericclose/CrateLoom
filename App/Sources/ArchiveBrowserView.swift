@@ -26,7 +26,7 @@ struct ArchiveBrowserView: View {
     private var hasDismissedFinderOnboarding = AppPreferencesStore.Defaults.hasDismissedFinderOnboarding
     @AppStorage(AppPreferencesStore.Key.browserViewMode)
     private var storedViewModeRawValue = AppPreferencesStore.Defaults.browserViewMode.rawValue
-    @State private var finderStatus = FinderExtensionStatus.shared
+    @State private var finderStatus = SystemExtensionsStatus.shared
     @State private var recentArchives = RecentArchivesStore.shared
 
     private var browserViewMode: BrowserViewMode {
@@ -577,13 +577,16 @@ struct ArchiveBrowserView: View {
     }
 
     private func routeIncomingURLs(_ urls: [URL]) {
-        guard !urls.isEmpty else { return }
-        if urls.count == 1, let single = urls.first, !single.hasDirectoryPath, ArchiveFormat.detect(from: single) != nil {
+        guard let route = IncomingURLRouter.resolveDirectFiles(urls: urls) else { return }
+        switch route {
+        case .openArchive(let archiveURL):
             Task {
-                await viewModel.openArchive(at: single)
+                await viewModel.openArchive(at: archiveURL)
             }
-        } else {
-            presentCompressionSheet(for: urls)
+        case .compressOptions(let request):
+            compressionSheetViewModel = CompressionSheetViewModel(request: request)
+        default:
+            break
         }
     }
 

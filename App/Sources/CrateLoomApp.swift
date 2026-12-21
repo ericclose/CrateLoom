@@ -324,17 +324,6 @@ final class BrowserWindowController {
     }
 }
 
-private enum LaunchRoute {
-    case openArchive(URL)
-    case compressOptions(CompressionRequest)
-    case quickCompress(CompressionRequest)
-    case extractHere([URL])
-    case extractToFolder([URL])
-    case extractTo([URL])
-    case testArchives([URL])
-    case checksum([URL], ChecksumAlgorithm)
-}
-
 final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
     private var handledExternalLaunchAction = false
 
@@ -453,51 +442,7 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
         handledExternalLaunchAction = true
         AppIdleQuitCoordinator.shared.cancelPendingTermination()
 
-        var route: LaunchRoute?
-        var directURLs: [URL] = []
-
-        for url in urls {
-            if let action = FinderHandoff.parseAction(from: url) {
-                guard route == nil else { continue }
-                switch action {
-                case .open(let archiveURL):
-                    route = .openArchive(archiveURL)
-                case .compress(let sources):
-                    if let request = try? CompressionRequest.makeDefault(for: sources) {
-                        route = .compressOptions(request)
-                    }
-                case .quickCompress:
-                    if let request = try? FinderHandoff.makeQuickCompressionRequest(from: url) {
-                        route = .quickCompress(request)
-                    }
-                case .extractHere(let archives):
-                    route = .extractHere(archives)
-                case .extractToFolder(let archives):
-                    route = .extractToFolder(archives)
-                case .extractTo(let archives):
-                    route = .extractTo(archives)
-                case .testArchives(let archives):
-                    route = .testArchives(archives)
-                case .checksum(let targetURLs, let algorithm):
-                    route = .checksum(targetURLs, algorithm)
-                }
-            } else {
-                directURLs.append(url)
-            }
-        }
-
-        if route == nil, !directURLs.isEmpty {
-            if directURLs.count == 1,
-               let onlyURL = directURLs.first,
-               !onlyURL.hasDirectoryPath,
-               ArchiveFormat.detect(from: onlyURL) != nil {
-                route = .openArchive(onlyURL)
-            } else if let request = try? CompressionRequest.makeDefault(for: directURLs) {
-                route = .compressOptions(request)
-            }
-        }
-
-        guard let resolvedRoute = route else {
+        guard let resolvedRoute = IncomingURLRouter.resolve(urls: urls) else {
             AppIdleQuitCoordinator.shared.evaluate()
             return
         }

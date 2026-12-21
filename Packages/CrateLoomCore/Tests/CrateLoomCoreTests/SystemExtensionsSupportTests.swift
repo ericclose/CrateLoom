@@ -128,4 +128,71 @@ struct SystemExtensionsSupportTests {
         """
         #expect(PlugInKitStatusParser.parseStatus(from: output, bundleIdentifier: id, defaultElectionIsEnabled: true) == .disabled)
     }
+
+    // MARK: - SystemExtensionsMonitor
+
+    @Test("SystemExtensionsMonitor transitions checking -> enabled/disabled/unknown and recovers from unknown")
+    @MainActor
+    func monitorTransitionsAndPlugInKitFailureFallback() async {
+        let fpEnabled = Locked<Bool>(false)
+        let plugInKitResponse = Locked<String?>(nil)
+        var observed: [SystemExtensionsSnapshot] = []
+
+        let monitor = SystemExtensionsMonitor(
+            isFileProviderEnabled: { fpEnabled.value },
+            queryQuickLookOutput: { _ in plugInKitResponse.value }
+        )
+        monitor.onSnapshotChange = { snapshot in
+            observed.append(snapshot)
+        }
+
+        #expect(monitor.snapshot == SystemExtensionsSnapshot(fileProvider: .disabled, quickLook: .checking))
+
+        // pluginkit failure -> .unknown
+        await monitor.refresh().value
+        #expect(monitor.snapshot == SystemExtensionsSnapshot(fileProvider: .disabled, quickLook: .unknown))
+
+        // Next refresh from .unknown transitions back through .checking -> .enabled
+        fpEnabled.value = true
+        plugInKitResponse.value = "+    \(PlugInKitStatusParser.quickLookExtensionIdentifier)(1.0)\n"
+        await monitor.refresh().value
+        #expect(monitor.snapshot == SystemExtensionsSnapshot(fileProvider: .enabled, quickLook: .enabled))
+        #expect(observed.contains(SystemExtensionsSnapshot(fileProvider: .enabled, quickLook: .checking)))
+    }
+
+    @Test("SystemExtensionsMonitor cancels superseded overlapping refreshes")
+    @MainActor
+    func monitorCancelsOverlappingRefreshes() async {
+        let callCount = Locked<Int>(0)
+        let firstStarted = AsyncStream<Void>.makeStream()
+        let releaseFirst = AsyncStream<Void>.makeStream()
+
+        let monitor = SystemExtensionsMonitor(
+            isFileProviderEnabled: { true },
+            queryQuickLookOutput: { id in
+                let current = callCount.withLock { count -> Int in
+                    count += 1
+                    return count
+                }
+                if current == 1 {
+                    firstStarted.continuation.yield()
+                    for await _ in releaseFirst.stream { break }
+                    return "-    \(id)(1.0)\n"
+                }
+                return "+    \(id)(1.0)\n"
+            }
+        )
+
+        let firstTask = monitor.refresh()
+        for await _ in firstStarted.stream { break }
+
+        let secondTask = monitor.refresh()
+        await secondTask.value
+        #expect(monitor.snapshot.quickLook == .enabled)
+
+        // Release the cancelled first refresh; its stale disabled output must be ignored.
+        releaseFirst.continuation.yield()
+        await firstTask.value
+        #expect(monitor.snapshot.quickLook == .enabled)
+    }
 }

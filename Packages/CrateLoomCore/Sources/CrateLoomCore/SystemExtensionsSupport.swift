@@ -173,3 +173,77 @@ public enum PlugInKitStatusParser {
         return beforeIsBoundary && afterIsBoundary
     }
 }
+
+/// Deep monitor in `CrateLoomCore` owning dual-extension status transitions
+/// (`unknown → checking → resolved`), overlapping refresh cancellation, and `pluginkit` parsing
+/// behind two narrow injectable probe adapters.
+@MainActor
+public final class SystemExtensionsMonitor {
+    public private(set) var snapshot: SystemExtensionsSnapshot
+    public var onSnapshotChange: (@MainActor (SystemExtensionsSnapshot) -> Void)?
+
+    private let isFileProviderEnabled: @Sendable () -> Bool
+    private let queryQuickLookOutput: @Sendable (String) async -> String?
+    private let quickLookBundleIdentifier: String
+    private var refreshTask: Task<Void, Never>?
+
+    public init(
+        isFileProviderEnabled: @escaping @Sendable () -> Bool,
+        queryQuickLookOutput: @escaping @Sendable (String) async -> String?,
+        quickLookBundleIdentifier: String = PlugInKitStatusParser.quickLookExtensionIdentifier
+    ) {
+        self.isFileProviderEnabled = isFileProviderEnabled
+        self.queryQuickLookOutput = queryQuickLookOutput
+        self.quickLookBundleIdentifier = quickLookBundleIdentifier
+        self.snapshot = SystemExtensionsSnapshot(
+            fileProvider: isFileProviderEnabled() ? .enabled : .disabled,
+            quickLook: .checking
+        )
+    }
+
+    @discardableResult
+    public func refresh() -> Task<Void, Never> {
+        let fileProviderStatus: ExtensionActivationStatus = isFileProviderEnabled() ? .enabled : .disabled
+        let quickLookStatus: ExtensionActivationStatus = snapshot.quickLook == .unknown
+            ? .checking
+            : snapshot.quickLook
+        updateSnapshot(SystemExtensionsSnapshot(fileProvider: fileProviderStatus, quickLook: quickLookStatus))
+
+        refreshTask?.cancel()
+        let query = queryQuickLookOutput
+        let bundleIdentifier = quickLookBundleIdentifier
+        let task = Task { [weak self] in
+            let output = await query(bundleIdentifier)
+            guard let self, !Task.isCancelled else { return }
+            let resolvedQuickLook: ExtensionActivationStatus
+            if let output {
+                resolvedQuickLook = PlugInKitStatusParser.parseStatus(
+                    from: output,
+                    bundleIdentifier: bundleIdentifier,
+                    defaultElectionIsEnabled: true
+                )
+            } else {
+                resolvedQuickLook = .unknown
+            }
+            self.updateSnapshot(
+                SystemExtensionsSnapshot(
+                    fileProvider: self.snapshot.fileProvider,
+                    quickLook: resolvedQuickLook
+                )
+            )
+        }
+        refreshTask = task
+        return task
+    }
+
+    public func cancelPendingRefresh() {
+        refreshTask?.cancel()
+        refreshTask = nil
+    }
+
+    private func updateSnapshot(_ updated: SystemExtensionsSnapshot) {
+        guard updated != snapshot else { return }
+        snapshot = updated
+        onSnapshotChange?(updated)
+    }
+}

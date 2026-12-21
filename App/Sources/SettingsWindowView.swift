@@ -64,7 +64,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
 
 struct SettingsWindowView: View {
     @State private var selectedSection: SettingsSection = .general
-    @State private var status = FinderExtensionStatus.shared
+    @State private var status = SystemExtensionsStatus.shared
     @State private var appearanceManager = AppAppearanceManager.shared
     @State private var previewCacheBytes: UInt64 = 0
     @State private var activeGuideFocus: ExtensionGuideFocus?

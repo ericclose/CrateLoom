@@ -77,7 +77,7 @@ struct OnboardingWizardView: View {
     let onComplete: () -> Void
 
     @State private var currentStep: OnboardingStep = .welcome
-    @State private var extensionStatus = FinderExtensionStatus.shared
+    @State private var extensionStatus = SystemExtensionsStatus.shared
     @State private var appearanceManager = AppAppearanceManager.shared
 
     @AppStorage(AppPreferencesStore.Key.finderContextMenusOnExternalStorage)
