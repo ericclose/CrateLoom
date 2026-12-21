@@ -651,23 +651,18 @@ private struct BrowserSheetsModifier: ViewModifier {
             .sheet(item: $compressionSheetViewModel) { sheetViewModel in
                 CompressionRequestSheet(
                     viewModel: sheetViewModel,
-                    onStartProgressHUD: {
-                        compressionSheetViewModel = nil
-                        CompressionWindowController.shared.presentProgressHUD(for: sheetViewModel)
-                    },
                     onDismiss: { compressionSheetViewModel = nil },
-                    onCreated: { createdURLs in
-                        CompressionWindowController.shared.dismissCompletedHUD()
+                    onSubmit: { requests in
                         compressionSheetViewModel = nil
-                        if !viewModel.isInArchiveMode {
-                            viewModel.refreshLocalDirectory()
-                        }
-                        if createdURLs.count == 1, let onlyURL = createdURLs.first {
-                            Task {
-                                await viewModel.openArchive(at: onlyURL)
+                        CompressionWindowController.shared.presentCompression(requests: requests) { createdURLs in
+                            if !viewModel.isInArchiveMode {
+                                viewModel.refreshLocalDirectory()
                             }
-                        } else if !createdURLs.isEmpty {
-                            if AppPreferencesStore.shared.revealOutputInFinder {
+                            if createdURLs.count == 1, let onlyURL = createdURLs.first {
+                                Task {
+                                    await viewModel.openArchive(at: onlyURL)
+                                }
+                            } else if !createdURLs.isEmpty, AppPreferencesStore.shared.revealOutputInFinder {
                                 NSWorkspace.shared.activateFileViewerSelecting(createdURLs)
                             }
                         }

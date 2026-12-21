@@ -1577,6 +1577,23 @@
         }
       }
     },
+    "Compressing %lld / %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compressing %lld / %lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在压缩 %lld / %lld"
+          }
+        }
+      }
+    },
     "Compressing %lld of %lld: %@…": {
       "extractionState": "manual",
       "localizations": {

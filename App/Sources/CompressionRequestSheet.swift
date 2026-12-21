@@ -5,18 +5,17 @@ import SwiftUI
 
 struct CompressionRequestSheet: View {
     @Bindable var viewModel: CompressionSheetViewModel
-    var onStartProgressHUD: (() -> Void)? = nil
     let onDismiss: () -> Void
-    let onCreated: ([URL]) -> Void
+    let onSubmit: ([CompressionRequest]) -> Void
 
     @State private var isExclusionRulesExpanded = false
     @State private var isExclusionHeaderHovered = false
 
     private var sourceSummary: String {
-        if viewModel.request.sources.count == 1, let first = viewModel.request.sources.first {
+        if viewModel.draft.request.sources.count == 1, let first = viewModel.draft.request.sources.first {
             return first.lastPathComponent
         }
-        return String(localized: "\(viewModel.request.sources.count) items selected")
+        return String(localized: "\(viewModel.draft.request.sources.count) items selected")
     }
 
     var body: some View {
@@ -27,7 +26,7 @@ struct CompressionRequestSheet: View {
                 subtitle: sourceSummary
             ) {
                 StatusPillBadge(
-                    viewModel.request.format.fileExtension.uppercased(),
+                    viewModel.draft.request.format.fileExtension.uppercased(),
                     color: CrateLoomTheme.brandPrimary,
                     isMonospaced: true
                 )
@@ -42,32 +41,19 @@ struct CompressionRequestSheet: View {
                 VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
                     outputSettingsCard
 
-                    if !viewModel.request.format.isSingleFileStream {
+                    if !viewModel.draft.request.format.isSingleFileStream {
                         filteringCard
                             .transition(.opacity.combined(with: .move(edge: .top)))
                     }
 
-                    if viewModel.canUseSplitVolumes {
+                    if viewModel.draft.canUseSplitVolumes {
                         splitVolumesCard
                             .transition(.opacity.combined(with: .move(edge: .top)))
                     }
 
-                    if viewModel.request.format.supportsEncryption {
+                    if viewModel.draft.request.format.supportsEncryption {
                         encryptionCard
                             .transition(.opacity.combined(with: .move(edge: .top)))
-                    }
-
-                    if viewModel.isCompressing {
-                        ModernProgressCard(
-                            statusText: viewModel.separateProgressLabel
-                                ?? viewModel.progress.currentEntry
-                                ?? String(localized: "Preparing…"),
-                            percentage: viewModel.progress.percentage,
-                            startDate: viewModel.compressionStartDate,
-                            estimator: viewModel.throughputEstimator,
-                            pauseController: viewModel.pauseController,
-                            isPaused: viewModel.isPaused
-                        )
                     }
 
                     if let errorMessage = viewModel.errorMessage {
@@ -76,9 +62,9 @@ struct CompressionRequestSheet: View {
                 }
                 .padding(.horizontal, CrateLoomTheme.windowPadding)
                 .padding(.vertical, 14)
-                .animation(.easeInOut(duration: 0.18), value: viewModel.request.format)
-                .animation(.easeInOut(duration: 0.18), value: viewModel.isEncryptionEnabled)
-                .animation(.easeInOut(duration: 0.18), value: viewModel.splitPreset)
+                .animation(.easeInOut(duration: 0.18), value: viewModel.draft.request.format)
+                .animation(.easeInOut(duration: 0.18), value: viewModel.draft.isEncryptionEnabled)
+                .animation(.easeInOut(duration: 0.18), value: viewModel.draft.splitPreset)
             }
             .frame(minHeight: 280, maxHeight: .infinity)
 
@@ -90,41 +76,38 @@ struct CompressionRequestSheet: View {
         }
         .background(CrateLoomTheme.canvasBackground)
         .frame(minWidth: 500, idealWidth: 520, maxWidth: .infinity, minHeight: 480, idealHeight: 600, maxHeight: .infinity)
-        .interactiveDismissDisabled(viewModel.isCompressing)
     }
 
     private var outputSettingsCard: some View {
         ModernCard(title: "Archive Settings", systemImage: "slider.horizontal.3") {
             VStack(alignment: .leading, spacing: 10) {
-                if viewModel.canUseSeparateArchivesMode {
+                if viewModel.draft.canUseSeparateArchivesMode {
                     CardFieldRow("Archive Mode") {
-                        Picker("Archive Mode", selection: $viewModel.isSeparateArchivesMode) {
+                        Picker("Archive Mode", selection: $viewModel.draft.isSeparateArchivesMode) {
                             Text("Single Archive").tag(false)
-                            Text("Separate Archives (\(viewModel.request.sources.count) items)").tag(true)
+                            Text("Separate Archives (\(viewModel.draft.request.sources.count) items)").tag(true)
                         }
                         .labelsHidden()
                         .pickerStyle(.segmented)
-                        .disabled(viewModel.isCompressing)
                     }
                 }
 
-                if !viewModel.isSeparateArchivesMode {
+                if !viewModel.draft.isSeparateArchivesMode {
                     CardFieldRow("Archive Name") {
                         TextField(
                             "Archive Name",
                             text: Binding(
-                                get: { viewModel.request.archiveName },
-                                set: { viewModel.updateArchiveName($0) }
+                                get: { viewModel.draft.request.archiveName },
+                                set: { viewModel.draft.updateArchiveName($0) }
                             )
                         )
                         .labelsHidden()
                         .textFieldStyle(.roundedBorder)
-                        .disabled(viewModel.isCompressing)
                     }
                 }
 
                 CardFieldRow("Format") {
-                    Picker("Format", selection: $viewModel.request.format) {
+                    Picker("Format", selection: $viewModel.draft.request.format) {
                         Section(LocalizedStringKey(CompressionFormatGroup.popular.title)) {
                             ForEach(CompressionFormat.formats(in: .popular)) { format in
                                 Text(LocalizedStringKey(format.displayName)).tag(format)
@@ -135,7 +118,7 @@ struct CompressionRequestSheet: View {
                                 Text(LocalizedStringKey(format.displayName)).tag(format)
                             }
                         }
-                        if viewModel.canUseSingleFileFormats {
+                        if viewModel.draft.canUseSingleFileFormats {
                             Section(LocalizedStringKey(CompressionFormatGroup.singleFileStreams.title)) {
                                 ForEach(CompressionFormat.formats(in: .singleFileStreams)) { format in
                                     Text(LocalizedStringKey(format.displayName)).tag(format)
@@ -145,23 +128,21 @@ struct CompressionRequestSheet: View {
                     }
                     .labelsHidden()
                     .pickerStyle(.menu)
-                    .disabled(viewModel.isCompressing)
                 }
 
                 CardFieldRow("Compression Level") {
-                    Picker("Compression Level", selection: $viewModel.request.compressionLevel) {
+                    Picker("Compression Level", selection: $viewModel.draft.request.compressionLevel) {
                         ForEach(CompressionLevel.allCases) { level in
                             Text(LocalizedStringKey(level.displayName)).tag(level)
                         }
                     }
                     .labelsHidden()
                     .pickerStyle(.segmented)
-                    .disabled(viewModel.isCompressing)
                 }
 
                 CardFieldRow("Destination") {
                     HStack(spacing: 8) {
-                        Text(viewModel.request.destinationDirectory.path)
+                        Text(viewModel.draft.request.destinationDirectory.path)
                             .font(.caption)
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -178,7 +159,6 @@ struct CompressionRequestSheet: View {
                         }
                         .buttonStyle(CapsuleSecondaryButtonStyle())
                         .controlSize(.small)
-                        .disabled(viewModel.isCompressing)
                     }
                 }
             }
@@ -188,9 +168,8 @@ struct CompressionRequestSheet: View {
     private var filteringCard: some View {
         ModernCard(title: "Filtering", systemImage: "line.3.horizontal.decrease.circle") {
             VStack(alignment: .leading, spacing: 10) {
-                Toggle("Exclude macOS metadata (.DS_Store, __MACOSX, ._*)", isOn: $viewModel.request.excludeMacOSMetadata)
+                Toggle("Exclude macOS metadata (.DS_Store, __MACOSX, ._*)", isOn: $viewModel.draft.request.excludeMacOSMetadata)
                     .toggleStyle(.checkbox)
-                    .disabled(viewModel.isCompressing)
 
                 Divider()
 
@@ -209,7 +188,7 @@ struct CompressionRequestSheet: View {
                             Text("Exclusion Rules")
                                 .font(.subheadline.weight(.medium))
                                 .foregroundStyle(.primary)
-                            let count = viewModel.activeExclusionRules.count
+                            let count = viewModel.draft.activeExclusionRules.count
                             if count > 0 {
                                 StatusPillBadge(
                                     String(localized: "\(count) active"),
@@ -251,14 +230,13 @@ struct CompressionRequestSheet: View {
                                     .foregroundStyle(.secondary)
                                 TextField(
                                     "Custom glob patterns",
-                                    text: $viewModel.customExclusionInput,
+                                    text: $viewModel.draft.customExclusionInput,
                                     prompt: Text("*.log, *.tmp, coverage"),
                                     axis: .vertical
                                 )
                                 .labelsHidden()
                                 .textFieldStyle(.roundedBorder)
                                 .lineLimit(2...4)
-                                .disabled(viewModel.isCompressing)
                                 Text("Separate patterns with commas or new lines (Option+Return). Applies to this Compression Request only.")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
@@ -277,35 +255,32 @@ struct CompressionRequestSheet: View {
         ModernCard(title: "Split Archive", systemImage: "square.split.2x1") {
             VStack(alignment: .leading, spacing: 10) {
                 CardFieldRow("Split to volumes") {
-                    Picker("Split to volumes", selection: $viewModel.splitPreset) {
+                    Picker("Split to volumes", selection: $viewModel.draft.splitPreset) {
                         ForEach(SplitVolumePreset.allCases) { preset in
-                            Text(preset.displayName).tag(preset)
+                            Text(LocalizedStringKey(preset.displayName)).tag(preset)
                         }
                     }
                     .labelsHidden()
                     .pickerStyle(.menu)
-                    .disabled(viewModel.isCompressing)
                 }
 
-                if viewModel.splitPreset == .custom {
+                if viewModel.draft.splitPreset == .custom {
                     CardFieldRow("Volume Size") {
                         HStack(spacing: 8) {
-                            TextField("Volume Size", text: $viewModel.customSplitValue)
+                            TextField("Volume Size", text: $viewModel.draft.customSplitValue)
                                 .labelsHidden()
                                 .textFieldStyle(.roundedBorder)
                                 .frame(width: 100)
-                                .disabled(viewModel.isCompressing)
-                            Picker("", selection: $viewModel.customSplitUnit) {
+                            Picker("", selection: $viewModel.draft.customSplitUnit) {
                                 Text(SplitVolumeUnit.megabytes.displayName).tag(SplitVolumeUnit.megabytes)
                                 Text(SplitVolumeUnit.gigabytes.displayName).tag(SplitVolumeUnit.gigabytes)
                             }
                             .labelsHidden()
                             .frame(width: 72)
-                            .disabled(viewModel.isCompressing)
                             Spacer()
                         }
                     }
-                    if viewModel.hasInvalidCustomSplitSize {
+                    if viewModel.draft.hasInvalidCustomSplitSize {
                         Text("Enter a positive whole number for the volume size.")
                             .font(.caption)
                             .foregroundStyle(.red)
@@ -318,34 +293,30 @@ struct CompressionRequestSheet: View {
     private var encryptionCard: some View {
         ModernCard(title: "Password & Encryption", systemImage: "lock.shield") {
             VStack(alignment: .leading, spacing: 10) {
-                Toggle("Encrypt with AES-256 password", isOn: $viewModel.isEncryptionEnabled)
+                Toggle("Encrypt with AES-256 password", isOn: $viewModel.draft.isEncryptionEnabled)
                     .toggleStyle(.checkbox)
-                    .disabled(viewModel.isCompressing)
 
-                if viewModel.isEncryptionEnabled {
+                if viewModel.draft.isEncryptionEnabled {
                     CardFieldRow("Password") {
-                        SecureField("Password", text: $viewModel.password)
+                        SecureField("Password", text: $viewModel.draft.password)
                             .labelsHidden()
                             .textFieldStyle(.roundedBorder)
-                            .disabled(viewModel.isCompressing)
                     }
                     CardFieldRow("Confirm Password") {
-                        SecureField("Confirm Password", text: $viewModel.confirmPassword)
+                        SecureField("Confirm Password", text: $viewModel.draft.confirmPassword)
                             .labelsHidden()
                             .textFieldStyle(.roundedBorder)
-                            .disabled(viewModel.isCompressing)
                     }
 
-                    if viewModel.passwordMismatch {
+                    if viewModel.draft.passwordMismatch {
                         Text("Passwords do not match.")
                             .font(.caption)
                             .foregroundStyle(.red)
                     }
 
-                    if viewModel.request.format.supportsHeaderEncryption {
-                        Toggle("Encrypt filenames (Header Encryption)", isOn: $viewModel.encryptHeaders)
+                    if viewModel.draft.request.format.supportsHeaderEncryption {
+                        Toggle("Encrypt filenames (Header Encryption)", isOn: $viewModel.draft.encryptHeaders)
                             .toggleStyle(.checkbox)
-                            .disabled(viewModel.isCompressing)
                     }
                 }
             }
@@ -355,35 +326,23 @@ struct CompressionRequestSheet: View {
     private var footerBar: some View {
         HStack(spacing: 10) {
             Spacer()
-            if viewModel.isCompressing {
-                Button(viewModel.isPaused ? String(localized: "Resume") : String(localized: "Pause")) {
-                    viewModel.togglePause()
-                }
-                .buttonStyle(CapsuleSecondaryButtonStyle())
-                Button("Cancel", role: .cancel) {
-                    viewModel.cancelCompression()
-                }
-                .buttonStyle(CapsuleSecondaryButtonStyle())
-            } else {
-                Button("Cancel", role: .cancel) {
-                    onDismiss()
-                }
-                .buttonStyle(CapsuleSecondaryButtonStyle())
-                .keyboardShortcut(.cancelAction)
-
-                Button(viewModel.isSeparateArchivesMode
-                       ? String(localized: "Create \(viewModel.request.sources.count) Archives")
-                       : String(localized: "Compress")) {
-                    viewModel.startCompression { createdURLs in
-                        onCreated(createdURLs)
-                    }
-                    onStartProgressHUD?()
-                }
-                .buttonStyle(BrandPrimaryButtonStyle())
-                .keyboardShortcut(.defaultAction)
-                .disabled(!viewModel.canStart)
-                .accessibilityIdentifier(AccessibilityID.compressSubmitButton)
+            Button("Cancel", role: .cancel) {
+                onDismiss()
             }
+            .buttonStyle(CapsuleSecondaryButtonStyle())
+            .keyboardShortcut(.cancelAction)
+
+            Button(viewModel.draft.isSeparateArchivesMode
+                   ? String(localized: "Create \(viewModel.draft.request.sources.count) Archives")
+                   : String(localized: "Compress")) {
+                if let requests = viewModel.buildExecutionRequests() {
+                    onSubmit(requests)
+                }
+            }
+            .buttonStyle(BrandPrimaryButtonStyle())
+            .keyboardShortcut(.defaultAction)
+            .disabled(!viewModel.draft.canStart)
+            .accessibilityIdentifier(AccessibilityID.compressSubmitButton)
         }
     }
 
@@ -391,43 +350,29 @@ struct CompressionRequestSheet: View {
         Toggle(
             LocalizedStringKey(preset.displayName),
             isOn: Binding(
-                get: { viewModel.selectedExclusionPresets.contains(preset) },
-                set: { viewModel.setExclusionPreset(preset, enabled: $0) }
+                get: { viewModel.draft.selectedExclusionPresets.contains(preset) },
+                set: { viewModel.draft.setExclusionPreset(preset, enabled: $0) }
             )
         )
         .toggleStyle(.checkbox)
         .font(.system(.callout, design: .monospaced))
-        .disabled(viewModel.isCompressing)
     }
 }
 
-/// Presents compression (Quick Compression or Compress with Options) using the unified
-/// borderless translucent Progress HUD while compressing.
+/// Presents compression (**Quick Compression** or options-based **Compression Request**)
+/// using the unified borderless translucent **Progress HUD** backed by `BatchOperationRunner`.
 @MainActor
 final class CompressionWindowController {
     static let shared = CompressionWindowController()
 
     private let host = StandaloneUtilityWindowHost()
-    private var activeCancelHandler: (() -> Void)?
 
     var window: NSWindow? { host.window }
 
-    private init() {
-        host.onWillClose = { [weak self] in
-            self?.activeCancelHandler?()
-            self?.activeCancelHandler = nil
-        }
-    }
+    private init() {}
 
     func presentOptions(request: CompressionRequest) {
-        activeCancelHandler?()
-        activeCancelHandler = nil
-
         let sheetViewModel = CompressionSheetViewModel(request: request)
-        activeCancelHandler = { [weak sheetViewModel] in
-            sheetViewModel?.cancelCompression()
-        }
-
         host.present(
             title: String(localized: "Create Archive"),
             contentSize: NSSize(width: 520, height: 600),
@@ -436,57 +381,37 @@ final class CompressionWindowController {
         ) {
             CompressionRequestSheet(
                 viewModel: sheetViewModel,
-                onStartProgressHUD: { [weak self, weak sheetViewModel] in
-                    guard let self, let sheetViewModel else { return }
-                    self.presentOptionsProgressHUD(viewModel: sheetViewModel)
-                },
                 onDismiss: { [weak self] in
                     self?.close()
                 },
-                onCreated: { [weak self] createdURLs in
-                    self?.activeCancelHandler = nil
-                    self?.close()
-                    if AppPreferencesStore.shared.revealOutputInFinder && !createdURLs.isEmpty {
-                        NSWorkspace.shared.activateFileViewerSelecting(createdURLs)
-                    }
+                onSubmit: { [weak self] requests in
+                    self?.presentCompression(requests: requests)
                 }
             )
         }
-    }
-
-    func presentProgressHUD(for viewModel: CompressionSheetViewModel) {
-        activeCancelHandler = { [weak viewModel] in
-            viewModel?.cancelCompression()
-        }
-        host.presentHUD {
-            CompressionOptionsProgressHUDView(
-                viewModel: viewModel,
-                onCancel: { [weak self] in
-                    self?.close()
-                },
-                onError: { [weak self] subtitle, message in
-                    self?.activeCancelHandler = nil
-                    self?.presentError(subtitle: subtitle, message: message)
-                }
-            )
-        }
-    }
-
-    private func presentOptionsProgressHUD(viewModel: CompressionSheetViewModel) {
-        presentProgressHUD(for: viewModel)
     }
 
     func presentQuickCompression(request: CompressionRequest) {
-        activeCancelHandler?()
-        activeCancelHandler = nil
+        presentCompression(requests: [request])
+    }
 
-        let archiveFilename = "\(request.archiveName).\(request.format.fileExtension)"
+    func presentCompression(
+        requests: [CompressionRequest],
+        onComplete: (([URL]) -> Void)? = nil
+    ) {
+        guard !requests.isEmpty else { return }
+        let totalCount = requests.count
         host.presentHUD {
             StandaloneBatchProgressHUDView<CompressionRequest, URL>(
                 icon: "archivebox.fill",
-                items: [request],
-                itemLabel: { _ in archiveFilename },
-                title: { _ in String(localized: "Compressing") },
+                items: requests,
+                itemLabel: { "\($0.archiveName).\($0.format.fileExtension)" },
+                title: { snapshot in
+                    if totalCount == 1 {
+                        return String(localized: "Compressing")
+                    }
+                    return String(localized: "Compressing \(snapshot.itemIndex + 1) / \(totalCount)")
+                },
                 onCancel: { [weak self] in
                     self?.close()
                 },
@@ -495,7 +420,9 @@ final class CompressionWindowController {
                 },
                 onComplete: { [weak self] createdURLs in
                     self?.close()
-                    if AppPreferencesStore.shared.revealOutputInFinder && !createdURLs.isEmpty {
+                    if let onComplete {
+                        onComplete(createdURLs)
+                    } else if AppPreferencesStore.shared.revealOutputInFinder && !createdURLs.isEmpty {
                         NSWorkspace.shared.activateFileViewerSelecting(createdURLs)
                     }
                 },
@@ -521,62 +448,7 @@ final class CompressionWindowController {
         }
     }
 
-    func dismissCompletedHUD() {
-        activeCancelHandler = nil
-        host.close()
-    }
-
     func close() {
-        activeCancelHandler?()
-        activeCancelHandler = nil
         host.close()
-    }
-}
-
-private struct CompressionOptionsProgressHUDView: View {
-    @Bindable var viewModel: CompressionSheetViewModel
-    let onCancel: () -> Void
-    let onError: (String?, String) -> Void
-
-    private var archiveFilename: String {
-        if viewModel.isSeparateArchivesMode {
-            return String(localized: "\(viewModel.request.sources.count) Archives")
-        }
-        return "\(viewModel.request.archiveName).\(viewModel.request.format.fileExtension)"
-    }
-
-    private var hudSubtitle: String {
-        if let separate = viewModel.separateProgressLabel, !separate.isEmpty {
-            return separate
-        }
-        if let entry = viewModel.progress.currentEntry, !entry.isEmpty {
-            return entry
-        }
-        return archiveFilename
-    }
-
-    var body: some View {
-        ProgressHUDView(
-            icon: "archivebox.fill",
-            title: String(localized: "Compressing"),
-            subtitle: hudSubtitle,
-            percentage: viewModel.progress.percentage,
-            startDate: viewModel.compressionStartDate,
-            estimator: viewModel.throughputEstimator,
-            pauseController: viewModel.pauseController,
-            isPaused: viewModel.isPaused,
-            onTogglePause: {
-                viewModel.togglePause()
-            },
-            onCancel: {
-                viewModel.cancelCompression()
-                onCancel()
-            }
-        )
-        .onChange(of: viewModel.errorMessage, initial: true) { _, newError in
-            if let newError {
-                onError(archiveFilename, newError)
-            }
-        }
     }
 }
