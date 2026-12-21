@@ -91,17 +91,16 @@ struct FinderOnboardingBanner: View {
 struct AppLanguageSettingView: View {
     var pickerAccessibilityID: String? = nil
 
-    @AppStorage(AppPreferences.appLanguage)
-    private var storedLanguageRawValue: String = AppLanguagePreference.system.rawValue
+    @AppStorage(AppPreferencesStore.Key.appLanguage)
+    private var storedLanguageRawValue: String = AppPreferencesStore.Defaults.appLanguage.rawValue
 
-    @State private var launchLanguage: AppLanguagePreference = AppLanguageStore().language
+    @State private var launchLanguage: AppLanguagePreference = AppPreferencesStore.shared.appLanguage
 
     private var selectedLanguageBinding: Binding<AppLanguagePreference> {
         Binding(
-            get: { AppLanguagePreference(rawValue: storedLanguageRawValue) ?? .system },
+            get: { AppLanguagePreference(rawValue: storedLanguageRawValue) ?? AppPreferencesStore.Defaults.appLanguage },
             set: { newValue in
-                storedLanguageRawValue = newValue.rawValue
-                AppLanguageStore().language = newValue
+                AppPreferencesStore.shared.appLanguage = newValue
             }
         )
     }

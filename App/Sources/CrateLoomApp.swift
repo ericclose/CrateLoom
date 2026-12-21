@@ -10,7 +10,7 @@ final class AppIdleQuitCoordinator {
     private lazy var controller = IdleQuitController(
         graceInterval: .seconds(3),
         isEnabled: {
-            UserDefaults.standard.object(forKey: AppPreferences.quitWhenIdleEnabled) as? Bool ?? true
+            AppPreferencesStore.shared.quitWhenIdleEnabled
         },
         snapshotProvider: { [weak self] in
             self?.currentActivitySnapshot(excluding: nil)
@@ -339,17 +339,7 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
     private var handledExternalLaunchAction = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        UserDefaults.standard.register(defaults: [
-            AppPreferences.quitWhenIdleEnabled: true,
-            AppPreferences.revealOutputInFinder: true,
-            AppPreferences.moveSourceToTrashAfterExtraction: false,
-            AppPreferences.appearanceMode: AppAppearanceMode.automatic.rawValue,
-            AppPreferences.browserViewMode: BrowserViewMode.list.rawValue,
-            AppPreferences.progressHUDKeepOnTop: true,
-            AppPreferences.finderContextMenusOnExternalStorage: true,
-            AppPreferences.hasCompletedOnboarding: false,
-            AppPreferences.appLanguage: AppLanguagePreference.system.rawValue,
-        ])
+        AppPreferencesStore.shared.registerDefaults()
         AppAppearanceManager.shared.startObserving()
         PreviewCache.purgeStaleCaches()
         EditWorkspace.purgeStaleWorkspaces()
@@ -373,7 +363,7 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
                     || IntegrityTestWindowController.shared.window?.isVisible == true
                     || OnboardingWindowController.shared.window?.isVisible == true
                 if !hasAnyVisibleWindow {
-                    if OnboardingPreferenceStore().shouldPresentOnLaunch(
+                    if AppPreferencesStore.shared.shouldPresentOnboardingOnLaunch(
                         isUITesting: false,
                         handledExternalLaunchAction: self.handledExternalLaunchAction
                     ) {
@@ -393,11 +383,7 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
 
         handledExternalLaunchAction = true
         AppIdleQuitCoordinator.shared.cancelPendingTermination()
-        UserDefaults.standard.set(false, forKey: AppPreferences.quitWhenIdleEnabled)
-        UserDefaults.standard.set(true, forKey: AppPreferences.hasDismissedFinderOnboarding)
-        UserDefaults.standard.set(true, forKey: AppPreferences.hasCompletedOnboarding)
-        UserDefaults.standard.set(false, forKey: AppPreferences.revealOutputInFinder)
-        UserDefaults.standard.set(BrowserViewMode.list.rawValue, forKey: AppPreferences.browserViewMode)
+        AppPreferencesStore.shared.applyUITestingDefaults()
 
         if args.contains("--uitesting-onboarding") {
             OnboardingWindowController.shared.present(isReplay: false)

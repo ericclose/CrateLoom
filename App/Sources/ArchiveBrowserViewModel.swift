@@ -3,28 +3,6 @@ import CrateLoomCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-enum AppPreferences {
-    static let autoWritebackEnabled = "autoWritebackEnabled"
-    static let quitWhenIdleEnabled = "quitWhenIdleEnabled"
-    static let moveSourceToTrashAfterExtraction = "moveSourceToTrashAfterExtraction"
-    static let revealOutputInFinder = "revealOutputInFinder"
-    static let appearanceMode = AppAppearanceStore.storageKey
-    static let browserViewMode = BrowserViewModeStore.storageKey
-    static let progressHUDKeepOnTop = ProgressHUDPreferenceStore.keepOnTopStorageKey
-    static let finderContextMenusOnExternalStorage = FinderExternalStoragePreferenceStore.storageKey
-    static let hasDismissedFinderOnboarding = "hasDismissedFinderOnboarding"
-    static let hasCompletedOnboarding = OnboardingPreferenceStore.hasCompletedOnboardingKey
-    static let appLanguage = AppLanguageStore.storageKey
-
-    static var shouldMoveSourceToTrashAfterExtraction: Bool {
-        UserDefaults.standard.bool(forKey: moveSourceToTrashAfterExtraction)
-    }
-
-    static var shouldRevealOutputInFinder: Bool {
-        UserDefaults.standard.object(forKey: revealOutputInFinder) as? Bool ?? true
-    }
-}
-
 /// AppKit dialog adapter bridging `ArchiveBrowserCoordinator` to `PasswordPromptSheet` and `NSAlert`.
 @MainActor
 private final class AppKitBrowserDialogAdapter: ArchiveBrowserDialogAdapter {

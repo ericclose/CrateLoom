@@ -68,12 +68,12 @@ final class ExtractionWindowController {
                     self?.close()
                     let extractedRoots = outputs.flatMap(\.extractedRoots)
                     let extractedArchives = outputs.map(\.archiveURL)
-                    if AppPreferences.shouldMoveSourceToTrashAfterExtraction {
+                    if AppPreferencesStore.shared.moveSourceToTrashAfterExtraction {
                         for archiveURL in extractedArchives {
                             try? FileManager.default.trashItem(at: archiveURL, resultingItemURL: nil)
                         }
                     }
-                    if AppPreferences.shouldRevealOutputInFinder && !extractedRoots.isEmpty {
+                    if AppPreferencesStore.shared.revealOutputInFinder && !extractedRoots.isEmpty {
                         NSWorkspace.shared.activateFileViewerSelecting(extractedRoots)
                     }
                 },

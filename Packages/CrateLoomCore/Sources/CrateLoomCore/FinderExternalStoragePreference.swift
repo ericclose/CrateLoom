@@ -63,31 +63,3 @@ public enum FinderExternalStoragePolicy {
         return !urls.contains { volumeClassifier($0).isExternalStorage }
     }
 }
-
-/// Persists whether Finder Sync context menus are shown on external and removable storage volumes.
-public final class FinderExternalStoragePreferenceStore: @unchecked Sendable {
-    public static let storageKey = "finderContextMenusOnExternalStorage"
-    public static let hostAppSuiteName = "com.crateloom.app"
-
-    private let defaults: UserDefaults
-
-    public init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-    }
-
-    /// Creates a store reading the host app's preference domain from the sandboxed Finder Sync extension.
-    public static func sharedForExtension() -> FinderExternalStoragePreferenceStore {
-        FinderExternalStoragePreferenceStore(
-            defaults: UserDefaults(suiteName: hostAppSuiteName) ?? .standard
-        )
-    }
-
-    public var isEnabled: Bool {
-        get {
-            defaults.object(forKey: Self.storageKey) as? Bool ?? true
-        }
-        set {
-            defaults.set(newValue, forKey: Self.storageKey)
-        }
-    }
-}

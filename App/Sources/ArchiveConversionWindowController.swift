@@ -73,7 +73,7 @@ final class ArchiveConversionWindowController {
                 },
                 onComplete: { [weak self] outputURLs in
                     self?.close()
-                    if AppPreferences.shouldRevealOutputInFinder && !outputURLs.isEmpty {
+                    if AppPreferencesStore.shared.revealOutputInFinder && !outputURLs.isEmpty {
                         NSWorkspace.shared.activateFileViewerSelecting(outputURLs)
                     }
                 },

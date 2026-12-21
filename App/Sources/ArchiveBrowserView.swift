@@ -22,8 +22,10 @@ struct ArchiveBrowserView: View {
     @State private var newFolderTargetDirectory = ""
     @State private var renamingEntry: ArchiveEntry?
     @State private var renameText = ""
-    @AppStorage(AppPreferences.hasDismissedFinderOnboarding) private var hasDismissedFinderOnboarding = false
-    @AppStorage(AppPreferences.browserViewMode) private var storedViewModeRawValue = BrowserViewMode.list.rawValue
+    @AppStorage(AppPreferencesStore.Key.hasDismissedFinderOnboarding)
+    private var hasDismissedFinderOnboarding = AppPreferencesStore.Defaults.hasDismissedFinderOnboarding
+    @AppStorage(AppPreferencesStore.Key.browserViewMode)
+    private var storedViewModeRawValue = AppPreferencesStore.Defaults.browserViewMode.rawValue
     @State private var finderStatus = FinderExtensionStatus.shared
     @State private var recentArchives = RecentArchivesStore.shared
 
@@ -665,7 +667,7 @@ private struct BrowserSheetsModifier: ViewModifier {
                                 await viewModel.openArchive(at: onlyURL)
                             }
                         } else if !createdURLs.isEmpty {
-                            if AppPreferences.shouldRevealOutputInFinder {
+                            if AppPreferencesStore.shared.revealOutputInFinder {
                                 NSWorkspace.shared.activateFileViewerSelecting(createdURLs)
                             }
                         }

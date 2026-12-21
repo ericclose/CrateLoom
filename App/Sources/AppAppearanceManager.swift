@@ -8,18 +8,18 @@ import Foundation
 final class AppAppearanceManager {
     static let shared = AppAppearanceManager()
 
-    private let store: AppAppearanceStore
+    private let store: AppPreferencesStore
     private var defaultsObserver: NSObjectProtocol?
 
     private(set) var mode: AppAppearanceMode
 
-    private init(store: AppAppearanceStore = AppAppearanceStore()) {
+    private init(store: AppPreferencesStore = .shared) {
         self.store = store
-        self.mode = store.mode
+        self.mode = store.appearanceMode
     }
 
     func startObserving() {
-        apply(store.mode)
+        apply(store.appearanceMode)
         guard defaultsObserver == nil else { return }
         defaultsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification,
@@ -28,7 +28,7 @@ final class AppAppearanceManager {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                let storedMode = self.store.mode
+                let storedMode = self.store.appearanceMode
                 if storedMode != self.mode {
                     self.apply(storedMode)
                 }
@@ -37,7 +37,7 @@ final class AppAppearanceManager {
     }
 
     func setMode(_ newMode: AppAppearanceMode) {
-        store.mode = newMode
+        store.appearanceMode = newMode
         apply(newMode)
     }
 

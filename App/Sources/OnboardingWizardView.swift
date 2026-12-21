@@ -51,7 +51,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     }
 
     private func finishAndTransition() {
-        OnboardingPreferenceStore().markCompleted()
+        AppPreferencesStore.shared.markOnboardingCompleted()
         didTransitionToBrowser = true
         let shouldOpenBrowser = !isReplay || BrowserWindowController.shared.visibleWindowCount == 0
         window?.close()
@@ -62,7 +62,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        OnboardingPreferenceStore().markCompleted()
+        AppPreferencesStore.shared.markOnboardingCompleted()
         window = nil
         if !didTransitionToBrowser && !isReplay && BrowserWindowController.shared.visibleWindowCount == 0 {
             BrowserWindowController.shared.openOrFocusMainWindow()
@@ -80,8 +80,8 @@ struct OnboardingWizardView: View {
     @State private var extensionStatus = FinderExtensionStatus.shared
     @State private var appearanceManager = AppAppearanceManager.shared
 
-    @AppStorage(AppPreferences.finderContextMenusOnExternalStorage)
-    private var enableExternalStorageMenus = true
+    @AppStorage(AppPreferencesStore.Key.finderContextMenusOnExternalStorage)
+    private var enableExternalStorageMenus = AppPreferencesStore.Defaults.finderContextMenusOnExternalStorage
 
     init(isReplay: Bool = false, onComplete: @escaping () -> Void) {
         self.isReplay = isReplay

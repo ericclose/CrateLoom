@@ -3,7 +3,7 @@ import CrateLoomCore
 import FinderSync
 
 final class FinderSync: FIFinderSync {
-    private let externalStoragePreferences = FinderExternalStoragePreferenceStore.sharedForExtension()
+    private let preferences = AppPreferencesStore.sharedForExtension()
 
     override init() {
         super.init()
@@ -17,7 +17,7 @@ final class FinderSync: FIFinderSync {
         let urls = selectedTargetURLs()
         guard FinderExternalStoragePolicy.shouldShowContextMenu(
             for: urls,
-            allowExternalStorage: externalStoragePreferences.isEnabled
+            allowExternalStorage: preferences.finderContextMenusOnExternalStorage
         ) else {
             return nil
         }

@@ -39,7 +39,7 @@ extension ArchiveBrowserViewModel {
                 }) else {
                     return
                 }
-                if AppPreferences.shouldMoveSourceToTrashAfterExtraction,
+                if AppPreferencesStore.shared.moveSourceToTrashAfterExtraction,
                    !extracted.isEmpty,
                    !self.isViewingNestedArchive
                 {
@@ -49,7 +49,7 @@ extension ArchiveBrowserViewModel {
                     try? FileManager.default.trashItem(at: sourceURL, resultingItemURL: nil)
                     await self.openLocalDirectory(parentDir)
                 }
-                if AppPreferences.shouldRevealOutputInFinder, let first = extracted.first {
+                if AppPreferencesStore.shared.revealOutputInFinder, let first = extracted.first {
                     NSWorkspace.shared.activateFileViewerSelecting([first])
                 }
             } catch is CancellationError {
@@ -79,7 +79,7 @@ extension ArchiveBrowserViewModel {
                 }) else {
                     return
                 }
-                if AppPreferences.shouldRevealOutputInFinder && !extracted.isEmpty {
+                if AppPreferencesStore.shared.revealOutputInFinder && !extracted.isEmpty {
                     NSWorkspace.shared.activateFileViewerSelecting(extracted)
                 }
             } catch is CancellationError {
@@ -237,13 +237,13 @@ extension ArchiveBrowserViewModel {
         if !pendingModifiedEdits.contains(where: { $0.entryPath == modified.entryPath }) {
             pendingModifiedEdits.append(modified)
         }
-        if UserDefaults.standard.bool(forKey: AppPreferences.autoWritebackEnabled) && !isBusy {
+        if AppPreferencesStore.shared.autoWritebackEnabled && !isBusy {
             writeBackEdit(for: modified.entryPath)
         }
     }
 
     func drainAutoWritebackIfNeeded() {
-        guard UserDefaults.standard.bool(forKey: AppPreferences.autoWritebackEnabled),
+        guard AppPreferencesStore.shared.autoWritebackEnabled,
               !isBusy,
               let next = pendingModifiedEdits.first
         else {

@@ -69,12 +69,18 @@ struct SettingsWindowView: View {
     @State private var previewCacheBytes: UInt64 = 0
     @State private var activeGuideFocus: ExtensionGuideFocus?
 
-    @AppStorage(AppPreferences.autoWritebackEnabled) private var autoWritebackEnabled = false
-    @AppStorage(AppPreferences.quitWhenIdleEnabled) private var quitWhenIdleEnabled = true
-    @AppStorage(AppPreferences.moveSourceToTrashAfterExtraction) private var moveSourceToTrashAfterExtraction = false
-    @AppStorage(AppPreferences.revealOutputInFinder) private var revealOutputInFinder = true
-    @AppStorage(AppPreferences.progressHUDKeepOnTop) private var progressHUDKeepOnTop = true
-    @AppStorage(AppPreferences.finderContextMenusOnExternalStorage) private var finderContextMenusOnExternalStorage = true
+    @AppStorage(AppPreferencesStore.Key.autoWritebackEnabled)
+    private var autoWritebackEnabled = AppPreferencesStore.Defaults.autoWritebackEnabled
+    @AppStorage(AppPreferencesStore.Key.quitWhenIdleEnabled)
+    private var quitWhenIdleEnabled = AppPreferencesStore.Defaults.quitWhenIdleEnabled
+    @AppStorage(AppPreferencesStore.Key.moveSourceToTrashAfterExtraction)
+    private var moveSourceToTrashAfterExtraction = AppPreferencesStore.Defaults.moveSourceToTrashAfterExtraction
+    @AppStorage(AppPreferencesStore.Key.revealOutputInFinder)
+    private var revealOutputInFinder = AppPreferencesStore.Defaults.revealOutputInFinder
+    @AppStorage(AppPreferencesStore.Key.progressHUDKeepOnTop)
+    private var progressHUDKeepOnTop = AppPreferencesStore.Defaults.progressHUDKeepOnTop
+    @AppStorage(AppPreferencesStore.Key.finderContextMenusOnExternalStorage)
+    private var finderContextMenusOnExternalStorage = AppPreferencesStore.Defaults.finderContextMenusOnExternalStorage
 
     var body: some View {
         HStack(spacing: 0) {

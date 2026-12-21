@@ -178,7 +178,7 @@ final class StandaloneUtilityWindowHost: NSObject, NSWindowDelegate {
 
     @discardableResult
     private func applyHUDWindowLevel(to targetWindow: NSWindow) -> Bool {
-        let keepOnTop = ProgressHUDPreferenceStore().keepOnTop
+        let keepOnTop = AppPreferencesStore.shared.progressHUDKeepOnTop
         let desiredLevel: NSWindow.Level = keepOnTop ? .floating : .normal
         if targetWindow.level != desiredLevel {
             targetWindow.level = desiredLevel

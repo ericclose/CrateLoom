@@ -20,33 +20,3 @@ public enum AppLanguagePreference: String, CaseIterable, Sendable, Equatable, Id
         }
     }
 }
-
-/// Persists and synchronizes the user's preferred app language with `UserDefaults` (`AppleLanguages`).
-public final class AppLanguageStore: @unchecked Sendable {
-    public static let storageKey = "appLanguagePreference"
-    public static let appleLanguagesKey = "AppleLanguages"
-
-    private let defaults: UserDefaults
-
-    public init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-    }
-
-    public var language: AppLanguagePreference {
-        get {
-            guard let rawValue = defaults.string(forKey: Self.storageKey),
-                  let resolved = AppLanguagePreference(rawValue: rawValue) else {
-                return .system
-            }
-            return resolved
-        }
-        set {
-            defaults.set(newValue.rawValue, forKey: Self.storageKey)
-            if let appleLanguages = newValue.appleLanguagesValue {
-                defaults.set(appleLanguages, forKey: Self.appleLanguagesKey)
-            } else {
-                defaults.removeObject(forKey: Self.appleLanguagesKey)
-            }
-        }
-    }
-}
