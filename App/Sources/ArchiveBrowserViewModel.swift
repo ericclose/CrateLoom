@@ -37,6 +37,7 @@ final class ArchiveBrowserViewModel {
     var operationStartDate: Date?
     var operationThroughputEstimator = ThroughputEstimator(totalBytes: 0)
     private(set) var archiveFileSize: UInt64?
+    private(set) var archiveModifiedDate: Date?
     private(set) var overallStatistics: ArchiveStatistics?
     private(set) var selectedEncoding: FilenameEncoding = .automatic
     private(set) var isSessionUnlocked = false
@@ -888,6 +889,7 @@ final class ArchiveBrowserViewModel {
         session = nil
         contents = nil
         archiveFileSize = nil
+        archiveModifiedDate = nil
         overallStatistics = nil
         isSessionUnlocked = false
         Task {
@@ -923,9 +925,10 @@ final class ArchiveBrowserViewModel {
                 navigator.navigateToArchiveDirectory(validated, recordHistory: false)
             }
         }
-        let fileSize = Self.readFileSize(at: loaded.url)
-        archiveFileSize = fileSize
-        overallStatistics = loaded.overallStatistics(archiveFileSize: fileSize)
+        let metadata = Self.readFileMetadata(at: loaded.url)
+        archiveFileSize = metadata.size
+        archiveModifiedDate = metadata.modifiedDate
+        overallStatistics = loaded.overallStatistics(archiveFileSize: metadata.size)
     }
 
     func updateRootLoadedContents(_ loaded: ArchiveContents) {
@@ -936,9 +939,12 @@ final class ArchiveBrowserViewModel {
         }
     }
 
-    private static func readFileSize(at url: URL) -> UInt64? {
+    private static func readFileMetadata(at url: URL) -> (size: UInt64?, modifiedDate: Date?) {
         let resolvedPath = url.resolvingSymlinksInPath().path
-        return (try? FileManager.default.attributesOfItem(atPath: resolvedPath)[.size] as? NSNumber)?.uint64Value
+        let attrs = try? FileManager.default.attributesOfItem(atPath: resolvedPath)
+        let size = (attrs?[.size] as? NSNumber)?.uint64Value
+        let modifiedDate = attrs?[.modificationDate] as? Date
+        return (size, modifiedDate)
     }
 
     private func unlockActiveSession(with password: String) async throws {

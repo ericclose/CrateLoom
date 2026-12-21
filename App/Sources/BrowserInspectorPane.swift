@@ -13,12 +13,19 @@ struct BrowserInspectorPane: View {
     let selectedLocalItems: [LocalFileItem]
     let selectedArchiveEntries: [ArchiveEntry]
 
+    private struct InspectorPill: Identifiable {
+        let id: String
+        let text: String
+        let systemImage: String?
+        let color: Color
+    }
+
     private var headerTitle: LocalizedStringKey {
         if viewModel.contents != nil {
             if selectedArchiveEntries.isEmpty {
                 return "Archive Details"
             } else if selectedArchiveEntries.count == 1 {
-                return "Item Details"
+                return "Entry Details"
             } else {
                 return "Selection Details"
             }
@@ -34,10 +41,13 @@ struct BrowserInspectorPane: View {
     }
 
     var body: some View {
+        let cardShape = RoundedRectangle(cornerRadius: CrateLoomTheme.cornerRadiusSheetCard, style: .continuous)
+
         VStack(alignment: .leading, spacing: 0) {
             Text(headerTitle)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
                 .padding(.horizontal, 16)
                 .padding(.top, 14)
                 .padding(.bottom, 10)
@@ -55,14 +65,9 @@ struct BrowserInspectorPane: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(
-                RoundedRectangle(cornerRadius: CrateLoomTheme.cornerRadiusSheetCard, style: .continuous)
-                    .fill(CrateLoomTheme.cardBackground)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: CrateLoomTheme.cornerRadiusSheetCard, style: .continuous)
-                    .strokeBorder(CrateLoomTheme.cardBorder, lineWidth: 0.75)
-            )
+            .background(cardShape.fill(CrateLoomTheme.cardBackground))
+            .clipShape(cardShape)
+            .overlay(cardShape.strokeBorder(CrateLoomTheme.cardBorder, lineWidth: 0.75))
             .shadow(color: CrateLoomTheme.cardShadowColor, radius: 6, x: 0, y: 2)
             .padding(.horizontal, 10)
             .padding(.bottom, 10)
@@ -129,16 +134,18 @@ struct BrowserInspectorPane: View {
 
             inspectorHeaderBlock(
                 title: item.name,
-                subtitle: item.archiveFormat.map(Self.formatSubtitle) ?? item.kindDescription
-            ) {
-                if let format = item.archiveFormat {
-                    StatusPillBadge(
-                        format.isEditable ? String(localized: "Editable") : String(localized: "Read-Only"),
-                        systemImage: format.isEditable ? nil : "lock.fill",
-                        color: format.isEditable ? CrateLoomTheme.brandPrimary : .orange
-                    )
-                }
-            }
+                subtitle: item.archiveFormat.map(Self.formatSubtitle) ?? item.kindDescription,
+                pills: item.archiveFormat.map { format in
+                    [
+                        InspectorPill(
+                            id: "mode",
+                            text: format.isEditable ? String(localized: "Editable") : String(localized: "Read-Only"),
+                            systemImage: format.isEditable ? nil : "lock.fill",
+                            color: format.isEditable ? CrateLoomTheme.brandPrimary : .orange
+                        ),
+                    ]
+                } ?? []
+            )
 
             inspectorMetadataTable {
                 InspectorMetadataRow(label: "Kind", value: item.kindDescription)
@@ -159,7 +166,7 @@ struct BrowserInspectorPane: View {
             }
 
             inspectorSecondaryActions {
-                if item.isRegularFile || item.isArchive {
+                if item.isRegularFile {
                     Button {
                         ChecksumWindowController.shared.present(urls: [item.url], algorithm: .all)
                     } label: {
@@ -248,7 +255,28 @@ struct BrowserInspectorPane: View {
     private func archiveOverviewView(contents: ArchiveContents) -> some View {
         let stats = viewModel.overallStatistics ?? contents.overallStatistics()
         let archiveFileSize = viewModel.archiveFileSize
-        let modifiedDate = (try? contents.url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        let modifiedDate = viewModel.archiveModifiedDate
+
+        var pills: [InspectorPill] = [
+            InspectorPill(
+                id: "mode",
+                text: contents.isEditable ? String(localized: "Editable") : String(localized: "Read-Only"),
+                systemImage: contents.isEditable ? nil : "lock.fill",
+                color: contents.isEditable ? CrateLoomTheme.brandPrimary : .orange
+            ),
+        ]
+        if contents.hasEncryptedEntries {
+            pills.append(
+                InspectorPill(
+                    id: "encryption",
+                    text: viewModel.isSessionUnlocked
+                        ? String(localized: "Unlocked")
+                        : String(localized: "Encrypted"),
+                    systemImage: viewModel.isSessionUnlocked ? "lock.open.fill" : "lock.fill",
+                    color: viewModel.isSessionUnlocked ? .green : .orange
+                )
+            )
+        }
 
         return VStack(alignment: .leading, spacing: 18) {
             heroVisualContainer {
@@ -257,24 +285,9 @@ struct BrowserInspectorPane: View {
 
             inspectorHeaderBlock(
                 title: contents.url.lastPathComponent,
-                subtitle: Self.formatSubtitle(for: contents.format)
-            ) {
-                StatusPillBadge(
-                    contents.isEditable ? String(localized: "Editable") : String(localized: "Read-Only"),
-                    systemImage: contents.isEditable ? nil : "lock.fill",
-                    color: contents.isEditable ? CrateLoomTheme.brandPrimary : .orange
-                )
-
-                if contents.hasEncryptedEntries {
-                    StatusPillBadge(
-                        viewModel.isSessionUnlocked
-                            ? String(localized: "Unlocked")
-                            : String(localized: "Encrypted"),
-                        systemImage: viewModel.isSessionUnlocked ? "lock.open.fill" : "lock.fill",
-                        color: viewModel.isSessionUnlocked ? .green : .orange
-                    )
-                }
-            }
+                subtitle: Self.formatSubtitle(for: contents.format),
+                pills: pills
+            )
 
             inspectorMetadataTable {
                 InspectorMetadataRow(
@@ -358,16 +371,18 @@ struct BrowserInspectorPane: View {
                 title: entry.name,
                 subtitle: entry.isDirectory
                     ? String(localized: "Folder")
-                    : (nestedFormat.map(Self.formatSubtitle) ?? Self.entryKindSubtitle(for: entry))
-            ) {
-                if entry.isEncrypted {
-                    StatusPillBadge(
-                        String(localized: "Encrypted"),
-                        systemImage: "lock.fill",
-                        color: .orange
-                    )
-                }
-            }
+                    : (nestedFormat.map(Self.formatSubtitle) ?? Self.entryKindSubtitle(for: entry)),
+                pills: entry.isEncrypted ? [
+                    InspectorPill(
+                        id: "encryption",
+                        text: viewModel.isSessionUnlocked
+                            ? String(localized: "Unlocked")
+                            : String(localized: "Encrypted"),
+                        systemImage: viewModel.isSessionUnlocked ? "lock.open.fill" : "lock.fill",
+                        color: viewModel.isSessionUnlocked ? .green : .orange
+                    ),
+                ] : []
+            )
 
             inspectorMetadataTable {
                 InspectorMetadataRow(
@@ -377,7 +392,7 @@ struct BrowserInspectorPane: View {
                 )
                 inspectorDivider
                 InspectorMetadataRow(
-                    label: "Compressed",
+                    label: "Compressed Size",
                     value: entry.isDirectory ? "—" : (entry.compressedSize.map { AppFormatters.formatBytes($0) } ?? "—"),
                     monospaced: true
                 )
@@ -388,7 +403,9 @@ struct BrowserInspectorPane: View {
                 inspectorDivider
                 InspectorMetadataRow(
                     label: "Encryption",
-                    value: entry.isEncrypted ? String(localized: "Yes") : String(localized: "No")
+                    value: entry.isEncrypted
+                        ? (viewModel.isSessionUnlocked ? String(localized: "Yes (Unlocked)") : String(localized: "Yes"))
+                        : String(localized: "No")
                 )
                 inspectorDivider
                 InspectorMetadataRow(
@@ -463,10 +480,10 @@ struct BrowserInspectorPane: View {
         .padding(.top, 4)
     }
 
-    private func inspectorHeaderBlock<Pills: View>(
+    private func inspectorHeaderBlock(
         title: String,
         subtitle: String,
-        @ViewBuilder pills: () -> Pills = { EmptyView() }
+        pills: [InspectorPill] = []
     ) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
@@ -481,8 +498,20 @@ struct BrowserInspectorPane: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
 
-            HStack(spacing: 6) {
-                pills()
+            if !pills.isEmpty {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        ForEach(pills) { pill in
+                            StatusPillBadge(pill.text, systemImage: pill.systemImage, color: pill.color)
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(pills) { pill in
+                            StatusPillBadge(pill.text, systemImage: pill.systemImage, color: pill.color)
+                        }
+                    }
+                }
+                .padding(.top, 2)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -548,7 +577,7 @@ struct BrowserInspectorPane: View {
         case .rar: return String(localized: "RAR Archive")
         case .dmg: return String(localized: "Disk Image (DMG)")
         case .iso: return String(localized: "ISO Disc Image")
-        case .splitVolume: return String(localized: "Split Volume Archive")
+        case .splitVolume: return String(localized: "Split Archive")
         default: return String(localized: "\(format.rawValue.uppercased()) Archive")
         }
     }
