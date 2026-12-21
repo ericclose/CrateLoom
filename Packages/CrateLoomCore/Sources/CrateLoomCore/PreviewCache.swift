@@ -13,6 +13,7 @@ public enum PreviewEligibilityDecision: Sendable, Equatable {
 /// and prompting confirmation for oversized previewable files (default > 4 GiB).
 public enum PreviewEligibility {
     public static let defaultLargeFileThresholdBytes: UInt64 = 4 * 1024 * 1024 * 1024 // 4 GiB
+    public static let defaultInspectorThumbnailMaxBytes: UInt64 = 10 * 1024 * 1024 // 10 MiB
 
     private static let nonPreviewableExtensions: Set<String> = [
         "img", "iso", "dmg", "vmdk", "qcow2", "vhd", "vhdx", "sparseimage", "sparsebundle",
@@ -76,6 +77,25 @@ public enum PreviewEligibility {
         }
 
         return .allowed
+    }
+
+    /// Evaluates whether an Archive Entry can be silently extracted on demand for an Inspector
+    /// thumbnail without blocking the UI or streaming an entire compressed tarball.
+    public static func supportsInspectorThumbnail(
+        entry: ArchiveEntry,
+        archiveFormat: ArchiveFormat,
+        isSessionUnlocked: Bool,
+        maxBytes: UInt64 = defaultInspectorThumbnailMaxBytes
+    ) -> Bool {
+        guard !entry.isDirectory,
+              !entry.isNestedArchive,
+              !archiveFormat.isCompressedTar,
+              !entry.isEncrypted || isSessionUnlocked,
+              entry.uncompressedSize > 0,
+              evaluate(entry: entry, thresholdBytes: maxBytes) == .allowed else {
+            return false
+        }
+        return true
     }
 
     private static func isPreviewableExtension(_ ext: String, fileName: String) -> Bool {

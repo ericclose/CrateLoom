@@ -175,4 +175,28 @@ struct PreviewCacheTests {
         #expect(!FileManager.default.fileExists(atPath: partialFile.path))
         #expect(PreviewCache.totalGlobalCachedBytes(in: cacheRoot) == 0)
     }
+
+    @Test("Inspector thumbnail policy allows lightweight media/documents and skips compressed TAR, locked, and oversized entries")
+    func evaluatesInspectorThumbnailPolicy() {
+        func makeEntry(_ name: String, size: UInt64, isEncrypted: Bool = false) -> ArchiveEntry {
+            ArchiveEntry(
+                path: "docs/\(name)",
+                name: name,
+                isDirectory: false,
+                uncompressedSize: size,
+                compressedSize: nil,
+                modifiedDate: nil,
+                isEncrypted: isEncrypted
+            )
+        }
+
+        #expect(PreviewEligibility.supportsInspectorThumbnail(entry: makeEntry("report.docx", size: 256_000), archiveFormat: .zip, isSessionUnlocked: false))
+        #expect(PreviewEligibility.supportsInspectorThumbnail(entry: makeEntry("book.epub", size: 1_500_000), archiveFormat: .sevenZip, isSessionUnlocked: false))
+        #expect(PreviewEligibility.supportsInspectorThumbnail(entry: makeEntry("photo.png", size: 2_000_000), archiveFormat: .zip, isSessionUnlocked: false))
+        #expect(!PreviewEligibility.supportsInspectorThumbnail(entry: makeEntry("photo.png", size: 2_000_000), archiveFormat: .tarGz, isSessionUnlocked: false))
+        #expect(!PreviewEligibility.supportsInspectorThumbnail(entry: makeEntry("secret.pdf", size: 100_000, isEncrypted: true), archiveFormat: .zip, isSessionUnlocked: false))
+        #expect(PreviewEligibility.supportsInspectorThumbnail(entry: makeEntry("secret.pdf", size: 100_000, isEncrypted: true), archiveFormat: .zip, isSessionUnlocked: true))
+        #expect(!PreviewEligibility.supportsInspectorThumbnail(entry: makeEntry("huge.mp4", size: 20 * 1024 * 1024), archiveFormat: .zip, isSessionUnlocked: false))
+        #expect(!PreviewEligibility.supportsInspectorThumbnail(entry: makeEntry("disk.img", size: 1024), archiveFormat: .zip, isSessionUnlocked: false))
+    }
 }

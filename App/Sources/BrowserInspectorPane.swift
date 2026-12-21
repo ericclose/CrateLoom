@@ -365,7 +365,11 @@ struct BrowserInspectorPane: View {
                         size: 72
                     )
                 } else {
-                    ArchiveEntryThumbnailView(entry: entry, viewModel: viewModel)
+                    ArchiveEntryThumbnailView(
+                        archiveURL: contents.url,
+                        entry: entry,
+                        viewModel: viewModel
+                    )
                 }
             }
 
@@ -694,6 +698,13 @@ private struct LocalThumbnailView: View {
 /// Asynchronously loads a preview thumbnail for a media/document Archive Entry using `PreviewCache`
 /// (extracting lightweight eligible entries on demand) and falls back to the cached system file icon.
 private struct ArchiveEntryThumbnailView: View {
+    private struct TaskKey: Equatable {
+        let archiveURL: URL
+        let entryID: ArchiveEntry.ID
+        let isUnlocked: Bool
+    }
+
+    let archiveURL: URL
     let entry: ArchiveEntry
     let viewModel: ArchiveBrowserViewModel
     @Environment(\.displayScale) private var displayScale
@@ -711,7 +722,11 @@ private struct ArchiveEntryThumbnailView: View {
                 )
             }
         }
-        .task(id: entry.id) {
+        .task(id: TaskKey(
+            archiveURL: archiveURL,
+            entryID: entry.id,
+            isUnlocked: viewModel.isSessionUnlocked
+        )) {
             thumbnailImage = nil
             guard let localURL = await viewModel.inspectorThumbnailURL(for: entry),
                   !Task.isCancelled else {

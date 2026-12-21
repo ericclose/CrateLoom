@@ -541,7 +541,7 @@ final class ArchiveBrowserViewModel {
 
     /// Returns a local file URL suitable for generating an Inspector thumbnail for an Archive Entry.
     /// Always reuses an existing `PreviewCache` file; otherwise silently extracts lightweight,
-    /// non-solid, unlocked media/document entries (≤ 10 MB) without triggering HUD or password prompts.
+    /// non-streamed-TAR, unlocked media/document entries without triggering HUD or password prompts.
     func inspectorThumbnailURL(for entry: ArchiveEntry) async -> URL? {
         guard !entry.isDirectory, !entry.isNestedArchive, let activeSession = session else {
             return nil
@@ -551,31 +551,14 @@ final class ArchiveBrowserViewModel {
         }
         guard !isBusy,
               let format = contents?.format,
-              !format.isCompressedTar,
-              (!entry.isEncrypted || isSessionUnlocked),
-              entry.uncompressedSize > 0,
-              entry.uncompressedSize <= 10 * 1024 * 1024,
-              PreviewEligibility.evaluate(entry: entry) == .allowed,
-              Self.supportsInspectorThumbnail(for: entry) else {
+              PreviewEligibility.supportsInspectorThumbnail(
+                  entry: entry,
+                  archiveFormat: format,
+                  isSessionUnlocked: isSessionUnlocked
+              ) else {
             return nil
         }
         return try? await activeSession.extractForPreview(entry: entry)
-    }
-
-    private static func supportsInspectorThumbnail(for entry: ArchiveEntry) -> Bool {
-        let ext = (entry.name as NSString).pathExtension
-        guard !ext.isEmpty, let type = UTType(filenameExtension: ext) else { return false }
-        let thumbnailTypes: [UTType] = [
-            .image,
-            .pdf,
-            .audiovisualContent,
-            .text,
-            .rtf,
-            .html,
-            .spreadsheet,
-            .presentation,
-        ]
-        return thumbnailTypes.contains { type.conforms(to: $0) }
     }
 
     func previewEntry(_ entry: ArchiveEntry, forceLargeFile: Bool = false) async {
