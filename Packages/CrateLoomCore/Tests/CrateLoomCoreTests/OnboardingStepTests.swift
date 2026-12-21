@@ -2,8 +2,8 @@ import Foundation
 import Testing
 @testable import CrateLoomCore
 
-@Suite("OnboardingAndLanguage")
-struct OnboardingAndLanguageTests {
+@Suite("OnboardingStep")
+struct OnboardingStepTests {
     @Test("OnboardingStep progresses cleanly forward and backward across all 3 steps")
     func onboardingStepProgression() {
         #expect(OnboardingStep.stepCount == 3)

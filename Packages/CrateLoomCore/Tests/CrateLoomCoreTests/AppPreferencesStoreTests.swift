@@ -124,7 +124,7 @@ struct AppPreferencesStoreTests {
         #expect(reloaded.hasCompletedOnboarding)
         #expect(!reloaded.shouldPresentOnboardingOnLaunch(isUITesting: false, handledExternalLaunchAction: false))
 
-        reloaded.resetOnboarding()
+        reloaded.hasCompletedOnboarding = false
         #expect(!AppPreferencesStore(defaults: defaults).hasCompletedOnboarding)
 
         reloaded.applyUITestingDefaults()
@@ -135,7 +135,7 @@ struct AppPreferencesStoreTests {
         #expect(reloaded.browserViewMode == .list)
     }
 
-    @Test("Host-app suite constructor reads preferences written to the shared suite domain")
+    @Test("sharedForExtension reads preferences written to the shared host-app suite domain")
     func extensionHostSuiteReads() {
         let suiteName = "CrateLoomCoreTests.HostSuite.\(UUID().uuidString)"
         let hostDefaults = UserDefaults(suiteName: suiteName)!
@@ -144,7 +144,7 @@ struct AppPreferencesStoreTests {
         let hostStore = AppPreferencesStore(defaults: hostDefaults)
         hostStore.finderContextMenusOnExternalStorage = false
 
-        let extensionReader = AppPreferencesStore(defaults: UserDefaults(suiteName: suiteName)!)
+        let extensionReader = AppPreferencesStore.sharedForExtension(suiteName: suiteName)
         #expect(extensionReader.finderContextMenusOnExternalStorage == false)
         #expect(AppPreferencesStore.hostAppSuiteName == "com.crateloom.app")
     }

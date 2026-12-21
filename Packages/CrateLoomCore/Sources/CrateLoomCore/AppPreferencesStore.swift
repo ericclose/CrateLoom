@@ -58,8 +58,8 @@ public final class AppPreferencesStore: @unchecked Sendable {
     }
 
     /// Creates a store reading the host app's preference domain from the sandboxed Finder Sync extension.
-    public static func sharedForExtension() -> AppPreferencesStore {
-        AppPreferencesStore(defaults: UserDefaults(suiteName: hostAppSuiteName) ?? .standard)
+    public static func sharedForExtension(suiteName: String = hostAppSuiteName) -> AppPreferencesStore {
+        AppPreferencesStore(defaults: UserDefaults(suiteName: suiteName) ?? .standard)
     }
 
     /// Registers all canonical default values in the backing `UserDefaults` domain.
@@ -77,84 +77,62 @@ public final class AppPreferencesStore: @unchecked Sendable {
     }
 
     public var autoWritebackEnabled: Bool {
-        get { defaults.object(forKey: Key.autoWritebackEnabled) as? Bool ?? Defaults.autoWritebackEnabled }
+        get { bool(forKey: Key.autoWritebackEnabled, default: Defaults.autoWritebackEnabled) }
         set { defaults.set(newValue, forKey: Key.autoWritebackEnabled) }
     }
 
     public var quitWhenIdleEnabled: Bool {
-        get { defaults.object(forKey: Key.quitWhenIdleEnabled) as? Bool ?? Defaults.quitWhenIdleEnabled }
+        get { bool(forKey: Key.quitWhenIdleEnabled, default: Defaults.quitWhenIdleEnabled) }
         set { defaults.set(newValue, forKey: Key.quitWhenIdleEnabled) }
     }
 
     public var moveSourceToTrashAfterExtraction: Bool {
-        get {
-            defaults.object(forKey: Key.moveSourceToTrashAfterExtraction) as? Bool
-                ?? Defaults.moveSourceToTrashAfterExtraction
-        }
+        get { bool(forKey: Key.moveSourceToTrashAfterExtraction, default: Defaults.moveSourceToTrashAfterExtraction) }
         set { defaults.set(newValue, forKey: Key.moveSourceToTrashAfterExtraction) }
     }
 
     public var revealOutputInFinder: Bool {
-        get { defaults.object(forKey: Key.revealOutputInFinder) as? Bool ?? Defaults.revealOutputInFinder }
+        get { bool(forKey: Key.revealOutputInFinder, default: Defaults.revealOutputInFinder) }
         set { defaults.set(newValue, forKey: Key.revealOutputInFinder) }
     }
 
     public var appearanceMode: AppAppearanceMode {
-        get {
-            guard let rawValue = defaults.string(forKey: Key.appearanceMode),
-                  let resolved = AppAppearanceMode(rawValue: rawValue) else {
-                return Defaults.appearanceMode
-            }
-            return resolved
-        }
+        get { enumValue(forKey: Key.appearanceMode, default: Defaults.appearanceMode) }
         set { defaults.set(newValue.rawValue, forKey: Key.appearanceMode) }
     }
 
     public var browserViewMode: BrowserViewMode {
-        get {
-            guard let rawValue = defaults.string(forKey: Key.browserViewMode),
-                  let resolved = BrowserViewMode(rawValue: rawValue) else {
-                return Defaults.browserViewMode
-            }
-            return resolved
-        }
+        get { enumValue(forKey: Key.browserViewMode, default: Defaults.browserViewMode) }
         set { defaults.set(newValue.rawValue, forKey: Key.browserViewMode) }
     }
 
     public var progressHUDKeepOnTop: Bool {
-        get { defaults.object(forKey: Key.progressHUDKeepOnTop) as? Bool ?? Defaults.progressHUDKeepOnTop }
+        get { bool(forKey: Key.progressHUDKeepOnTop, default: Defaults.progressHUDKeepOnTop) }
         set { defaults.set(newValue, forKey: Key.progressHUDKeepOnTop) }
     }
 
     public var finderContextMenusOnExternalStorage: Bool {
         get {
-            defaults.object(forKey: Key.finderContextMenusOnExternalStorage) as? Bool
-                ?? Defaults.finderContextMenusOnExternalStorage
+            bool(
+                forKey: Key.finderContextMenusOnExternalStorage,
+                default: Defaults.finderContextMenusOnExternalStorage
+            )
         }
         set { defaults.set(newValue, forKey: Key.finderContextMenusOnExternalStorage) }
     }
 
     public var hasDismissedFinderOnboarding: Bool {
-        get {
-            defaults.object(forKey: Key.hasDismissedFinderOnboarding) as? Bool
-                ?? Defaults.hasDismissedFinderOnboarding
-        }
+        get { bool(forKey: Key.hasDismissedFinderOnboarding, default: Defaults.hasDismissedFinderOnboarding) }
         set { defaults.set(newValue, forKey: Key.hasDismissedFinderOnboarding) }
     }
 
     public var hasCompletedOnboarding: Bool {
-        get { defaults.object(forKey: Key.hasCompletedOnboarding) as? Bool ?? Defaults.hasCompletedOnboarding }
+        get { bool(forKey: Key.hasCompletedOnboarding, default: Defaults.hasCompletedOnboarding) }
         set { defaults.set(newValue, forKey: Key.hasCompletedOnboarding) }
     }
 
     public var appLanguage: AppLanguagePreference {
-        get {
-            guard let rawValue = defaults.string(forKey: Key.appLanguage),
-                  let resolved = AppLanguagePreference(rawValue: rawValue) else {
-                return Defaults.appLanguage
-            }
-            return resolved
-        }
+        get { enumValue(forKey: Key.appLanguage, default: Defaults.appLanguage) }
         set {
             defaults.set(newValue.rawValue, forKey: Key.appLanguage)
             if let appleLanguages = newValue.appleLanguagesValue {
@@ -169,10 +147,6 @@ public final class AppPreferencesStore: @unchecked Sendable {
         hasCompletedOnboarding = true
     }
 
-    public func resetOnboarding() {
-        hasCompletedOnboarding = false
-    }
-
     /// Returns `true` only on a fresh interactive launch when onboarding has not yet been completed,
     /// skipping automated UI tests and direct file-open / Finder handoff launches.
     public func shouldPresentOnboardingOnLaunch(
@@ -180,5 +154,20 @@ public final class AppPreferencesStore: @unchecked Sendable {
         handledExternalLaunchAction: Bool
     ) -> Bool {
         !hasCompletedOnboarding && !isUITesting && !handledExternalLaunchAction
+    }
+
+    private func bool(forKey key: String, default defaultValue: Bool) -> Bool {
+        defaults.object(forKey: key) as? Bool ?? defaultValue
+    }
+
+    private func enumValue<T: RawRepresentable>(
+        forKey key: String,
+        default defaultValue: T
+    ) -> T where T.RawValue == String {
+        guard let rawValue = defaults.string(forKey: key),
+              let resolved = T(rawValue: rawValue) else {
+            return defaultValue
+        }
+        return resolved
     }
 }

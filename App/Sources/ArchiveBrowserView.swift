@@ -30,7 +30,7 @@ struct ArchiveBrowserView: View {
     @State private var recentArchives = RecentArchivesStore.shared
 
     private var browserViewMode: BrowserViewMode {
-        BrowserViewMode(rawValue: storedViewModeRawValue) ?? .list
+        BrowserViewMode(rawValue: storedViewModeRawValue) ?? AppPreferencesStore.Defaults.browserViewMode
     }
 
     private var browserViewModeBinding: Binding<BrowserViewMode> {
