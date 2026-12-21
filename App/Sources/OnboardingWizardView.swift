@@ -323,44 +323,28 @@ struct OnboardingWizardView: View {
         title: LocalizedStringKey,
         status: ExtensionActivationStatus
     ) -> some View {
-        let statusColor: Color
-        let statusLabel: String
-        let statusIcon: String
-        switch status {
-        case .enabled:
-            statusColor = .green
-            statusLabel = String(localized: "Enabled")
-            statusIcon = "checkmark.circle.fill"
-        case .disabled:
-            statusColor = .orange
-            statusLabel = String(localized: "Disabled")
-            statusIcon = "exclamationmark.circle.fill"
-        case .unknown:
-            statusColor = .secondary
-            statusLabel = String(localized: "Checking…")
-            statusIcon = "ellipsis.circle"
-        }
+        let descriptor = status.badgeDescriptor
 
         return HStack(spacing: 6) {
-            Image(systemName: statusIcon)
+            Image(systemName: descriptor.systemImage)
                 .font(.caption2.weight(.semibold))
-                .foregroundStyle(statusColor)
+                .foregroundStyle(descriptor.color)
             Text(title)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.primary)
-            Text(statusLabel)
+            Text(descriptor.label)
                 .font(.caption2.weight(.medium))
-                .foregroundStyle(statusColor)
+                .foregroundStyle(descriptor.color)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
         .background(
             Capsule(style: .continuous)
-                .fill(statusColor.opacity(0.12))
+                .fill(descriptor.color.opacity(0.12))
         )
         .overlay(
             Capsule(style: .continuous)
-                .strokeBorder(statusColor.opacity(0.28), lineWidth: 0.75)
+                .strokeBorder(descriptor.color.opacity(0.28), lineWidth: 0.75)
         )
     }
 

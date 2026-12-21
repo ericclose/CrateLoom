@@ -111,6 +111,11 @@ struct SystemExtensionsSupportTests {
 
         let noMatchesOutput = "  (no matches)\n"
         #expect(PlugInKitStatusParser.parseStatus(from: noMatchesOutput, bundleIdentifier: id, defaultElectionIsEnabled: true) == .disabled)
+
+        let unknownOutput = "?    com.crateloom.app.quicklook(0.1.0)\tUUID\t2026-12-21\t/Applications/CrateLoom.app/Contents/PlugIns/CrateLoomQuickLook.appex\n"
+        #expect(PlugInKitStatusParser.parseStatus(from: unknownOutput, bundleIdentifier: id, defaultElectionIsEnabled: true) == .unknown)
+        #expect(!ExtensionActivationStatus.checking.isEnabled)
+        #expect(!ExtensionActivationStatus.unknown.isEnabled)
     }
 
     @Test("PlugInKit parser ignores substring-colliding identifiers and superseded entries")

@@ -12,7 +12,7 @@ final class FinderExtensionStatus {
     static let shared = FinderExtensionStatus()
 
     private(set) var fileProviderStatus: ExtensionActivationStatus
-    private(set) var quickLookStatus: ExtensionActivationStatus = .unknown
+    private(set) var quickLookStatus: ExtensionActivationStatus = .checking
 
     private var observer: NSObjectProtocol?
     private var quickLookRefreshTask: Task<Void, Never>?
@@ -48,6 +48,9 @@ final class FinderExtensionStatus {
 
     func refresh() {
         fileProviderStatus = FIFinderSyncController.isExtensionEnabled ? .enabled : .disabled
+        if quickLookStatus == .unknown {
+            quickLookStatus = .checking
+        }
         quickLookRefreshTask?.cancel()
         quickLookRefreshTask = Task { [weak self] in
             let resolved = await Task.detached(priority: .utility) {

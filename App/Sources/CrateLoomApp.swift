@@ -394,7 +394,7 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
         handledExternalLaunchAction = true
         AppIdleQuitCoordinator.shared.cancelPendingTermination()
         UserDefaults.standard.set(false, forKey: AppPreferences.quitWhenIdleEnabled)
-        UserDefaults.standard.set(true, forKey: "hasDismissedFinderOnboarding")
+        UserDefaults.standard.set(true, forKey: AppPreferences.hasDismissedFinderOnboarding)
         UserDefaults.standard.set(true, forKey: AppPreferences.hasCompletedOnboarding)
         UserDefaults.standard.set(false, forKey: AppPreferences.revealOutputInFinder)
         UserDefaults.standard.set(BrowserViewMode.list.rawValue, forKey: AppPreferences.browserViewMode)
@@ -436,7 +436,7 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
         }
 
         if args.contains("--uitesting-settings") {
-            let hosting = NSHostingController(rootView: FinderIntegrationSettingsView())
+            let hosting = NSHostingController(rootView: SettingsWindowView())
             let window = NSWindow(contentViewController: hosting)
             window.title = String(localized: "Settings")
             window.styleMask = [.titled, .closable]
@@ -584,7 +584,7 @@ struct CrateLoomApp: App {
 
     var body: some Scene {
         Settings {
-            FinderIntegrationSettingsView()
+            SettingsWindowView()
         }
         .commands {
             CommandGroup(replacing: .newItem) {

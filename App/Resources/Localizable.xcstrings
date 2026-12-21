@@ -85,6 +85,40 @@
         }
       }
     },
+    "%@ Archive": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ Archive"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 归档"
+          }
+        }
+      }
+    },
+    "%@ File": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ File"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 文件"
+          }
+        }
+      }
+    },
     "%lld (%lld files, %lld folders)": {
       "extractionState": "manual",
       "localizations": {
@@ -356,6 +390,40 @@
         }
       }
     },
+    "1. By App → CrateLoom ⓘ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. By App → CrateLoom ⓘ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. 按 App → CrateLoom ⓘ"
+          }
+        }
+      }
+    },
+    "2. Enable Toggles": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2. Enable Toggles"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2. 开启开关"
+          }
+        }
+      }
+    },
     "7-Zip (.7z)": {
       "extractionState": "manual",
       "localizations": {
@@ -369,6 +437,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "7-Zip (.7z)"
+          }
+        }
+      }
+    },
+    "7-Zip Archive": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "7-Zip Archive"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "7-Zip 归档"
+          }
+        }
+      }
+    },
+    "A fast, native Archive experience for macOS": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A fast, native Archive experience for macOS"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "专为 macOS 打造的极速原生压缩包体验"
+          }
+        }
+      }
+    },
+    "About": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "About"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关于"
           }
         }
       }
@@ -423,6 +542,23 @@
         }
       }
     },
+    "Add files or folders to this Editable Archive": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add files or folders to this Editable Archive"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "向此可编辑归档添加文件或文件夹"
+          }
+        }
+      }
+    },
     "Add to Archive": {
       "extractionState": "manual",
       "localizations": {
@@ -453,6 +589,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在添加到压缩包…"
+          }
+        }
+      }
+    },
+    "Adds top-level CrateLoom compression, extraction, and Checksum actions to Finder's right-click menu.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adds top-level CrateLoom compression, extraction, and Checksum actions to Finder's right-click menu."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在访达右键菜单顶层添加 CrateLoom 压缩、解压与校验和操作。"
+          }
+        }
+      }
+    },
+    "Adds top-level right-click compression and extraction menus in Finder.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adds top-level right-click compression and extraction menus in Finder."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在访达右键菜单顶层添加压缩与解压快捷操作。"
           }
         }
       }
@@ -542,6 +712,57 @@
         }
       }
     },
+    "App Language": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Language"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用语言"
+          }
+        }
+      }
+    },
+    "Appearance": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appearance"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外观"
+          }
+        }
+      }
+    },
+    "Application": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Application"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用程序"
+          }
+        }
+      }
+    },
     "Apply to all remaining conflicts": {
       "extractionState": "manual",
       "localizations": {
@@ -555,6 +776,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "应用到其余所有冲突"
+          }
+        }
+      }
+    },
+    "Architecture": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Architecture"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "架构"
           }
         }
       }
@@ -711,6 +949,23 @@
         }
       }
     },
+    "Automatic": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动"
+          }
+        }
+      }
+    },
     "Automatic (UTF-8 / Legacy)": {
       "extractionState": "manual",
       "localizations": {
@@ -860,6 +1115,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法从已锁定的加密归档中拖出“%@”，请先解锁归档。"
+          }
+        }
+      }
+    },
+    "Checking…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查中…"
           }
         }
       }
@@ -1067,6 +1339,40 @@
         }
       }
     },
+    "Click \"Open System Settings\" to jump to Login Items & Extensions.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click \"Open System Settings\" to jump to Login Items & Extensions."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点击“打开系统设置”跳转至“登录项与扩展”。"
+          }
+        }
+      }
+    },
+    "Click to add files, or drag them here": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click to add files, or drag them here"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点击添加文件，或将文件拖放到此处"
+          }
+        }
+      }
+    },
     "Close": {
       "extractionState": "manual",
       "localizations": {
@@ -1199,6 +1505,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "压缩后：—"
+          }
+        }
+      }
+    },
+    "Compressing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compressing"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在压缩"
           }
         }
       }
@@ -1509,6 +1832,23 @@
         }
       }
     },
+    "Converting": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Converting"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在转换"
+          }
+        }
+      }
+    },
     "Converting %@…": {
       "extractionState": "manual",
       "localizations": {
@@ -1763,6 +2103,23 @@
         }
       }
     },
+    "Dark": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dark"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "深色"
+          }
+        }
+      }
+    },
     "Delete": {
       "extractionState": "manual",
       "localizations": {
@@ -1915,6 +2272,23 @@
         }
       }
     },
+    "Disk Image (DMG)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disk Image (DMG)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "磁盘映像 (DMG)"
+          }
+        }
+      }
+    },
     "Dismiss": {
       "extractionState": "manual",
       "localizations": {
@@ -1928,6 +2302,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "关闭"
+          }
+        }
+      }
+    },
+    "Document": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Document"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文稿"
           }
         }
       }
@@ -2102,6 +2493,23 @@
         }
       }
     },
+    "Editable Formats": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editable Formats"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可编辑格式"
+          }
+        }
+      }
+    },
     "Empty Archive": {
       "extractionState": "manual",
       "localizations": {
@@ -2136,6 +2544,74 @@
         }
       }
     },
+    "Enable Context Menus on External Storage": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable Context Menus on External Storage"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在外置存储上启用右键菜单"
+          }
+        }
+      }
+    },
+    "Enable CrateLoom Extensions": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable CrateLoom Extensions"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启用 CrateLoom 扩展"
+          }
+        }
+      }
+    },
+    "Enable File Provider (Finder Sync)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable File Provider (Finder Sync)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启用文件提供器（访达同步）"
+          }
+        }
+      }
+    },
+    "Enable Finder & Quick Look": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable Finder & Quick Look"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启用访达与快速查看"
+          }
+        }
+      }
+    },
     "Enable Finder Right-Click Menu": {
       "extractionState": "manual",
       "localizations": {
@@ -2149,6 +2625,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "启用访达右键菜单"
+          }
+        }
+      }
+    },
+    "Enable Quick Look Preview": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable Quick Look Preview"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启用快速查看预览"
+          }
+        }
+      }
+    },
+    "Enable both extensions once in macOS System Settings → Login Items & Extensions.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable both extensions once in macOS System Settings → Login Items & Extensions."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 macOS“系统设置 → 登录项与扩展”中一次性开启两项扩展。"
           }
         }
       }
@@ -2200,6 +2710,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "编码"
+          }
+        }
+      }
+    },
+    "Encrypt file names (Header Encryption)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encrypt file names (Header Encryption)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "加密文件名（文件头加密）"
           }
         }
       }
@@ -2340,6 +2867,23 @@
         }
       }
     },
+    "English": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "English"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "English"
+          }
+        }
+      }
+    },
     "Enter a password to encrypt the converted Archive.": {
       "extractionState": "manual",
       "localizations": {
@@ -2442,6 +2986,23 @@
         }
       }
     },
+    "Entry Details": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entry Details"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "条目详情"
+          }
+        }
+      }
+    },
     "Exclude macOS metadata (.DS_Store, __MACOSX, ._*)": {
       "extractionState": "manual",
       "localizations": {
@@ -2489,6 +3050,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "现有文件"
+          }
+        }
+      }
+    },
+    "External Storage": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "External Storage"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外置存储"
           }
         }
       }
@@ -2628,6 +3206,23 @@
         }
       }
     },
+    "Extract selected Archive(s) to a chosen destination": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extract selected Archive(s) to a chosen destination"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将所选归档解压至指定位置"
+          }
+        }
+      }
+    },
     "Extract to Folder": {
       "extractionState": "manual",
       "localizations": {
@@ -2658,6 +3253,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "解压到…"
+          }
+        }
+      }
+    },
+    "Extracting": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extracting"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在解压"
           }
         }
       }
@@ -2832,6 +3444,40 @@
         }
       }
     },
+    "File Provider": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File Provider"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件提供器"
+          }
+        }
+      }
+    },
+    "File Provider (Finder Sync)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File Provider (Finder Sync)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件提供器（访达同步）"
+          }
+        }
+      }
+    },
     "Filename encoding for legacy ZIP Archives": {
       "extractionState": "manual",
       "localizations": {
@@ -2861,6 +3507,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "文件"
+          }
+        }
+      }
+    },
+    "Files extracted on demand for Quick Look previews and Nested Archives.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files extracted on demand for Quick Look previews and Nested Archives."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按需为快速查看预览和嵌套归档临时解压的文件。"
           }
         }
       }
@@ -2895,6 +3558,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "过滤与排除"
+          }
+        }
+      }
+    },
+    "Finder & Quick Look": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finder & Quick Look"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "访达与快速查看"
           }
         }
       }
@@ -2967,6 +3647,23 @@
         }
       }
     },
+    "Float the translucent Progress HUD above other windows during extraction, compression, Archive Integrity Tests, and Archive Conversion.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Float the translucent Progress HUD above other windows during extraction, compression, Archive Integrity Tests, and Archive Conversion."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在解压、压缩、归档完整性测试与归档转换期间，使半透明进度浮窗始终悬浮于其他窗口上方。"
+          }
+        }
+      }
+    },
     "Folder": {
       "extractionState": "manual",
       "localizations": {
@@ -2980,6 +3677,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "文件夹"
+          }
+        }
+      }
+    },
+    "Folder Details": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folder Details"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件夹详情"
           }
         }
       }
@@ -3030,6 +3744,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "文件夹"
+          }
+        }
+      }
+    },
+    "Follow macOS system language or choose a dedicated language for CrateLoom.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Follow macOS system language or choose a dedicated language for CrateLoom."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟随 macOS 系统语言，或为 CrateLoom 单独指定语言。"
           }
         }
       }
@@ -3115,6 +3846,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "通用"
+          }
+        }
+      }
+    },
+    "Get Started": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get Started"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开始使用"
           }
         }
       }
@@ -3254,6 +4002,40 @@
         }
       }
     },
+    "ISO Disc Image": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ISO Disc Image"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ISO 光盘映像"
+          }
+        }
+      }
+    },
+    "Icons View": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Icons View"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图标视图"
+          }
+        }
+      }
+    },
     "Ignore": {
       "extractionState": "manual",
       "localizations": {
@@ -3267,6 +4049,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "忽略"
+          }
+        }
+      }
+    },
+    "Illustration of CrateLoom Extensions sheet showing File Provider and Quick Look switches turned on": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Illustration of CrateLoom Extensions sheet showing File Provider and Quick Look switches turned on"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CrateLoom 扩展弹窗示意图：文件提供器与快速查看开关均已开启"
+          }
+        }
+      }
+    },
+    "Illustration of macOS System Settings Extensions showing By App selected and CrateLoom info button highlighted": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Illustration of macOS System Settings Extensions showing By App selected and CrateLoom info button highlighted"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 系统设置扩展界面示意图：已选择“按 App”并高亮 CrateLoom 信息按钮"
+          }
+        }
+      }
+    },
+    "In System Settings, open Extensions → By App → CrateLoom ⓘ to toggle both File Provider and Quick Look. Even when File Provider is disabled, \"Compress with CrateLoom…\" remains available under Finder's Services / Quick Actions submenu.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In System Settings, open Extensions → By App → CrateLoom ⓘ to toggle both File Provider and Quick Look. Even when File Provider is disabled, \"Compress with CrateLoom…\" remains available under Finder's Services / Quick Actions submenu."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在系统设置中打开“扩展 → 按 App → CrateLoom ⓘ”即可切换文件提供器与快速查看。即使关闭文件提供器，“使用 CrateLoom 压缩…”仍可在访达的“服务 / 快速操作”子菜单中使用。"
           }
         }
       }
@@ -3405,6 +4238,23 @@
         }
       }
     },
+    "Keep Progress HUD on top": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep Progress HUD on top"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "进度浮窗保持置顶"
+          }
+        }
+      }
+    },
     "Kind": {
       "extractionState": "manual",
       "localizations": {
@@ -3418,6 +4268,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "种类"
+          }
+        }
+      }
+    },
+    "Language": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Language"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语言"
           }
         }
       }
@@ -3468,6 +4335,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "应用生命周期"
+          }
+        }
+      }
+    },
+    "Light": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Light"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "浅色"
+          }
+        }
+      }
+    },
+    "List View": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "List View"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "列表视图"
           }
         }
       }
@@ -3795,6 +4696,40 @@
         }
       }
     },
+    "Next": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下一步"
+          }
+        }
+      }
+    },
+    "No": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "否"
+          }
+        }
+      }
+    },
     "No Entries in this Archive match \"%@\".": {
       "extractionState": "manual",
       "localizations": {
@@ -3977,6 +4912,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "关闭"
+          }
+        }
+      }
+    },
+    "Onboarding": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onboarding"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "欢迎向导"
           }
         }
       }
@@ -4370,6 +5322,23 @@
         }
       }
     },
+    "Pause Operation": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pause Operation"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂停操作"
+          }
+        }
+      }
+    },
     "Paused": {
       "extractionState": "manual",
       "localizations": {
@@ -4383,6 +5352,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "已暂停"
+          }
+        }
+      }
+    },
+    "Personalize CrateLoom": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personalize CrateLoom"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "个性化 CrateLoom"
+          }
+        }
+      }
+    },
+    "Pick your preferred appearance and interface language. You can change these anytime in Settings.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pick your preferred appearance and interface language. You can change these anytime in Settings."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择您偏好的外观与界面语言，之后可随时在“设置”中更改。"
           }
         }
       }
@@ -4470,6 +5473,57 @@
         }
       }
     },
+    "Press Spacebar on any Archive in Finder to inspect its Entries instantly.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Press Spacebar on any Archive in Finder to inspect its Entries instantly."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在访达中选中任意压缩包按空格键，即可即时预览其中条目。"
+          }
+        }
+      }
+    },
+    "Press Spacebar on any Archive in Finder to inspect its Entries without extracting.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Press Spacebar on any Archive in Finder to inspect its Entries without extracting."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在访达中选中压缩包按空格键，无需解压即可查看条目。"
+          }
+        }
+      }
+    },
+    "Preview": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "预览"
+          }
+        }
+      }
+    },
     "Preview Cache": {
       "localizations": {
         "en": {
@@ -4503,6 +5557,23 @@
         }
       }
     },
+    "Progress HUD": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Progress HUD"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "进度浮窗"
+          }
+        }
+      }
+    },
     "Quick Look": {
       "extractionState": "manual",
       "localizations": {
@@ -4520,6 +5591,23 @@
         }
       }
     },
+    "Quick Look Preview": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick Look Preview"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快速查看预览"
+          }
+        }
+      }
+    },
     "Quit Automatically When Idle": {
       "extractionState": "manual",
       "localizations": {
@@ -4533,6 +5621,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "空闲时自动退出"
+          }
+        }
+      }
+    },
+    "RAR Archive": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RAR Archive"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RAR 归档"
           }
         }
       }
@@ -4604,6 +5709,23 @@
         }
       }
     },
+    "Read-Only Formats": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read-Only Formats"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只读格式"
+          }
+        }
+      }
+    },
     "Recent Archives": {
       "extractionState": "manual",
       "localizations": {
@@ -4634,6 +5756,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "刷新状态"
+          }
+        }
+      }
+    },
+    "Refresh extension status": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh extension status"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新扩展状态"
+          }
+        }
+      }
+    },
+    "Relaunch CrateLoom to apply the new language everywhere.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relaunch CrateLoom to apply the new language everywhere."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新启动 CrateLoom 以在所有界面应用新语言。"
           }
         }
       }
@@ -4740,6 +5896,23 @@
         }
       }
     },
+    "Replay the first-launch wizard to review extension setup, appearance, and language preferences.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replay the first-launch wizard to review extension setup, appearance, and language preferences."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新打开首次启动向导，以检查扩展配置、外观和语言偏好。"
+          }
+        }
+      }
+    },
     "Resume": {
       "extractionState": "manual",
       "localizations": {
@@ -4753,6 +5926,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "继续"
+          }
+        }
+      }
+    },
+    "Resume Operation": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resume Operation"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "继续操作"
           }
         }
       }
@@ -4876,6 +6066,23 @@
         }
       }
     },
+    "Selection Details": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selection Details"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所选项详情"
+          }
+        }
+      }
+    },
     "Separate Archives (%lld items)": {
       "extractionState": "manual",
       "localizations": {
@@ -4910,6 +6117,23 @@
         }
       }
     },
+    "Settings": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Settings"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置"
+          }
+        }
+      }
+    },
     "Show Archive Info and Checksums (⌘I)": {
       "extractionState": "manual",
       "localizations": {
@@ -4927,6 +6151,23 @@
         }
       }
     },
+    "Show Finder right-click menus for files on external drives and removable storage.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Finder right-click menus for files on external drives and removable storage."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "为外置硬盘与可移动存储设备上的文件显示访达右键菜单。"
+          }
+        }
+      }
+    },
     "Show Info for selected item (⌘I)": {
       "extractionState": "manual",
       "localizations": {
@@ -4940,6 +6181,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "显示所选项目的简介 (⌘I)"
+          }
+        }
+      }
+    },
+    "Show Welcome Guide…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Welcome Guide…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示欢迎向导…"
+          }
+        }
+      }
+    },
+    "Show visual setup guide": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show visual setup guide"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示图文设置向导"
           }
         }
       }
@@ -5046,6 +6321,23 @@
         }
       }
     },
+    "Smart Extraction of selected Archive(s) in current folder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Extraction of selected Archive(s) in current folder"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在当前文件夹智能解压所选归档"
+          }
+        }
+      }
+    },
     "Smart Extraction of the entire Archive": {
       "extractionState": "manual",
       "localizations": {
@@ -5059,6 +6351,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "智能解压整个压缩包"
+          }
+        }
+      }
+    },
+    "Smart Extraction of the entire Archive (Return)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Extraction of the entire Archive (Return)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智能解压整个归档（回车键）"
           }
         }
       }
@@ -5131,6 +6440,40 @@
         }
       }
     },
+    "System Default": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System Default"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟随系统"
+          }
+        }
+      }
+    },
+    "System Extensions": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System Extensions"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统扩展"
+          }
+        }
+      }
+    },
     "TAR (.tar)": {
       "extractionState": "manual",
       "localizations": {
@@ -5144,6 +6487,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "TAR (.tar)"
+          }
+        }
+      }
+    },
+    "TAR Archive": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TAR Archive"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TAR 归档"
           }
         }
       }
@@ -5233,6 +6593,91 @@
         }
       }
     },
+    "TAR, GZ, BZ2, XZ, ZST, RAR, ISO, DMG, Split Archives": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TAR, GZ, BZ2, XZ, ZST, RAR, ISO, DMG, Split Archives"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TAR、GZ、BZ2、XZ、ZST、RAR、ISO、DMG、分卷归档"
+          }
+        }
+      }
+    },
+    "TAR.BZ2 Archive": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TAR.BZ2 Archive"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TAR.BZ2 归档"
+          }
+        }
+      }
+    },
+    "TAR.GZ Archive": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TAR.GZ Archive"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TAR.GZ 归档"
+          }
+        }
+      }
+    },
+    "TAR.XZ Archive": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TAR.XZ Archive"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TAR.XZ 归档"
+          }
+        }
+      }
+    },
+    "TAR.ZST Archive": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TAR.ZST Archive"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TAR.ZST 归档"
+          }
+        }
+      }
+    },
     "Target Format": {
       "extractionState": "manual",
       "localizations": {
@@ -5262,6 +6707,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "临时缓存"
+          }
+        }
+      }
+    },
+    "Temporary files are removed automatically when an Archive window closes or a preview is cancelled.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Temporary files are removed automatically when an Archive window closes or a preview is cancelled."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭归档窗口或取消预览时将自动清理临时文件。"
           }
         }
       }
@@ -5397,6 +6859,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在测试压缩包完整性…"
+          }
+        }
+      }
+    },
+    "Testing Integrity": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Testing Integrity"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在测试完整性"
           }
         }
       }
@@ -5567,6 +7046,74 @@
         }
       }
     },
+    "Turn on File Provider (Finder right-click menu), then click Done.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on File Provider (Finder right-click menu), then click Done."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启“文件提供器”（访达右键菜单），然后点击“完成”。"
+          }
+        }
+      }
+    },
+    "Turn on Quick Look (Spacebar Archive preview), then click Done.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on Quick Look (Spacebar Archive preview), then click Done."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启“快速查看”（空格键压缩包预览），然后点击“完成”。"
+          }
+        }
+      }
+    },
+    "Turn on both CrateLoom extensions in System Settings for right-click menus and Spacebar previews.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on both CrateLoom extensions in System Settings for right-click menus and Spacebar previews."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在系统设置中开启两项 CrateLoom 扩展，即可使用右键菜单与空格键预览。"
+          }
+        }
+      }
+    },
+    "Turn on both File Provider and Quick Look, then click Done.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on both File Provider and Quick Look, then click Done."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同时开启“文件提供器”与“快速查看”，然后点击“完成”。"
+          }
+        }
+      }
+    },
     "Unable to Read Folder": {
       "extractionState": "manual",
       "localizations": {
@@ -5614,6 +7161,74 @@
           "stringUnit": {
             "state": "translated",
             "value": "原始大小"
+          }
+        }
+      }
+    },
+    "Under Extensions, choose By App and click CrateLoom ⓘ.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Under Extensions, choose By App and click CrateLoom ⓘ."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在“扩展”下选择“按 App”，点击 CrateLoom ⓘ。"
+          }
+        }
+      }
+    },
+    "Unified File Browser": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unified File Browser"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "统一文件浏览器"
+          }
+        }
+      }
+    },
+    "Unified File Browser & Quick Look Extension": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unified File Browser & Quick Look Extension"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "统一文件浏览器与快速查看扩展"
+          }
+        }
+      }
+    },
+    "Unknown": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知"
           }
         }
       }
@@ -5754,6 +7369,57 @@
         }
       }
     },
+    "Version %@ (%@)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version %@ (%@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "版本 %@ (%@)"
+          }
+        }
+      }
+    },
+    "View as Icons": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View as Icons"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以图标方式显示"
+          }
+        }
+      }
+    },
+    "View as List": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View as List"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以列表方式显示"
+          }
+        }
+      }
+    },
     "Volume Size": {
       "extractionState": "manual",
       "localizations": {
@@ -5767,6 +7433,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "分卷大小"
+          }
+        }
+      }
+    },
+    "Welcome & Setup Guide": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welcome & Setup Guide"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "欢迎与设置向导"
+          }
+        }
+      }
+    },
+    "Welcome to CrateLoom": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welcome to CrateLoom"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "欢迎使用 CrateLoom"
           }
         }
       }
@@ -5822,6 +7522,40 @@
         }
       }
     },
+    "Yes": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yes"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "是"
+          }
+        }
+      }
+    },
+    "Yes (Unlocked)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yes (Unlocked)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "是（已解锁）"
+          }
+        }
+      }
+    },
     "ZIP (.zip)": {
       "extractionState": "manual",
       "localizations": {
@@ -5835,6 +7569,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "ZIP (.zip)"
+          }
+        }
+      }
+    },
+    "ZIP Archive": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ZIP Archive"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ZIP 归档"
+          }
+        }
+      }
+    },
+    "ZIP, 7Z (AES-256 & Header Encryption)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ZIP, 7Z (AES-256 & Header Encryption)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ZIP、7Z（AES-256 与文件头加密）"
+          }
+        }
+      }
+    },
+    "ZIP, 7Z, RAR & More": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ZIP, 7Z, RAR & More"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支持 ZIP、7Z、RAR 等格式"
           }
         }
       }
@@ -6056,6 +7841,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "剩余约 1 秒"
+          }
+        }
+      }
+    },
+    "简体中文": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "简体中文"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "简体中文"
           }
         }
       }

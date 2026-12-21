@@ -358,13 +358,14 @@ struct BrowserInspectorPane: View {
             heroVisualContainer {
                 if let nestedFormat {
                     ArchiveFormatBadgeIcon(format: nestedFormat, size: 84)
-                } else {
-                    // Cached system icon. Avoids speculative background decompression.
+                } else if entry.isDirectory {
                     SystemFileIconView(
                         image: SystemFileIconCache.shared.icon(for: entry),
                         isArchive: false,
                         size: 72
                     )
+                } else {
+                    ArchiveEntryThumbnailView(entry: entry, viewModel: viewModel)
                 }
             }
 
@@ -590,13 +591,8 @@ struct BrowserInspectorPane: View {
     }
 }
 
-/// Asynchronously generates a native macOS thumbnail via `QuickLookThumbnailing` for a local file,
-/// cancelling superseded requests cleanly and falling back to the cached system file icon.
-private struct LocalThumbnailView: View {
-    let item: LocalFileItem
-    @Environment(\.displayScale) private var displayScale
-    @State private var thumbnailImage: NSImage?
-
+/// Shared cancellable `QuickLookThumbnailing` helper used by both local-file and archive-entry thumbnails.
+private enum QuickLookThumbnailLoader {
     private final class ThumbnailRequestBox: @unchecked Sendable {
         private struct State {
             var completed = false
@@ -642,17 +638,44 @@ private struct LocalThumbnailView: View {
         }
     }
 
+    static func generate(for fileURL: URL, displayScale: CGFloat) async -> NSImage? {
+        let scale = max(1.0, displayScale)
+        let request = QLThumbnailGenerator.Request(
+            fileAt: fileURL,
+            size: CGSize(width: 240, height: 160),
+            scale: scale,
+            representationTypes: .thumbnail
+        )
+        let box = ThumbnailRequestBox(request: request)
+        let cgImage: CGImage? = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                box.install(continuation)
+                QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { rep, _ in
+                    box.finish(with: rep?.cgImage)
+                }
+            }
+        } onCancel: {
+            box.cancel()
+        }
+        guard !Task.isCancelled, let cgImage else { return nil }
+        return NSImage(
+            cgImage: cgImage,
+            size: NSSize(width: CGFloat(cgImage.width) / scale, height: CGFloat(cgImage.height) / scale)
+        )
+    }
+}
+
+/// Asynchronously generates a native macOS thumbnail via `QuickLookThumbnailing` for a local file,
+/// cancelling superseded requests cleanly and falling back to the cached system file icon.
+private struct LocalThumbnailView: View {
+    let item: LocalFileItem
+    @Environment(\.displayScale) private var displayScale
+    @State private var thumbnailImage: NSImage?
+
     var body: some View {
         Group {
             if let thumbnailImage {
-                Image(nsImage: thumbnailImage)
-                    .resizable()
-                    .interpolation(.high)
-                    .aspectRatio(contentMode: .fit)
-                    .frame(maxWidth: 210, maxHeight: 132)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .shadow(color: Color.black.opacity(0.12), radius: 8, x: 0, y: 3)
-                    .accessibilityHidden(true)
+                InspectorThumbnailImageView(image: thumbnailImage)
             } else {
                 LocalSystemFileIconView(item: item, size: 72)
             }
@@ -660,29 +683,59 @@ private struct LocalThumbnailView: View {
         .task(id: item.url) {
             thumbnailImage = nil
             guard !item.isDirectory && !item.isArchive else { return }
-            let scale = max(1.0, displayScale)
-            let request = QLThumbnailGenerator.Request(
-                fileAt: item.url,
-                size: CGSize(width: 240, height: 160),
-                scale: scale,
-                representationTypes: .thumbnail
-            )
-            let box = ThumbnailRequestBox(request: request)
-            let cgImage: CGImage? = await withTaskCancellationHandler {
-                await withCheckedContinuation { continuation in
-                    box.install(continuation)
-                    QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { rep, _ in
-                        box.finish(with: rep?.cgImage)
-                    }
-                }
-            } onCancel: {
-                box.cancel()
-            }
-            guard !Task.isCancelled, let cgImage else { return }
-            thumbnailImage = NSImage(
-                cgImage: cgImage,
-                size: NSSize(width: CGFloat(cgImage.width) / scale, height: CGFloat(cgImage.height) / scale)
+            thumbnailImage = await QuickLookThumbnailLoader.generate(
+                for: item.url,
+                displayScale: displayScale
             )
         }
+    }
+}
+
+/// Asynchronously loads a preview thumbnail for a media/document Archive Entry using `PreviewCache`
+/// (extracting lightweight eligible entries on demand) and falls back to the cached system file icon.
+private struct ArchiveEntryThumbnailView: View {
+    let entry: ArchiveEntry
+    let viewModel: ArchiveBrowserViewModel
+    @Environment(\.displayScale) private var displayScale
+    @State private var thumbnailImage: NSImage?
+
+    var body: some View {
+        Group {
+            if let thumbnailImage {
+                InspectorThumbnailImageView(image: thumbnailImage)
+            } else {
+                SystemFileIconView(
+                    image: SystemFileIconCache.shared.icon(for: entry),
+                    isArchive: false,
+                    size: 72
+                )
+            }
+        }
+        .task(id: entry.id) {
+            thumbnailImage = nil
+            guard let localURL = await viewModel.inspectorThumbnailURL(for: entry),
+                  !Task.isCancelled else {
+                return
+            }
+            thumbnailImage = await QuickLookThumbnailLoader.generate(
+                for: localURL,
+                displayScale: displayScale
+            )
+        }
+    }
+}
+
+private struct InspectorThumbnailImageView: View {
+    let image: NSImage
+
+    var body: some View {
+        Image(nsImage: image)
+            .resizable()
+            .interpolation(.high)
+            .aspectRatio(contentMode: .fit)
+            .frame(maxWidth: 210, maxHeight: 132)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .shadow(color: Color.black.opacity(0.12), radius: 8, x: 0, y: 3)
+            .accessibilityHidden(true)
     }
 }

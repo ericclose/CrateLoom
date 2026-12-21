@@ -2,6 +2,7 @@ import Foundation
 
 /// Activation state of a bundled macOS App Extension (Finder Sync / File Provider or Quick Look).
 public enum ExtensionActivationStatus: String, Sendable, Equatable {
+    case checking
     case enabled
     case disabled
     case unknown

@@ -22,7 +22,7 @@ struct ArchiveBrowserView: View {
     @State private var newFolderTargetDirectory = ""
     @State private var renamingEntry: ArchiveEntry?
     @State private var renameText = ""
-    @AppStorage("hasDismissedFinderOnboarding") private var hasDismissedFinderOnboarding = false
+    @AppStorage(AppPreferences.hasDismissedFinderOnboarding) private var hasDismissedFinderOnboarding = false
     @AppStorage(AppPreferences.browserViewMode) private var storedViewModeRawValue = BrowserViewMode.list.rawValue
     @State private var finderStatus = FinderExtensionStatus.shared
     @State private var recentArchives = RecentArchivesStore.shared

@@ -515,35 +515,14 @@ struct BrowserArchiveIconGridView: View {
                 .onKeyPress(.return) {
                     listingState.handleArchiveShortcut(.returnKey, viewModel: viewModel) ? .handled : .ignored
                 }
-                .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow], phases: .down) { press in
-                    if press.key == .downArrow && press.modifiers == .command {
-                        return listingState.handleArchiveShortcut(.commandDown, viewModel: viewModel) ? .handled : .ignored
+                .modifier(GridKeyboardNavigationModifier(
+                    items: visibleEntries,
+                    selection: $listingState.archiveSelection,
+                    anchorID: $selectionAnchorID,
+                    onCommandDown: {
+                        listingState.handleArchiveShortcut(.commandDown, viewModel: viewModel)
                     }
-                    let extend = press.modifiers.contains(.shift)
-                    let delta: Int
-                    switch press.key {
-                    case .leftArrow, .upArrow:
-                        delta = -1
-                    case .rightArrow, .downArrow:
-                        delta = 1
-                    default:
-                        return .ignored
-                    }
-                    GridSelectionHelper.stepSelection(
-                        delta: delta,
-                        extend: extend,
-                        in: visibleEntries,
-                        selection: &listingState.archiveSelection,
-                        anchorID: &selectionAnchorID
-                    )
-                    return .handled
-                }
-                .onKeyPress(characters: CharacterSet(charactersIn: "aA"), phases: .down) { press in
-                    guard press.modifiers == .command else { return .ignored }
-                    listingState.archiveSelection = Set(visibleEntries.map(\.id))
-                    selectionAnchorID = visibleEntries.last?.id
-                    return .handled
-                }
+                ))
                 .onKeyPress(keys: [.delete], phases: .down) { press in
                     guard press.modifiers == .command else { return .ignored }
                     return listingState.handleArchiveShortcut(.commandDelete, viewModel: viewModel) ? .handled : .ignored
@@ -664,7 +643,6 @@ private struct ArchiveIconGridTile: View {
     let onDoubleClick: () -> Void
     let onDropIntoFolder: ([NSItemProvider]) -> Bool
 
-    @State private var isHovered = false
     @State private var isDropTargeted = false
 
     private var subtitleText: String {
@@ -678,7 +656,15 @@ private struct ArchiveIconGridTile: View {
     }
 
     var body: some View {
-        VStack(spacing: 8) {
+        IconGridTileContainer(
+            title: entry.name,
+            subtitle: subtitleText,
+            subtitleColor: .secondary,
+            isSelected: isSelected,
+            isDropHighlighted: isDropTargeted && isEditable && entry.isDirectory,
+            onSelect: onSelect,
+            onDoubleClick: onDoubleClick
+        ) {
             ZStack(alignment: .bottomTrailing) {
                 if entry.isNestedArchive {
                     ArchiveFormatBadgeIcon(
@@ -703,73 +689,12 @@ private struct ArchiveIconGridTile: View {
                         .offset(x: 4, y: 4)
                 }
             }
-            .frame(height: 58)
-
-            VStack(spacing: 2) {
-                Text(entry.name)
-                    .font(.caption.weight(isSelected ? .semibold : .regular))
-                    .foregroundStyle(.primary)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .truncationMode(.middle)
-
-                Text(subtitleText)
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 118, alignment: .top)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(tileBackground)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(tileBorder, lineWidth: isDropTargeted ? 2 : (isSelected ? 1.25 : 0))
-        )
-        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .onHover { hovering in
-            isHovered = hovering
-        }
-        .onTapGesture(count: 1) {
-            onSelect()
-        }
-        .simultaneousGesture(
-            TapGesture(count: 2).onEnded {
-                onDoubleClick()
-            }
-        )
         .modifier(ConditionalFolderDropModifier(
             isEnabled: isEditable && entry.isDirectory,
             isDropTargeted: $isDropTargeted,
             onDrop: onDropIntoFolder
         ))
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-    }
-
-    private var tileBackground: Color {
-        if isDropTargeted && isEditable && entry.isDirectory {
-            return CrateLoomTheme.brandTint
-        }
-        if isSelected {
-            return CrateLoomTheme.brandTint
-        }
-        return isHovered ? CrateLoomTheme.subtleSurface.opacity(0.65) : Color.clear
-    }
-
-    private var tileBorder: Color {
-        if isDropTargeted && isEditable && entry.isDirectory {
-            return CrateLoomTheme.brandPrimary
-        }
-        if isSelected {
-            return CrateLoomTheme.brandPrimary.opacity(0.45)
-        }
-        return Color.clear
     }
 }
 
@@ -866,36 +791,14 @@ struct BrowserLocalIconGridView: View {
                 listingState.handleLocalShortcut(.returnKey, viewModel: viewModel, onRequestTrash: onRequestTrash)
                     ? .handled : .ignored
             }
-            .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow], phases: .down) { press in
-                if press.key == .downArrow && press.modifiers == .command {
-                    return listingState.handleLocalShortcut(.commandDown, viewModel: viewModel, onRequestTrash: onRequestTrash)
-                        ? .handled : .ignored
+            .modifier(GridKeyboardNavigationModifier(
+                items: displayedItems,
+                selection: $listingState.localSelection,
+                anchorID: $selectionAnchorID,
+                onCommandDown: {
+                    listingState.handleLocalShortcut(.commandDown, viewModel: viewModel, onRequestTrash: onRequestTrash)
                 }
-                let extend = press.modifiers.contains(.shift)
-                let delta: Int
-                switch press.key {
-                case .leftArrow, .upArrow:
-                    delta = -1
-                case .rightArrow, .downArrow:
-                    delta = 1
-                default:
-                    return .ignored
-                }
-                GridSelectionHelper.stepSelection(
-                    delta: delta,
-                    extend: extend,
-                    in: displayedItems,
-                    selection: &listingState.localSelection,
-                    anchorID: &selectionAnchorID
-                )
-                return .handled
-            }
-            .onKeyPress(characters: CharacterSet(charactersIn: "aA"), phases: .down) { press in
-                guard press.modifiers == .command else { return .ignored }
-                listingState.localSelection = Set(displayedItems.map(\.id))
-                selectionAnchorID = displayedItems.last?.id
-                return .handled
-            }
+            ))
             .onKeyPress(keys: [.delete], phases: .down) { press in
                 guard press.modifiers == .command else { return .ignored }
                 return listingState.handleLocalShortcut(.commandDelete, viewModel: viewModel, onRequestTrash: onRequestTrash)
@@ -911,8 +814,6 @@ private struct LocalIconGridTile: View {
     let onSelect: () -> Void
     let onDoubleClick: () -> Void
 
-    @State private var isHovered = false
-
     private var subtitleText: String {
         if let size = item.fileSize {
             return AppFormatters.formatBytes(size)
@@ -921,30 +822,74 @@ private struct LocalIconGridTile: View {
     }
 
     var body: some View {
-        VStack(spacing: 8) {
-            Group {
-                if item.isArchive {
-                    ArchiveFormatBadgeIcon(
-                        format: ArchiveFormat.detect(from: item.url),
-                        size: 54
-                    )
-                } else {
-                    LocalSystemFileIconView(item: item, size: 54)
-                }
+        IconGridTileContainer(
+            title: item.name,
+            subtitle: subtitleText,
+            subtitleColor: item.isArchive && !isSelected ? CrateLoomTheme.brandPrimary : .secondary,
+            isSelected: isSelected,
+            isDropHighlighted: false,
+            onSelect: onSelect,
+            onDoubleClick: onDoubleClick
+        ) {
+            if item.isArchive {
+                ArchiveFormatBadgeIcon(
+                    format: ArchiveFormat.detect(from: item.url),
+                    size: 54
+                )
+            } else {
+                LocalSystemFileIconView(item: item, size: 54)
             }
-            .frame(height: 58)
+        }
+    }
+}
+
+// MARK: - Shared Icon Grid Chrome & Keyboard Navigation
+
+private struct IconGridTileContainer<IconContent: View>: View {
+    let title: String
+    let subtitle: String
+    let subtitleColor: Color
+    let isSelected: Bool
+    let isDropHighlighted: Bool
+    let onSelect: () -> Void
+    let onDoubleClick: () -> Void
+    @ViewBuilder let icon: () -> IconContent
+
+    @State private var isHovered = false
+
+    private var tileBackground: Color {
+        if isDropHighlighted || isSelected {
+            return CrateLoomTheme.brandTint
+        }
+        return isHovered ? CrateLoomTheme.subtleSurface.opacity(0.65) : Color.clear
+    }
+
+    private var tileBorder: Color {
+        if isDropHighlighted {
+            return CrateLoomTheme.brandPrimary
+        }
+        if isSelected {
+            return CrateLoomTheme.brandPrimary.opacity(0.45)
+        }
+        return Color.clear
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            icon()
+                .frame(height: 58)
 
             VStack(spacing: 2) {
-                Text(item.name)
+                Text(title)
                     .font(.caption.weight(isSelected ? .semibold : .regular))
                     .foregroundStyle(.primary)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .truncationMode(.middle)
 
-                Text(subtitleText)
+                Text(subtitle)
                     .font(.caption2.monospacedDigit())
-                    .foregroundStyle(item.isArchive && !isSelected ? CrateLoomTheme.brandPrimary : .secondary)
+                    .foregroundStyle(subtitleColor)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
@@ -954,11 +899,11 @@ private struct LocalIconGridTile: View {
         .frame(maxWidth: .infinity, minHeight: 118, alignment: .top)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(isSelected ? CrateLoomTheme.brandTint : (isHovered ? CrateLoomTheme.subtleSurface.opacity(0.65) : Color.clear))
+                .fill(tileBackground)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(isSelected ? CrateLoomTheme.brandPrimary.opacity(0.45) : Color.clear, lineWidth: 1.25)
+                .strokeBorder(tileBorder, lineWidth: isDropHighlighted ? 2 : (isSelected ? 1.25 : 0))
         )
         .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .onHover { hovering in
@@ -974,5 +919,45 @@ private struct LocalIconGridTile: View {
         )
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+private struct GridKeyboardNavigationModifier<Item: Identifiable>: ViewModifier where Item.ID: Hashable {
+    let items: [Item]
+    @Binding var selection: Set<Item.ID>
+    @Binding var anchorID: Item.ID?
+    let onCommandDown: () -> Bool
+
+    func body(content: Content) -> some View {
+        content
+            .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow], phases: .down) { press in
+                if press.key == .downArrow && press.modifiers == .command {
+                    return onCommandDown() ? .handled : .ignored
+                }
+                let extend = press.modifiers.contains(.shift)
+                let delta: Int
+                switch press.key {
+                case .leftArrow, .upArrow:
+                    delta = -1
+                case .rightArrow, .downArrow:
+                    delta = 1
+                default:
+                    return .ignored
+                }
+                GridSelectionHelper.stepSelection(
+                    delta: delta,
+                    extend: extend,
+                    in: items,
+                    selection: &selection,
+                    anchorID: &anchorID
+                )
+                return .handled
+            }
+            .onKeyPress(characters: CharacterSet(charactersIn: "aA"), phases: .down) { press in
+                guard press.modifiers == .command else { return .ignored }
+                selection = Set(items.map(\.id))
+                anchorID = items.last?.id
+                return .handled
+            }
     }
 }
