@@ -344,6 +344,7 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
             AppPreferences.moveSourceToTrashAfterExtraction: false,
             AppPreferences.appearanceMode: AppAppearanceMode.automatic.rawValue,
             AppPreferences.browserViewMode: BrowserViewMode.list.rawValue,
+            AppPreferences.progressHUDKeepOnTop: true,
         ])
         AppAppearanceManager.shared.startObserving()
         PreviewCache.purgeStaleCaches()

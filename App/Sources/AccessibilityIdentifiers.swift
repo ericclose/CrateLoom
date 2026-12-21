@@ -7,6 +7,8 @@ enum AccessibilityID {
     static let localFilesGrid = "LocalFilesGrid"
     static let browserViewModeSwitcher = "BrowserViewModeSwitcher"
     static let emptyArchiveDropCard = "EmptyArchiveDropCard"
+    static let progressHUD = "ProgressHUD"
+    static let progressHUDCancelButton = "ProgressHUDCancelButton"
     static let sidebarList = "SidebarList"
     static let inspectorPane = "InspectorPane"
     static let exclusionRulesToggle = "ExclusionRulesToggle"

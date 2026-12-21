@@ -81,8 +81,8 @@ struct IntegrityTestReportSheet: View {
     }
 }
 
-/// Presents Finder-triggered Archive Integrity Test in a standalone compact window
-/// without opening the main Archive browser window.
+/// Presents Archive Integrity Test progress in the unified borderless translucent Progress HUD,
+/// transitioning cleanly to a titled report sheet when results are ready or an error occurs.
 @MainActor
 final class IntegrityTestWindowController {
     static let shared = IntegrityTestWindowController()
@@ -98,17 +98,48 @@ final class IntegrityTestWindowController {
             return
         }
 
-        let title = supportedArchives.count == 1
+        let reportTitle = supportedArchives.count == 1
             ? String(localized: "Test Archive — \(firstArchive.lastPathComponent)")
             : String(localized: "Test \(supportedArchives.count) Archives")
 
+        host.presentHUD {
+            StandaloneIntegrityTestHUDView(
+                archiveURLs: supportedArchives,
+                onClose: { [weak self] in
+                    self?.close()
+                },
+                onReport: { [weak self] report in
+                    self?.presentReport(title: reportTitle, report: report)
+                },
+                onError: { [weak self] subtitle, message in
+                    self?.presentError(subtitle: subtitle, message: message)
+                }
+            )
+        }
+    }
+
+    private func presentReport(title: String, report: IntegrityTestReport) {
         host.present(
             title: title,
             contentSize: NSSize(width: 540, height: 360),
             minSize: NSSize(width: 480, height: 280)
         ) {
-            StandaloneIntegrityTestView(
-                archiveURLs: supportedArchives,
+            IntegrityTestReportSheet(report: report) { [weak self] in
+                self?.close()
+            }
+        }
+    }
+
+    private func presentError(subtitle: String?, message: String) {
+        host.present(
+            title: String(localized: "Archive Integrity Test Failed"),
+            contentSize: NSSize(width: 460, height: 210),
+            resizable: false
+        ) {
+            UtilityOperationErrorView(
+                title: String(localized: "Archive Integrity Test Failed"),
+                subtitle: subtitle,
+                errorMessage: message,
                 onClose: { [weak self] in
                     self?.close()
                 }
@@ -121,29 +152,29 @@ final class IntegrityTestWindowController {
     }
 }
 
-private struct StandaloneIntegrityTestView: View {
+private struct StandaloneIntegrityTestHUDView: View {
     let archiveURLs: [URL]
     let onClose: () -> Void
+    let onReport: (IntegrityTestReport) -> Void
+    let onError: (String?, String) -> Void
 
-    @State private var report: IntegrityTestReport?
     @State private var progress = OperationProgress(percentage: 0)
     @State private var startDate = Date()
     @State private var throughputEstimator = ThroughputEstimator(totalBytes: 0)
     @State private var progressToken = UUID()
     @State private var currentArchiveName: String?
     @State private var passwordCoordinator = BatchPasswordPromptCoordinator()
-    @State private var errorMessage: String?
     @State private var pauseController = OperationPauseController()
     @State private var isPaused = false
 
-    private var headerTitle: String {
-        if archiveURLs.count == 1, let first = archiveURLs.first {
-            return String(localized: "Testing \(first.lastPathComponent)…")
+    private var hudTitle: String {
+        if archiveURLs.count == 1 {
+            return String(localized: "Testing Integrity")
         }
-        return String(localized: "Testing \(archiveURLs.count) Archives…")
+        return String(localized: "Testing \(archiveURLs.count) Archives")
     }
 
-    private var subtitle: String {
+    private var hudSubtitle: String {
         if let currentEntry = progress.currentEntry, !currentEntry.isEmpty {
             return currentEntry
         }
@@ -151,46 +182,26 @@ private struct StandaloneIntegrityTestView: View {
     }
 
     var body: some View {
-        Group {
-            if let report {
-                IntegrityTestReportSheet(report: report, onDismiss: onClose)
-            } else if let errorMessage {
-                UtilityOperationErrorView(
-                    title: String(localized: "Archive Integrity Test Failed"),
-                    subtitle: currentArchiveName ?? archiveURLs.first?.lastPathComponent,
-                    errorMessage: errorMessage,
-                    onClose: onClose
-                )
-            } else {
-                VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
-                    ModernWindowHeader(
-                        icon: "checkmark.shield.fill",
-                        title: headerTitle,
-                        subtitle: archiveURLs.count > 1 ? currentArchiveName : nil
-                    )
-
-                    ModernProgressCard(
-                        statusText: subtitle,
-                        percentage: progress.percentage,
-                        startDate: startDate,
-                        estimator: throughputEstimator,
-                        pauseController: pauseController,
-                        isPaused: isPaused
-                    )
-
-                    Spacer(minLength: 0)
-
-                    UtilityOperationProgressFooter(
-                        pauseController: pauseController,
-                        isPaused: $isPaused,
-                        onCancel: onClose
-                    )
+        ProgressHUDView(
+            icon: "checkmark.shield.fill",
+            title: hudTitle,
+            subtitle: hudSubtitle,
+            percentage: progress.percentage,
+            startDate: startDate,
+            estimator: throughputEstimator,
+            pauseController: pauseController,
+            isPaused: isPaused,
+            onTogglePause: {
+                if isPaused {
+                    pauseController.resume()
+                    isPaused = false
+                } else {
+                    pauseController.pause()
+                    isPaused = true
                 }
-                .padding(CrateLoomTheme.windowPadding)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(CrateLoomTheme.canvasBackground)
-            }
-        }
+            },
+            onCancel: onClose
+        )
         .batchPasswordSheet(passwordCoordinator)
         .task {
             await OperationPauseController.withController(pauseController) {
@@ -219,12 +230,12 @@ private struct StandaloneIntegrityTestView: View {
             if results.isEmpty {
                 onClose()
             } else {
-                report = IntegrityTestReport(results: results)
+                onReport(IntegrityTestReport(results: results))
             }
         } catch is CancellationError {
             // Closed by user
         } catch {
-            errorMessage = error.localizedDescription
+            onError(currentArchiveName ?? archiveURLs.first?.lastPathComponent, error.localizedDescription)
         }
     }
 

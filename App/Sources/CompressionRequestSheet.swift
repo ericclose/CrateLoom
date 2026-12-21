@@ -4,6 +4,7 @@ import SwiftUI
 
 struct CompressionRequestSheet: View {
     @Bindable var viewModel: CompressionSheetViewModel
+    var onStartProgressHUD: (() -> Void)? = nil
     let onDismiss: () -> Void
     let onCreated: ([URL]) -> Void
 
@@ -371,6 +372,7 @@ struct CompressionRequestSheet: View {
                     viewModel.startCompression { createdURLs in
                         onCreated(createdURLs)
                     }
+                    onStartProgressHUD?()
                 }
                 .buttonStyle(BrandPrimaryButtonStyle())
                 .keyboardShortcut(.defaultAction)
@@ -394,8 +396,8 @@ struct CompressionRequestSheet: View {
     }
 }
 
-/// Presents Finder-triggered compression (Quick Compression progress or Compress with Options)
-/// in a standalone compact window without opening the empty main Archive browser window.
+/// Presents compression (Quick Compression or Compress with Options) using the unified
+/// borderless translucent Progress HUD while compressing.
 @MainActor
 final class CompressionWindowController {
     static let shared = CompressionWindowController()
@@ -429,6 +431,10 @@ final class CompressionWindowController {
         ) {
             CompressionRequestSheet(
                 viewModel: sheetViewModel,
+                onStartProgressHUD: { [weak self, weak sheetViewModel] in
+                    guard let self, let sheetViewModel else { return }
+                    self.presentOptionsProgressHUD(viewModel: sheetViewModel)
+                },
                 onDismiss: { [weak self] in
                     self?.close()
                 },
@@ -443,26 +449,57 @@ final class CompressionWindowController {
         }
     }
 
+    private func presentOptionsProgressHUD(viewModel: CompressionSheetViewModel) {
+        host.presentHUD {
+            CompressionOptionsProgressHUDView(
+                viewModel: viewModel,
+                onCancel: { [weak self] in
+                    self?.close()
+                },
+                onError: { [weak self] subtitle, message in
+                    self?.activeCancelHandler = nil
+                    self?.presentError(subtitle: subtitle, message: message)
+                }
+            )
+        }
+    }
+
     func presentQuickCompression(request: CompressionRequest) {
         activeCancelHandler?()
         activeCancelHandler = nil
 
-        let archiveFilename = "\(request.archiveName).\(request.format.fileExtension)"
-        host.present(
-            title: String(localized: "Compressing \(archiveFilename)"),
-            contentSize: NSSize(width: 460, height: 220),
-            resizable: false
-        ) {
-            StandaloneQuickCompressionView(
+        host.presentHUD {
+            StandaloneQuickCompressionHUDView(
                 request: request,
                 onClose: { [weak self] in
                     self?.close()
+                },
+                onError: { [weak self] subtitle, message in
+                    self?.presentError(subtitle: subtitle, message: message)
                 },
                 onComplete: { [weak self] createdURL in
                     self?.close()
                     if AppPreferences.shouldRevealOutputInFinder {
                         NSWorkspace.shared.activateFileViewerSelecting([createdURL])
                     }
+                }
+            )
+        }
+    }
+
+    private func presentError(subtitle: String?, message: String) {
+        host.present(
+            title: String(localized: "Compression Failed"),
+            contentSize: NSSize(width: 460, height: 210),
+            resizable: false
+        ) {
+            UtilityOperationErrorView(
+                title: String(localized: "Compression Failed"),
+                subtitle: subtitle,
+                errorMessage: message,
+                spacing: 14,
+                onClose: { [weak self] in
+                    self?.close()
                 }
             )
         }
@@ -475,15 +512,59 @@ final class CompressionWindowController {
     }
 }
 
-private struct StandaloneQuickCompressionView: View {
+private struct CompressionOptionsProgressHUDView: View {
+    @Bindable var viewModel: CompressionSheetViewModel
+    let onCancel: () -> Void
+    let onError: (String?, String) -> Void
+
+    private var archiveFilename: String {
+        if viewModel.isSeparateArchivesMode {
+            return String(localized: "\(viewModel.request.sources.count) Archives")
+        }
+        return "\(viewModel.request.archiveName).\(viewModel.request.format.fileExtension)"
+    }
+
+    private var hudSubtitle: String {
+        viewModel.separateProgressLabel
+            ?? viewModel.progress.currentEntry
+            ?? archiveFilename
+    }
+
+    var body: some View {
+        ProgressHUDView(
+            icon: "archivebox.fill",
+            title: String(localized: "Compressing"),
+            subtitle: hudSubtitle,
+            percentage: viewModel.progress.percentage,
+            startDate: viewModel.compressionStartDate,
+            estimator: viewModel.throughputEstimator,
+            pauseController: viewModel.pauseController,
+            isPaused: viewModel.isPaused,
+            onTogglePause: {
+                viewModel.togglePause()
+            },
+            onCancel: {
+                viewModel.cancelCompression()
+                onCancel()
+            }
+        )
+        .onChange(of: viewModel.errorMessage) { _, newError in
+            if let newError {
+                onError(archiveFilename, newError)
+            }
+        }
+    }
+}
+
+private struct StandaloneQuickCompressionHUDView: View {
     let request: CompressionRequest
     let onClose: () -> Void
+    let onError: (String?, String) -> Void
     let onComplete: (URL) -> Void
 
     @State private var progress = CompressionProgress(percentage: 0)
     @State private var startDate = Date()
     @State private var throughputEstimator = ThroughputEstimator(totalBytes: 0)
-    @State private var errorMessage: String?
     @State private var pauseController = OperationPauseController()
     @State private var isPaused = false
 
@@ -491,58 +572,34 @@ private struct StandaloneQuickCompressionView: View {
         "\(request.archiveName).\(request.format.fileExtension)"
     }
 
-    private var sourceSummary: String {
-        if request.sources.count == 1, let first = request.sources.first {
-            return first.lastPathComponent
+    private var hudSubtitle: String {
+        if let entry = progress.currentEntry, !entry.isEmpty {
+            return entry
         }
-        return String(localized: "\(request.sources.count) items")
+        return archiveFilename
     }
 
     var body: some View {
-        Group {
-            if let errorMessage {
-                UtilityOperationErrorView(
-                    title: String(localized: "Compression Failed"),
-                    subtitle: archiveFilename,
-                    errorMessage: errorMessage,
-                    spacing: 14,
-                    onClose: onClose
-                )
-            } else {
-                VStack(alignment: .leading, spacing: 14) {
-                    ModernWindowHeader(
-                        icon: "archivebox.fill",
-                        title: String(localized: "Compressing \(archiveFilename)…"),
-                        subtitle: sourceSummary
-                    ) {
-                        StatusPillBadge(
-                            request.format.fileExtension.uppercased(),
-                            color: CrateLoomTheme.brandPrimary,
-                            isMonospaced: true
-                        )
-                    }
-
-                    ModernProgressCard(
-                        statusText: progress.currentEntry ?? sourceSummary,
-                        percentage: progress.percentage,
-                        startDate: startDate,
-                        estimator: throughputEstimator,
-                        pauseController: pauseController,
-                        isPaused: isPaused
-                    )
-
-                    UtilityOperationProgressFooter(
-                        pauseController: pauseController,
-                        isPaused: $isPaused,
-                        controlSize: .small,
-                        onCancel: onClose
-                    )
+        ProgressHUDView(
+            icon: "archivebox.fill",
+            title: String(localized: "Compressing"),
+            subtitle: hudSubtitle,
+            percentage: progress.percentage,
+            startDate: startDate,
+            estimator: throughputEstimator,
+            pauseController: pauseController,
+            isPaused: isPaused,
+            onTogglePause: {
+                if isPaused {
+                    pauseController.resume()
+                    isPaused = false
+                } else {
+                    pauseController.pause()
+                    isPaused = true
                 }
-                .padding(CrateLoomTheme.windowPadding)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .background(CrateLoomTheme.canvasBackground)
+            },
+            onCancel: onClose
+        )
         .task {
             await OperationPauseController.withController(pauseController) {
                 let totalBytes = await ThroughputEstimator.computeTotalByteSize(of: request.sources)
@@ -567,7 +624,7 @@ private struct StandaloneQuickCompressionView: View {
                 } catch is CancellationError {
                     // Closed by user
                 } catch {
-                    errorMessage = error.localizedDescription
+                    onError(archiveFilename, error.localizedDescription)
                 }
             }
         }

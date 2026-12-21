@@ -3,13 +3,24 @@ import CrateLoomCore
 import Observation
 import SwiftUI
 
+/// Borderless `NSWindow` subclass that can still become key so attached sheets
+/// (password prompts, conflict dialogs) and keyboard shortcuts work properly.
+private final class ProgressHUDWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
 /// Reusable window host for CrateLoom's standalone utility windows
 /// (Extraction, Integrity Test, Archive Conversion, Compression, and Checksum).
-/// Centralizes window creation/reuse, transparent titlebar chrome, sizing, and teardown.
+/// Supports both standard titled windows (configuration / error / report sheets)
+/// and the borderless translucent Progress HUD with live Keep-on-Top preference tracking.
 @MainActor
 final class StandaloneUtilityWindowHost: NSObject, NSWindowDelegate {
     private(set) var window: NSWindow?
     private var runID = UUID()
+    private var isPresentingHUD = false
+    private var isTransitioningWindow = false
+    private var defaultsObserver: NSObjectProtocol?
     var onWillClose: (() -> Void)?
 
     var isVisible: Bool {
@@ -30,6 +41,7 @@ final class StandaloneUtilityWindowHost: NSObject, NSWindowDelegate {
     ) {
         let id = UUID()
         runID = id
+        stopObservingHUDPreferences()
 
         let hostingController = NSHostingController(rootView: content().id(id))
         hostingController.sizingOptions = []
@@ -39,11 +51,12 @@ final class StandaloneUtilityWindowHost: NSObject, NSWindowDelegate {
             : [.titled, .closable, .miniaturizable]
 
         let targetWindow: NSWindow
-        if let existing = window {
+        if let existing = window, !isPresentingHUD {
             existing.styleMask = styleMask
             existing.contentViewController = hostingController
             targetWindow = existing
         } else {
+            detachExistingWindowForTransition()
             let newWindow = NSWindow(contentViewController: hostingController)
             newWindow.styleMask = styleMask
             newWindow.isReleasedWhenClosed = false
@@ -52,6 +65,11 @@ final class StandaloneUtilityWindowHost: NSObject, NSWindowDelegate {
             targetWindow = newWindow
         }
 
+        isPresentingHUD = false
+        targetWindow.level = .normal
+        targetWindow.isOpaque = true
+        targetWindow.hasShadow = true
+        targetWindow.isMovableByWindowBackground = false
         targetWindow.title = title
         targetWindow.titlebarAppearsTransparent = true
         targetWindow.backgroundColor = CrateLoomTheme.canvasNSColor
@@ -62,14 +80,97 @@ final class StandaloneUtilityWindowHost: NSObject, NSWindowDelegate {
         targetWindow.makeKeyAndOrderFront(nil)
     }
 
+    func presentHUD<Content: View>(
+        contentSize: NSSize = NSSize(width: 480, height: 132),
+        @ViewBuilder content: () -> Content
+    ) {
+        let id = UUID()
+        runID = id
+
+        let hostingController = NSHostingController(rootView: content().id(id))
+        hostingController.sizingOptions = []
+
+        let targetWindow: NSWindow
+        if let existing = window, isPresentingHUD {
+            existing.contentViewController = hostingController
+            targetWindow = existing
+        } else {
+            detachExistingWindowForTransition()
+            let hudWindow = ProgressHUDWindow(
+                contentRect: NSRect(origin: .zero, size: contentSize),
+                styleMask: [.borderless],
+                backing: .buffered,
+                defer: false
+            )
+            hudWindow.contentViewController = hostingController
+            hudWindow.isReleasedWhenClosed = false
+            hudWindow.delegate = self
+            hudWindow.isOpaque = false
+            hudWindow.backgroundColor = .clear
+            hudWindow.hasShadow = true
+            hudWindow.isMovableByWindowBackground = true
+            hudWindow.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            window = hudWindow
+            targetWindow = hudWindow
+        }
+
+        isPresentingHUD = true
+        applyHUDWindowLevel(to: targetWindow)
+        startObservingHUDPreferences()
+        targetWindow.setContentSize(contentSize)
+        targetWindow.center()
+        targetWindow.orderFrontRegardless()
+        targetWindow.makeKeyAndOrderFront(nil)
+    }
+
     func close() {
+        stopObservingHUDPreferences()
         window?.close()
     }
 
     nonisolated func windowWillClose(_ notification: Notification) {
+        let closedWindow = notification.object as? NSWindow
         Task { @MainActor in
+            guard !self.isTransitioningWindow, closedWindow === self.window else { return }
+            self.stopObservingHUDPreferences()
             self.onWillClose?()
             self.window?.contentViewController = nil
+        }
+    }
+
+    private func detachExistingWindowForTransition() {
+        guard let existing = window else { return }
+        isTransitioningWindow = true
+        existing.delegate = nil
+        existing.close()
+        existing.contentViewController = nil
+        window = nil
+        isTransitioningWindow = false
+    }
+
+    private func applyHUDWindowLevel(to targetWindow: NSWindow) {
+        let keepOnTop = ProgressHUDPreferenceStore().keepOnTop
+        targetWindow.level = keepOnTop ? .floating : .normal
+    }
+
+    private func startObservingHUDPreferences() {
+        guard defaultsObserver == nil else { return }
+        defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification,
+            object: UserDefaults.standard,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.isPresentingHUD, let targetWindow = self.window else { return }
+                self.applyHUDWindowLevel(to: targetWindow)
+            }
+        }
+    }
+
+    private func stopObservingHUDPreferences() {
+        if let observer = defaultsObserver {
+            NotificationCenter.default.removeObserver(observer)
+            defaultsObserver = nil
         }
     }
 
@@ -177,36 +278,5 @@ struct UtilityOperationErrorView: View {
         .padding(CrateLoomTheme.windowPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(CrateLoomTheme.canvasBackground)
-    }
-}
-
-/// Shared Pause/Resume + Cancel footer for pausable standalone utility operations.
-struct UtilityOperationProgressFooter: View {
-    let pauseController: OperationPauseController
-    @Binding var isPaused: Bool
-    var controlSize: ControlSize = .regular
-    let onCancel: () -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Spacer()
-            Button(isPaused ? String(localized: "Resume") : String(localized: "Pause")) {
-                if isPaused {
-                    pauseController.resume()
-                    isPaused = false
-                } else {
-                    pauseController.pause()
-                    isPaused = true
-                }
-            }
-            .controlSize(controlSize)
-
-            Button("Cancel", role: .cancel) {
-                pauseController.resumeAllForCancellation()
-                isPaused = false
-                onCancel()
-            }
-            .controlSize(controlSize)
-        }
     }
 }

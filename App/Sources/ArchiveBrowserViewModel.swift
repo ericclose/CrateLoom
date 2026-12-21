@@ -10,6 +10,7 @@ enum AppPreferences {
     static let revealOutputInFinder = "revealOutputInFinder"
     static let appearanceMode = AppAppearanceStore.storageKey
     static let browserViewMode = BrowserViewModeStore.storageKey
+    static let progressHUDKeepOnTop = ProgressHUDPreferenceStore.keepOnTopStorageKey
 
     static var shouldMoveSourceToTrashAfterExtraction: Bool {
         UserDefaults.standard.bool(forKey: moveSourceToTrashAfterExtraction)

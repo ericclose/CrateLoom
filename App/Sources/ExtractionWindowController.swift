@@ -2,8 +2,9 @@ import AppKit
 import CrateLoomCore
 import SwiftUI
 
-/// Presents Finder-triggered extraction (`Extract Here`, `Extract to "<name>/"`, `Extract to…`)
-/// in a standalone compact progress window without opening the main Archive browser window.
+/// Presents extraction (`Extract Here`, `Extract to "<name>/"`, `Extract to…`)
+/// in the unified borderless translucent Progress HUD, transitioning to a titled
+/// error window only if an error occurs.
 @MainActor
 final class ExtractionWindowController {
     static let shared = ExtractionWindowController()
@@ -40,21 +41,16 @@ final class ExtractionWindowController {
             chosenDestination = nil
         }
 
-        let title = supportedArchives.count == 1
-            ? String(localized: "Extracting \(firstArchive.lastPathComponent)")
-            : String(localized: "Extracting \(supportedArchives.count) Archives")
-
-        host.present(
-            title: title,
-            contentSize: NSSize(width: 480, height: 220),
-            minSize: NSSize(width: 440, height: 210)
-        ) {
-            StandaloneExtractionView(
+        host.presentHUD {
+            StandaloneExtractionHUDView(
                 archiveURLs: supportedArchives,
                 chosenDestination: chosenDestination,
                 strategy: strategy,
                 onClose: { [weak self] in
                     self?.close()
+                },
+                onError: { [weak self] subtitle, message in
+                    self?.presentError(subtitle: subtitle, message: message)
                 },
                 onComplete: { [weak self] extractedRoots, extractedArchives in
                     self?.close()
@@ -71,16 +67,34 @@ final class ExtractionWindowController {
         }
     }
 
+    private func presentError(subtitle: String?, message: String) {
+        host.present(
+            title: String(localized: "Extraction Failed"),
+            contentSize: NSSize(width: 460, height: 210),
+            resizable: false
+        ) {
+            UtilityOperationErrorView(
+                title: String(localized: "Extraction Failed"),
+                subtitle: subtitle,
+                errorMessage: message,
+                onClose: { [weak self] in
+                    self?.close()
+                }
+            )
+        }
+    }
+
     func close() {
         host.close()
     }
 }
 
-private struct StandaloneExtractionView: View {
+private struct StandaloneExtractionHUDView: View {
     let archiveURLs: [URL]
     let chosenDestination: URL?
     let strategy: ExtractionStrategy
     let onClose: () -> Void
+    let onError: (String?, String) -> Void
     let onComplete: ([URL], [URL]) -> Void
 
     @State private var progress = OperationProgress(percentage: 0)
@@ -90,66 +104,44 @@ private struct StandaloneExtractionView: View {
     @State private var currentArchiveName: String?
     @State private var passwordCoordinator = BatchPasswordPromptCoordinator()
     @State private var conflictPrompt: ConflictPromptState?
-    @State private var errorMessage: String?
     @State private var pauseController = OperationPauseController()
     @State private var isPaused = false
 
-    private var headerTitle: String {
-        if archiveURLs.count == 1, let first = archiveURLs.first {
-            return String(localized: "Extracting \(first.lastPathComponent)…")
+    private var hudTitle: String {
+        if archiveURLs.count == 1 {
+            return String(localized: "Extracting")
         }
-        return String(localized: "Extracting \(archiveURLs.count) Archives…")
+        return String(localized: "Extracting \(archiveURLs.count) Archives")
     }
 
-    private var subtitle: String {
+    private var hudSubtitle: String {
         if let currentEntry = progress.currentEntry, !currentEntry.isEmpty {
             return currentEntry
         }
-        if let currentArchiveName {
-            return currentArchiveName
-        }
-        return archiveURLs.first?.lastPathComponent ?? ""
+        return currentArchiveName ?? (archiveURLs.first?.lastPathComponent ?? "")
     }
 
     var body: some View {
-        Group {
-            if let errorMessage {
-                UtilityOperationErrorView(
-                    title: String(localized: "Extraction Failed"),
-                    subtitle: currentArchiveName ?? archiveURLs.first?.lastPathComponent,
-                    errorMessage: errorMessage,
-                    onClose: onClose
-                )
-            } else {
-                VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
-                    ModernWindowHeader(
-                        icon: "arrow.down.doc.fill",
-                        title: headerTitle,
-                        subtitle: archiveURLs.count > 1 ? currentArchiveName : nil
-                    )
-
-                    ModernProgressCard(
-                        statusText: subtitle,
-                        percentage: progress.percentage,
-                        startDate: startDate,
-                        estimator: throughputEstimator,
-                        pauseController: pauseController,
-                        isPaused: isPaused
-                    )
-
-                    Spacer(minLength: 0)
-
-                    UtilityOperationProgressFooter(
-                        pauseController: pauseController,
-                        isPaused: $isPaused,
-                        onCancel: onClose
-                    )
+        ProgressHUDView(
+            icon: "shippingbox.and.arrow.backward",
+            title: hudTitle,
+            subtitle: hudSubtitle,
+            percentage: progress.percentage,
+            startDate: startDate,
+            estimator: throughputEstimator,
+            pauseController: pauseController,
+            isPaused: isPaused,
+            onTogglePause: {
+                if isPaused {
+                    pauseController.resume()
+                    isPaused = false
+                } else {
+                    pauseController.pause()
+                    isPaused = true
                 }
-                .padding(CrateLoomTheme.windowPadding)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(CrateLoomTheme.canvasBackground)
-            }
-        }
+            },
+            onCancel: onClose
+        )
         .batchPasswordSheet(passwordCoordinator)
         .sheet(item: $conflictPrompt) { conflictState in
             ConflictResolutionSheet(state: conflictState)
@@ -200,7 +192,7 @@ private struct StandaloneExtractionView: View {
         } catch is CancellationError {
             // Closed by user
         } catch {
-            errorMessage = error.localizedDescription
+            onError(currentArchiveName ?? archiveURLs.first?.lastPathComponent, error.localizedDescription)
         }
     }
 
