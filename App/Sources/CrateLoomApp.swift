@@ -113,6 +113,7 @@ final class AppIdleQuitCoordinator {
             CompressionWindowController.shared.window,
             ExtractionWindowController.shared.window,
             IntegrityTestWindowController.shared.window,
+            OnboardingWindowController.shared.window,
         ]
         var countedIDs = Set<ObjectIdentifier>()
         for case let window? in standaloneWindows where window !== closingWindow {
@@ -346,6 +347,8 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
             AppPreferences.browserViewMode: BrowserViewMode.list.rawValue,
             AppPreferences.progressHUDKeepOnTop: true,
             AppPreferences.finderContextMenusOnExternalStorage: true,
+            AppPreferences.hasCompletedOnboarding: false,
+            AppPreferences.appLanguage: AppLanguagePreference.system.rawValue,
         ])
         AppAppearanceManager.shared.startObserving()
         PreviewCache.purgeStaleCaches()
@@ -368,8 +371,16 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
                     || CompressionWindowController.shared.window?.isVisible == true
                     || ExtractionWindowController.shared.window?.isVisible == true
                     || IntegrityTestWindowController.shared.window?.isVisible == true
+                    || OnboardingWindowController.shared.window?.isVisible == true
                 if !hasAnyVisibleWindow {
-                    BrowserWindowController.shared.openNewWindow()
+                    if OnboardingPreferenceStore().shouldPresentOnLaunch(
+                        isUITesting: false,
+                        handledExternalLaunchAction: self.handledExternalLaunchAction
+                    ) {
+                        OnboardingWindowController.shared.present(isReplay: false)
+                    } else {
+                        BrowserWindowController.shared.openNewWindow()
+                    }
                 }
             }
         }
@@ -384,8 +395,14 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
         AppIdleQuitCoordinator.shared.cancelPendingTermination()
         UserDefaults.standard.set(false, forKey: AppPreferences.quitWhenIdleEnabled)
         UserDefaults.standard.set(true, forKey: "hasDismissedFinderOnboarding")
+        UserDefaults.standard.set(true, forKey: AppPreferences.hasCompletedOnboarding)
         UserDefaults.standard.set(false, forKey: AppPreferences.revealOutputInFinder)
         UserDefaults.standard.set(BrowserViewMode.list.rawValue, forKey: AppPreferences.browserViewMode)
+
+        if args.contains("--uitesting-onboarding") {
+            OnboardingWindowController.shared.present(isReplay: false)
+            return true
+        }
 
         func argumentValue(after flag: String) -> String? {
             guard let idx = args.firstIndex(of: flag), idx + 1 < args.count else { return nil }

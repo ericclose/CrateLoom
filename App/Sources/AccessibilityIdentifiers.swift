@@ -38,4 +38,11 @@ enum AccessibilityID {
     static let extensionSetupGuideView = "ExtensionSetupGuideView"
     static let extensionSetupGuideOpenSettingsButton = "ExtensionSetupGuideOpenSettingsButton"
     static let extensionSetupGuideDoneButton = "ExtensionSetupGuideDoneButton"
+    static let onboardingWindow = "OnboardingWindow"
+    static let onboardingGetStartedButton = "OnboardingGetStartedButton"
+    static let onboardingNextButton = "OnboardingNextButton"
+    static let onboardingBackButton = "OnboardingBackButton"
+    static let onboardingFinishButton = "OnboardingFinishButton"
+    static let onboardingSkipButton = "OnboardingSkipButton"
+    static let onboardingExternalStorageToggle = "OnboardingExternalStorageToggle"
 }

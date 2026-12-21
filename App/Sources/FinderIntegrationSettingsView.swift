@@ -586,7 +586,7 @@ private struct SettingsInfoRow: View {
 
 // MARK: - Visual Appearance Thumbnail Picker
 
-private struct AppearanceModeThumbnailCard: View {
+struct AppearanceModeThumbnailCard: View {
     let mode: AppAppearanceMode
     let isSelected: Bool
     let action: () -> Void

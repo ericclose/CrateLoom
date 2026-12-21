@@ -12,6 +12,8 @@ enum AppPreferences {
     static let browserViewMode = BrowserViewModeStore.storageKey
     static let progressHUDKeepOnTop = ProgressHUDPreferenceStore.keepOnTopStorageKey
     static let finderContextMenusOnExternalStorage = FinderExternalStoragePreferenceStore.storageKey
+    static let hasCompletedOnboarding = OnboardingPreferenceStore.hasCompletedOnboardingKey
+    static let appLanguage = AppLanguageStore.storageKey
 
     static var shouldMoveSourceToTrashAfterExtraction: Bool {
         UserDefaults.standard.bool(forKey: moveSourceToTrashAfterExtraction)
