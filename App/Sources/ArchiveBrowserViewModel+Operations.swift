@@ -26,18 +26,22 @@ extension ArchiveBrowserViewModel {
         runBusyOperation(label: String(localized: "Extracting…"), expectedBytes: expectedBytes) { [weak self] in
             guard let self else { return }
             do {
-                let extracted = try await activeSession.extractAll(
-                    to: destination,
-                    strategy: strategy,
-                    onProgress: { update in
-                        Task { @MainActor [weak self] in
-                            self?.updateOperationProgress(update)
+                guard let extracted = try await self.coordinator.withActiveSessionUnlockRetry(targetSession: activeSession, { session in
+                    try await session.extractAll(
+                        to: destination,
+                        strategy: strategy,
+                        onProgress: { update in
+                            Task { @MainActor [weak self] in
+                                self?.updateOperationProgress(update)
+                            }
+                        },
+                        onConflict: { conflict in
+                            await self.promptForConflict(conflict)
                         }
-                    },
-                    onConflict: { conflict in
-                        await self.promptForConflict(conflict)
-                    }
-                )
+                    )
+                }) else {
+                    return
+                }
                 if AppPreferences.shouldMoveSourceToTrashAfterExtraction,
                    !extracted.isEmpty,
                    !self.isViewingNestedArchive
@@ -51,14 +55,8 @@ extension ArchiveBrowserViewModel {
                 if AppPreferences.shouldRevealOutputInFinder, let first = extracted.first {
                     NSWorkspace.shared.activateFileViewerSelecting([first])
                 }
-            } catch ArchiveEngineError.passwordRequired(let lockedURL) {
-                self.passwordPrompt = PasswordPromptState(
-                    archiveURL: lockedURL,
-                    mode: .unlockAndExtractAll(destination: destination, strategy: strategy),
-                    errorMessage: nil
-                )
             } catch is CancellationError {
-                // Cleanly cancelled
+                // Cancelled by user
             } catch {
                 self.errorMessage = error.localizedDescription
             }
@@ -71,29 +69,27 @@ extension ArchiveBrowserViewModel {
         runBusyOperation(label: String(localized: "Extracting…"), expectedBytes: expectedBytes) { [weak self] in
             guard let self else { return }
             do {
-                let extracted = try await activeSession.extractEntries(
-                    selectedEntries,
-                    to: destination,
-                    onProgress: { update in
-                        Task { @MainActor [weak self] in
-                            self?.updateOperationProgress(update)
+                guard let extracted = try await self.coordinator.withActiveSessionUnlockRetry(targetSession: activeSession, { session in
+                    try await session.extractEntries(
+                        selectedEntries,
+                        to: destination,
+                        onProgress: { update in
+                            Task { @MainActor [weak self] in
+                                self?.updateOperationProgress(update)
+                            }
+                        },
+                        onConflict: { conflict in
+                            await self.promptForConflict(conflict)
                         }
-                    },
-                    onConflict: { conflict in
-                        await self.promptForConflict(conflict)
-                    }
-                )
+                    )
+                }) else {
+                    return
+                }
                 if AppPreferences.shouldRevealOutputInFinder && !extracted.isEmpty {
                     NSWorkspace.shared.activateFileViewerSelecting(extracted)
                 }
-            } catch ArchiveEngineError.passwordRequired(let lockedURL) {
-                self.passwordPrompt = PasswordPromptState(
-                    archiveURL: lockedURL,
-                    mode: .unlockAndExtractEntries(entries: selectedEntries, destination: destination),
-                    errorMessage: nil
-                )
             } catch is CancellationError {
-                // Cleanly cancelled
+                // Cancelled by user
             } catch {
                 self.errorMessage = error.localizedDescription
             }
@@ -118,10 +114,7 @@ extension ArchiveBrowserViewModel {
     func addSources(_ sources: [URL], into targetDirectory: String) {
         guard !sources.isEmpty else { return }
         let encoding = selectedEncoding
-        runEditableOperation(
-            label: String(localized: "Adding to Archive…"),
-            unlockMode: .unlockAndAddSources(sources: sources, targetDirectory: targetDirectory)
-        ) { activeSession in
+        runEditableOperation(label: String(localized: "Adding to Archive…")) { activeSession in
             let sourceBytes = await ThroughputEstimator.computeTotalByteSize(of: sources)
             try Task.checkCancellation()
             self.setOperationExpectedBytes(sourceBytes)
@@ -144,10 +137,7 @@ extension ArchiveBrowserViewModel {
     func deleteEntries(_ entryPaths: [String]) {
         guard !entryPaths.isEmpty else { return }
         let encoding = selectedEncoding
-        runEditableOperation(
-            label: String(localized: "Deleting Entries…"),
-            unlockMode: .unlockAndDeleteEntries(paths: entryPaths)
-        ) { activeSession in
+        runEditableOperation(label: String(localized: "Deleting Entries…")) { activeSession in
             try await activeSession.deleteEntries(
                 entryPaths,
                 filenameEncoding: encoding,
@@ -162,10 +152,7 @@ extension ArchiveBrowserViewModel {
 
     func renameEntry(at oldPath: String, to newName: String) {
         let encoding = selectedEncoding
-        runEditableOperation(
-            label: String(localized: "Renaming Entry…"),
-            unlockMode: .unlockAndRenameEntry(oldPath: oldPath, newName: newName)
-        ) { activeSession in
+        runEditableOperation(label: String(localized: "Renaming Entry…")) { activeSession in
             try await activeSession.renameEntry(
                 at: oldPath,
                 to: newName,
@@ -176,10 +163,7 @@ extension ArchiveBrowserViewModel {
 
     func createFolder(named name: String, in targetDirectory: String) {
         let encoding = selectedEncoding
-        runEditableOperation(
-            label: String(localized: "Creating Folder…"),
-            unlockMode: .unlockAndCreateFolder(name: name, targetDirectory: targetDirectory)
-        ) { activeSession in
+        runEditableOperation(label: String(localized: "Creating Folder…")) { activeSession in
             try await activeSession.createFolder(
                 named: name,
                 in: targetDirectory,
@@ -191,22 +175,21 @@ extension ArchiveBrowserViewModel {
     // MARK: - External-App Content Editing (Edit Workspace)
 
     func openEntryForEditing(_ entry: ArchiveEntry) async {
-        guard contents?.isEditable == true, !entry.isDirectory, let activeSession = session else { return }
+        guard contents?.isEditable == true, !entry.isDirectory, session != nil else { return }
         errorMessage = nil
 
         do {
-            let tracked = try await activeSession.openForEditing(entry: entry) { [weak self] modified in
-                Task { @MainActor [weak self] in
-                    self?.handleExternalEditDetected(modified)
+            if let tracked = try await coordinator.withActiveSessionUnlockRetry({ activeSession in
+                try await activeSession.openForEditing(entry: entry) { [weak self] modified in
+                    Task { @MainActor [weak self] in
+                        self?.handleExternalEditDetected(modified)
+                    }
                 }
+            }) {
+                NSWorkspace.shared.open(tracked.localURL)
             }
-            NSWorkspace.shared.open(tracked.localURL)
-        } catch ArchiveEngineError.passwordRequired(let lockedURL) {
-            passwordPrompt = PasswordPromptState(
-                archiveURL: lockedURL,
-                mode: .unlockAndEditEntry(entry: entry),
-                errorMessage: nil
-            )
+        } catch is CancellationError {
+            // Cancelled by user
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -218,25 +201,22 @@ extension ArchiveBrowserViewModel {
         runBusyOperation(label: String(localized: "Updating Archive…")) { [weak self] in
             guard let self else { return }
             do {
-                let updated = try await targetSession.writeBackEdit(
-                    for: entryPath,
-                    filenameEncoding: encoding,
-                    onProgress: { update in
-                        Task { @MainActor [weak self] in
-                            self?.operationProgress = update
+                if let updated = try await self.coordinator.withActiveSessionUnlockRetry(targetSession: targetSession, { session in
+                    try await session.writeBackEdit(
+                        for: entryPath,
+                        filenameEncoding: encoding,
+                        onProgress: { update in
+                            Task { @MainActor [weak self] in
+                                self?.operationProgress = update
+                            }
                         }
-                    }
-                )
-                self.pendingModifiedEdits.removeAll { $0.entryPath == entryPath }
-                self.updateRootLoadedContents(updated)
-            } catch ArchiveEngineError.passwordRequired(let lockedURL) {
-                self.passwordPrompt = PasswordPromptState(
-                    archiveURL: lockedURL,
-                    mode: .unlockCurrent,
-                    errorMessage: nil
-                )
+                    )
+                }) {
+                    self.pendingModifiedEdits.removeAll { $0.entryPath == entryPath }
+                    self.updateRootLoadedContents(updated)
+                }
             } catch is CancellationError {
-                // Cleanly cancelled
+                // Cancelled by user
             } catch {
                 self.errorMessage = error.localizedDescription
             }
@@ -252,7 +232,7 @@ extension ArchiveBrowserViewModel {
     }
 
     func writeBackAllPendingEdits() async -> Bool {
-        guard let targetSession = sessionStack.rootLayer?.session ?? session else { return true }
+        guard sessionStack.rootLayer?.session != nil || session != nil else { return true }
         isBusy = true
         busyLabel = String(localized: "Updating Archive…")
         defer {
@@ -260,19 +240,12 @@ extension ArchiveBrowserViewModel {
             busyLabel = ""
             AppIdleQuitCoordinator.shared.evaluate()
         }
-        let encoding = sessionStack.rootLayer?.contents.filenameEncoding ?? selectedEncoding
-        let paths = pendingModifiedEdits.map(\.entryPath)
-        for path in paths {
-            do {
-                let updated = try await targetSession.writeBackEdit(for: path, filenameEncoding: encoding)
-                updateRootLoadedContents(updated)
-                pendingModifiedEdits.removeAll { $0.entryPath == path }
-            } catch {
-                errorMessage = error.localizedDescription
-                return false
-            }
+        do {
+            return try await coordinator.writeBackAllPendingEdits()
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
         }
-        return true
     }
 
     func handleExternalEditDetected(_ modified: TrackedEdit) {
@@ -296,23 +269,17 @@ extension ArchiveBrowserViewModel {
 
     func runEditableOperation(
         label: String,
-        unlockMode: PasswordPromptMode,
         operation: @escaping @MainActor (ArchiveSession) async throws -> ArchiveContents
     ) {
         guard !isBusy, contents?.isEditable == true, let activeSession = session else { return }
         runBusyOperation(label: label) { [weak self] in
             guard let self else { return }
             do {
-                let updated = try await operation(activeSession)
-                self.updateLoadedContents(updated)
-            } catch ArchiveEngineError.passwordRequired(let lockedURL) {
-                self.passwordPrompt = PasswordPromptState(
-                    archiveURL: lockedURL,
-                    mode: unlockMode,
-                    errorMessage: nil
-                )
+                if let updated = try await self.coordinator.withActiveSessionUnlockRetry(targetSession: activeSession, operation) {
+                    self.updateLoadedContents(updated)
+                }
             } catch is CancellationError {
-                // Cleanly cancelled
+                // Cancelled by user
             } catch {
                 self.errorMessage = error.localizedDescription
             }

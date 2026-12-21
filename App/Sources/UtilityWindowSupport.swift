@@ -267,9 +267,6 @@ final class BatchPasswordPromptCoordinator: BatchPasswordPrompter {
                 pendingContinuation = continuation
                 promptState = PasswordPromptState(
                     archiveURL: archiveURL,
-                    mode: .batchPassword { [weak self] password in
-                        self?.resolve(password)
-                    },
                     errorMessage: errorMessage
                 )
             }

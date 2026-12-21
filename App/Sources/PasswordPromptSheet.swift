@@ -1,44 +1,9 @@
 import CrateLoomCore
 import SwiftUI
 
-enum ArchiveNavigationBehavior {
-    case push(directoryPath: String = "")
-    case history(isBack: Bool, directoryPath: String)
-    case replace(directoryPath: String = "")
-}
-
-enum PasswordPromptMode {
-    case openArchive(
-        session: ArchiveSession,
-        encoding: FilenameEncoding,
-        navigation: ArchiveNavigationBehavior = .push(),
-        generation: UInt64 = 0
-    )
-    case openNestedArchive(
-        session: ArchiveSession,
-        displayName: String,
-        parentDirectoryPath: String,
-        ephemeralCache: PreviewCache,
-        generation: UInt64
-    )
-    case unlockCurrent
-    case unlockAndPreview(entry: ArchiveEntry)
-    case unlockAndOpenNestedArchive(entry: ArchiveEntry)
-    case unlockAndExtractAll(destination: URL, strategy: ExtractionStrategy)
-    case unlockAndExtractEntries(entries: [ArchiveEntry], destination: URL)
-    case unlockAndAddSources(sources: [URL], targetDirectory: String)
-    case unlockAndDeleteEntries(paths: [String])
-    case unlockAndRenameEntry(oldPath: String, newName: String)
-    case unlockAndCreateFolder(name: String, targetDirectory: String)
-    case unlockAndEditEntry(entry: ArchiveEntry)
-    case unlockAndTestIntegrity
-    case batchPassword(onResult: (String?) -> Void)
-}
-
 struct PasswordPromptState: Identifiable {
     let id = UUID()
     let archiveURL: URL
-    let mode: PasswordPromptMode
     var errorMessage: String?
 }
 

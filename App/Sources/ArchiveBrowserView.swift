@@ -822,15 +822,22 @@ private struct BrowserSheetsModifier: ViewModifier {
                     }
                 )
             }
-            .sheet(item: $viewModel.passwordPrompt) { promptState in
+            .sheet(item: Binding(
+                get: { viewModel.passwordPrompt },
+                set: { newValue in
+                    if newValue == nil {
+                        viewModel.cancelPasswordPrompt()
+                    } else {
+                        viewModel.passwordPrompt = newValue
+                    }
+                }
+            )) { promptState in
                 PasswordPromptSheet(
                     state: promptState,
-                    isSubmitting: viewModel.isUnlocking,
+                    isSubmitting: false,
                     onCancel: { viewModel.cancelPasswordPrompt() },
                     onSubmit: { password in
-                        Task {
-                            await viewModel.submitPassword(password)
-                        }
+                        viewModel.submitPassword(password)
                     }
                 )
             }

@@ -21,6 +21,71 @@ enum AppPreferences {
     }
 }
 
+/// AppKit dialog adapter bridging `ArchiveBrowserCoordinator` to `PasswordPromptSheet` and `NSAlert`.
+@MainActor
+private final class AppKitBrowserDialogAdapter: ArchiveBrowserDialogAdapter {
+    weak var viewModel: ArchiveBrowserViewModel?
+    private var pendingPasswordContinuation: CheckedContinuation<String?, Never>?
+    private var activePromptToken: UUID?
+
+    func resolvePassword(_ password: String?, expectedToken: UUID? = nil) {
+        if let expectedToken, activePromptToken != expectedToken {
+            return
+        }
+        activePromptToken = nil
+        viewModel?.passwordPrompt = nil
+        guard let continuation = pendingPasswordContinuation else { return }
+        pendingPasswordContinuation = nil
+        continuation.resume(returning: password)
+    }
+
+    func promptPassword(for archiveURL: URL, errorMessage: String?) async -> String? {
+        guard !Task.isCancelled, let viewModel else { return nil }
+        // Resolve any stale in-flight prompt before opening a new one so continuations never leak.
+        if pendingPasswordContinuation != nil {
+            resolvePassword(nil)
+        }
+        let token = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                activePromptToken = token
+                pendingPasswordContinuation = continuation
+                viewModel.passwordPrompt = PasswordPromptState(
+                    archiveURL: archiveURL,
+                    errorMessage: errorMessage
+                )
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.resolvePassword(nil, expectedToken: token)
+            }
+        }
+    }
+
+    func confirmUnappliedEdits() async -> UnappliedEditsResolution {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = String(localized: "Unapplied Edits in Edit Workspace")
+        alert.informativeText = String(localized: "Leaving this Archive will close the current Archive Session and discard unapplied external edits.")
+        alert.addButton(withTitle: String(localized: "Update Archive & Continue"))
+        alert.addButton(withTitle: String(localized: "Discard & Continue"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            return .updateAndContinue
+        case .alertSecondButtonReturn:
+            return .discardAndContinue
+        default:
+            return .cancel
+        }
+    }
+}
+
 @MainActor
 @Observable
 final class ArchiveBrowserViewModel {
@@ -42,7 +107,13 @@ final class ArchiveBrowserViewModel {
     private(set) var overallStatistics: ArchiveStatistics?
     private(set) var selectedEncoding: FilenameEncoding = .automatic
     private(set) var isSessionUnlocked = false
-    var pendingModifiedEdits: [TrackedEdit] = []
+    var pendingModifiedEdits: [TrackedEdit] = [] {
+        didSet {
+            if coordinator.pendingModifiedEdits != pendingModifiedEdits {
+                coordinator.pendingModifiedEdits = pendingModifiedEdits
+            }
+        }
+    }
     var previewURL: URL?
     var quickInfoEntry: ArchiveEntry?
     var pendingLargePreviewEntry: ArchiveEntry?
@@ -54,6 +125,14 @@ final class ArchiveBrowserViewModel {
     private(set) var goToFolderTrigger: UInt64 = 0
     private(set) var showHiddenFiles = false
     var isInspectorPresented = false
+
+    let coordinator: ArchiveBrowserCoordinator
+    private let dialogAdapter: AppKitBrowserDialogAdapter
+    var session: ArchiveSession?
+    private(set) var sessionStack = NestedArchiveSessionStack()
+    var activeOperationTask: Task<Void, Never>?
+    private var localListingTask: Task<Void, Never>?
+    private var lastSyncedContentsRevision: UInt64 = .max
 
     func focusSearchField() {
         searchFocusTrigger &+= 1
@@ -74,13 +153,6 @@ final class ArchiveBrowserViewModel {
         }
     }
 
-    var session: ArchiveSession?
-    private(set) var sessionStack = NestedArchiveSessionStack()
-    var activeOperationTask: Task<Void, Never>?
-    private var localListingTask: Task<Void, Never>?
-    private var navigationGeneration: UInt64 = 0
-    private let engineProvider: () throws -> ArchiveEngine
-
     var isInArchiveMode: Bool {
         contents != nil
     }
@@ -94,25 +166,19 @@ final class ArchiveBrowserViewModel {
     }
 
     var breadcrumbItems: [UnifiedBreadcrumbItem] {
-        if sessionStack.isNested {
-            return sessionStack.breadcrumbItems(
-                homeDirectory: navigator.homeDirectory,
-                activeDirectoryPath: currentArchiveDirectoryPath
-            )
-        }
-        return navigator.breadcrumbItems()
+        coordinator.breadcrumbItems
     }
 
     var canStepUp: Bool {
-        sessionStack.isNested || navigator.canStepUp
+        coordinator.canStepUp
     }
 
     var canGoBack: Bool {
-        sessionStack.isNested || navigator.canGoBack
+        coordinator.canGoBack
     }
 
     var canGoForward: Bool {
-        !sessionStack.isNested && navigator.canGoForward
+        coordinator.canGoForward
     }
 
     var navigationTitle: String {
@@ -132,14 +198,68 @@ final class ArchiveBrowserViewModel {
 
     init(
         loadInitialHome: Bool = true,
-        engineProvider: @escaping () throws -> ArchiveEngine = {
+        engineProvider: @escaping @Sendable () throws -> ArchiveEngine = {
             let sevenZipURL = try ArchiveEngine.resolveSevenZipURL()
-            return ArchiveEngine(sevenZipURL: sevenZipURL)
+            let zstdURL = try? ArchiveEngine.resolveZstdURL()
+            return ArchiveEngine(sevenZipURL: sevenZipURL, zstdURL: zstdURL)
         }
     ) {
-        self.engineProvider = engineProvider
+        let adapter = AppKitBrowserDialogAdapter()
+        self.dialogAdapter = adapter
+        self.coordinator = ArchiveBrowserCoordinator(
+            engineProvider: engineProvider,
+            dialogAdapter: adapter,
+            wrongPasswordMessage: String(localized: "Incorrect password. Please try again.")
+        )
+        adapter.viewModel = self
+        self.coordinator.onStateChange = { [weak self] in
+            self?.syncFromCoordinator()
+        }
+        self.coordinator.onArchiveActivated = { url in
+            RecentArchivesStore.shared.record(url)
+        }
+        self.coordinator.onSessionReset = { [weak self] in
+            self?.cancelPasswordPrompt()
+            self?.previewURL = nil
+        }
+        self.coordinator.onWriteBackBusyChange = { [weak self] active in
+            guard let self else { return }
+            self.isBusy = active
+            self.busyLabel = active ? String(localized: "Updating Archive…") : ""
+            if !active {
+                AppIdleQuitCoordinator.shared.evaluate()
+            }
+        }
+        syncFromCoordinator()
         if loadInitialHome {
             loadLocalDirectory(navigator.homeDirectory)
+        }
+    }
+
+    private func syncFromCoordinator() {
+        navigator = coordinator.navigator
+        sessionStack = coordinator.sessionStack
+        session = coordinator.session
+        contents = coordinator.contents
+        selectedEncoding = coordinator.selectedEncoding
+        isSessionUnlocked = coordinator.isSessionUnlocked
+        isLoading = coordinator.isLoading
+        if pendingModifiedEdits != coordinator.pendingModifiedEdits {
+            pendingModifiedEdits = coordinator.pendingModifiedEdits
+        }
+
+        guard lastSyncedContentsRevision != coordinator.contentsRevision else { return }
+        lastSyncedContentsRevision = coordinator.contentsRevision
+
+        if let loaded = coordinator.contents {
+            let metadata = Self.readFileMetadata(at: loaded.url)
+            archiveFileSize = metadata.size
+            archiveModifiedDate = metadata.modifiedDate
+            overallStatistics = loaded.overallStatistics(archiveFileSize: metadata.size)
+        } else {
+            archiveFileSize = nil
+            archiveModifiedDate = nil
+            overallStatistics = nil
         }
     }
 
@@ -150,17 +270,14 @@ final class ArchiveBrowserViewModel {
             errorMessage = String(localized: "Another operation is currently in progress. Please wait for it to finish.")
             return
         }
-        if session != nil && !pendingModifiedEdits.isEmpty {
-            let canProceed = await confirmUnappliedEditsBeforeSwitch()
-            if !canProceed { return }
+        do {
+            let moved = try await coordinator.enterLocalDirectory(url, recordHistory: recordHistory)
+            if moved {
+                loadLocalDirectory(url)
+            }
+        } catch {
+            errorMessage = error.localizedDescription
         }
-        navigationGeneration &+= 1
-        isLoading = false
-        if session != nil || contents != nil {
-            closeSession()
-        }
-        navigator.enterLocalDirectory(url, recordHistory: recordHistory)
-        loadLocalDirectory(url)
     }
 
     func goToUserPath(_ rawPath: String) async -> String? {
@@ -187,7 +304,12 @@ final class ArchiveBrowserViewModel {
 
     func goBack() async {
         if sessionStack.isNested {
-            await popNestedArchiveLayer()
+            guard !isBusy else {
+                errorMessage = String(localized: "Another operation is currently in progress. Please wait for it to finish.")
+                return
+            }
+            previewURL = nil
+            await coordinator.popNestedArchiveLayer()
             return
         }
         guard let target = navigator.previewBack() else { return }
@@ -204,42 +326,12 @@ final class ArchiveBrowserViewModel {
             errorMessage = String(localized: "Another operation is currently in progress. Please wait for it to finish.")
             return
         }
-        let generationBefore = navigationGeneration
-        switch target {
-        case .localDirectory(let url):
-            if session != nil && !pendingModifiedEdits.isEmpty {
-                let canProceed = await confirmUnappliedEditsBeforeSwitch()
-                if !canProceed || generationBefore != navigationGeneration { return }
+        do {
+            if let localURL = try await coordinator.navigateHistory(to: target, isBack: isBack) {
+                loadLocalDirectory(localURL)
             }
-            navigationGeneration &+= 1
-            isLoading = false
-            if session != nil || contents != nil {
-                closeSession()
-            }
-            if isBack {
-                navigator.commitGoBack()
-            } else {
-                navigator.commitGoForward()
-            }
-            loadLocalDirectory(url)
-
-        case .archive(let archiveURL, let directoryPath):
-            if contents?.url.standardizedFileURL == archiveURL.standardizedFileURL {
-                if isBack {
-                    navigator.commitGoBack()
-                } else {
-                    navigator.commitGoForward()
-                }
-                let validated = contents?.validatedDirectoryPath(directoryPath) ?? ""
-                if validated != directoryPath {
-                    navigator.navigateToArchiveDirectory(validated, recordHistory: false)
-                }
-            } else {
-                await openArchive(
-                    at: archiveURL,
-                    navigation: .history(isBack: isBack, directoryPath: directoryPath)
-                )
-            }
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 
@@ -249,7 +341,7 @@ final class ArchiveBrowserViewModel {
     }
 
     func navigateToArchiveDirectory(_ directoryPath: String) {
-        navigator.navigateToArchiveDirectory(directoryPath, recordHistory: !sessionStack.isNested)
+        coordinator.navigateToArchiveDirectory(directoryPath)
     }
 
     func navigateToBreadcrumb(_ item: UnifiedBreadcrumbItem) async {
@@ -258,24 +350,18 @@ final class ArchiveBrowserViewModel {
             await openLocalDirectory(url)
         case .archive(let archiveURL, let directoryPath):
             if contents?.url.standardizedFileURL == archiveURL.standardizedFileURL {
-                navigator.navigateToArchiveDirectory(directoryPath, recordHistory: !sessionStack.isNested)
+                coordinator.navigateToArchiveDirectory(directoryPath)
             } else if sessionStack.layers.contains(where: { $0.session.archiveURL.standardizedFileURL == archiveURL.standardizedFileURL }) {
                 guard !isBusy else {
                     errorMessage = String(localized: "Another operation is currently in progress. Please wait for it to finish.")
                     return
                 }
-                guard let popped = sessionStack.popToArchive(matching: archiveURL),
-                      let active = sessionStack.activeLayer
-                else {
-                    return
-                }
-                navigationGeneration &+= 1
-                isLoading = false
-                await restoreActiveStackLayer(active, directoryPath: directoryPath, cleanup: popped)
+                previewURL = nil
+                await coordinator.popToNestedArchive(matching: archiveURL, directoryPath: directoryPath)
             } else {
                 await openArchive(at: archiveURL)
                 if contents?.url.standardizedFileURL == archiveURL.standardizedFileURL {
-                    navigator.navigateToArchiveDirectory(directoryPath, recordHistory: !sessionStack.isNested)
+                    coordinator.navigateToArchiveDirectory(directoryPath)
                 }
             }
         }
@@ -286,10 +372,15 @@ final class ArchiveBrowserViewModel {
         case .atRoot:
             return
         case .movedWithinArchive(let parentDir):
-            navigator.navigateToArchiveDirectory(parentDir, recordHistory: !sessionStack.isNested)
+            coordinator.navigateToArchiveDirectory(parentDir)
         case .exitedArchiveToParentDirectory(let parentURL):
             if sessionStack.isNested {
-                await popNestedArchiveLayer()
+                guard !isBusy else {
+                    errorMessage = String(localized: "Another operation is currently in progress. Please wait for it to finish.")
+                    return
+                }
+                previewURL = nil
+                await coordinator.popNestedArchiveLayer()
             } else {
                 await openLocalDirectory(parentURL)
             }
@@ -303,121 +394,15 @@ final class ArchiveBrowserViewModel {
             errorMessage = String(localized: "Another operation is currently in progress. Please wait for it to finish.")
             return
         }
-        guard entry.isNestedArchive, let parentSession = session else { return }
-
-        let parentDir = ArchiveContents.parentDirectory(of: entry.path) ?? ""
-        navigationGeneration &+= 1
-        let token = navigationGeneration
-        isLoading = true
         errorMessage = nil
-        defer {
-            if token == navigationGeneration {
-                isLoading = false
-            }
-        }
-
+        previewURL = nil
         do {
-            let (extractedURL, ephemeralCache) = try await parentSession.extractNestedArchive(entry: entry)
-            guard token == navigationGeneration else {
-                ephemeralCache.cleanup()
-                return
-            }
-
-            let nestedSession = ArchiveSession(
-                archiveURL: extractedURL,
-                engine: parentSession.engine,
-                isReadOnlySession: true
-            )
-            do {
-                let loaded = try await nestedSession.open()
-                guard token == navigationGeneration else {
-                    await nestedSession.close()
-                    ephemeralCache.cleanup()
-                    return
-                }
-                let layer = NestedArchiveLayer(
-                    session: nestedSession,
-                    contents: loaded,
-                    displayName: entry.name,
-                    parentDirectoryPath: parentDir,
-                    ephemeralCache: ephemeralCache
-                )
-                await pushNestedLayer(layer)
-            } catch ArchiveEngineError.passwordRequired(let lockedURL) {
-                guard token == navigationGeneration else {
-                    await nestedSession.close()
-                    ephemeralCache.cleanup()
-                    return
-                }
-                passwordPrompt = PasswordPromptState(
-                    archiveURL: lockedURL,
-                    mode: .openNestedArchive(
-                        session: nestedSession,
-                        displayName: entry.name,
-                        parentDirectoryPath: parentDir,
-                        ephemeralCache: ephemeralCache,
-                        generation: token
-                    ),
-                    errorMessage: nil
-                )
-            } catch {
-                await nestedSession.close()
-                ephemeralCache.cleanup()
-                throw error
-            }
-        } catch ArchiveEngineError.passwordRequired(let lockedURL) {
-            if token == navigationGeneration {
-                passwordPrompt = PasswordPromptState(
-                    archiveURL: lockedURL,
-                    mode: .unlockAndOpenNestedArchive(entry: entry),
-                    errorMessage: nil
-                )
-            }
+            try await coordinator.openNestedArchive(entry)
+        } catch is CancellationError {
+            // Cancelled by user
         } catch {
-            if token == navigationGeneration {
-                errorMessage = error.localizedDescription
-            }
+            errorMessage = error.localizedDescription
         }
-    }
-
-    private func popNestedArchiveLayer() async {
-        guard !isBusy else {
-            errorMessage = String(localized: "Another operation is currently in progress. Please wait for it to finish.")
-            return
-        }
-        guard let (popped, restoredParentDir) = sessionStack.popNested(),
-              let active = sessionStack.activeLayer
-        else {
-            return
-        }
-        navigationGeneration &+= 1
-        isLoading = false
-        await restoreActiveStackLayer(active, directoryPath: restoredParentDir, cleanup: [popped])
-    }
-
-    private func pushNestedLayer(_ layer: NestedArchiveLayer) async {
-        sessionStack.push(layer)
-        previewURL = nil
-        session = layer.session
-        navigator.enterArchive(layer.session.archiveURL, directoryPath: "", recordHistory: false)
-        updateLoadedContents(layer.contents)
-        selectedEncoding = layer.contents.filenameEncoding
-        isSessionUnlocked = await layer.session.hasVerifiedPassword
-    }
-
-    private func restoreActiveStackLayer(
-        _ active: NestedArchiveLayer,
-        directoryPath: String,
-        cleanup poppedLayers: [NestedArchiveLayer]
-    ) async {
-        previewURL = nil
-        session = active.session
-        let validated = active.contents.validatedDirectoryPath(directoryPath)
-        navigator.enterArchive(active.session.archiveURL, directoryPath: validated, recordHistory: false)
-        updateLoadedContents(active.contents)
-        selectedEncoding = active.contents.filenameEncoding
-        isSessionUnlocked = await active.session.hasVerifiedPassword
-        await NestedArchiveSessionStack.closeAndCleanup(poppedLayers)
     }
 
     func localItem(for id: LocalFileItem.ID?) -> LocalFileItem? {
@@ -456,19 +441,19 @@ final class ArchiveBrowserViewModel {
     private func loadLocalDirectory(_ url: URL) {
         localListingTask?.cancel()
         localDirectoryError = nil
-        let token = navigationGeneration
+        let token = coordinator.navigationGeneration
         let includeHidden = showHiddenFiles
         localListingTask = Task {
             do {
                 let items = try await Task.detached(priority: .userInitiated) {
                     try LocalDirectoryListing.listItems(in: url, includeHidden: includeHidden)
                 }.value
-                guard !Task.isCancelled, token == self.navigationGeneration else { return }
+                guard !Task.isCancelled, token == self.coordinator.navigationGeneration else { return }
                 self.localItems = items
             } catch is CancellationError {
                 // Superseded by newer navigation
             } catch {
-                guard !Task.isCancelled, token == self.navigationGeneration else { return }
+                guard !Task.isCancelled, token == self.coordinator.navigationGeneration else { return }
                 self.localItems = []
                 self.localDirectoryError = error.localizedDescription
             }
@@ -484,187 +469,42 @@ final class ArchiveBrowserViewModel {
             errorMessage = String(localized: "Another operation is currently in progress. Please wait for it to finish.")
             return
         }
-
-        let reusingExisting = session?.archiveURL.standardizedFileURL == url.standardizedFileURL
-        if !reusingExisting && !pendingModifiedEdits.isEmpty {
-            let canProceed = await confirmUnappliedEditsBeforeSwitch()
-            if !canProceed { return }
-        }
-
-        navigationGeneration &+= 1
-        let token = navigationGeneration
         localListingTask?.cancel()
-        isLoading = true
         errorMessage = nil
-        defer {
-            if token == navigationGeneration {
-                isLoading = false
-            }
-        }
-
         do {
-            let engine = try engineProvider()
-            let candidateSession = reusingExisting ? session! : ArchiveSession(archiveURL: url, engine: engine)
-
-            do {
-                let loaded = try await candidateSession.open(filenameEncoding: filenameEncoding)
-                guard token == navigationGeneration else {
-                    if !reusingExisting {
-                        await candidateSession.close()
-                    }
-                    return
-                }
-                await activateSession(candidateSession, loaded: loaded, navigation: navigation)
-            } catch ArchiveEngineError.passwordRequired(let lockedURL) {
-                guard token == navigationGeneration else {
-                    if !reusingExisting {
-                        await candidateSession.close()
-                    }
-                    return
-                }
-                passwordPrompt = PasswordPromptState(
-                    archiveURL: lockedURL,
-                    mode: .openArchive(
-                        session: candidateSession,
-                        encoding: filenameEncoding,
-                        navigation: navigation,
-                        generation: token
-                    ),
-                    errorMessage: nil
-                )
-            }
+            try await coordinator.openArchive(
+                at: url,
+                filenameEncoding: filenameEncoding,
+                navigation: navigation
+            )
+        } catch is CancellationError {
+            // Cancelled by user
         } catch {
-            if token == navigationGeneration {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func requestUnlockForCurrentArchive() {
+        guard session != nil, !isBusy, !isUnlocking, passwordPrompt == nil else { return }
+        Task {
+            isUnlocking = true
+            defer { isUnlocking = false }
+            do {
+                _ = try await coordinator.unlockSessionInteractive()
+            } catch is CancellationError {
+                // Cancelled
+            } catch {
                 errorMessage = error.localizedDescription
             }
         }
     }
 
-    func requestUnlockForCurrentArchive() {
-        guard let url = contents?.url else { return }
-        passwordPrompt = PasswordPromptState(
-            archiveURL: url,
-            mode: .unlockCurrent,
-            errorMessage: nil
-        )
-    }
-
-    func submitPassword(_ password: String) async {
-        guard var prompt = passwordPrompt else { return }
-        isUnlocking = true
-
-        let postMode = prompt.mode
-        do {
-            switch prompt.mode {
-            case .openArchive(let candidateSession, let encoding, let navigation, let generation):
-                let loaded = try await candidateSession.open(
-                    password: password,
-                    filenameEncoding: encoding
-                )
-                guard generation == 0 || generation == navigationGeneration else {
-                    if session?.archiveURL.standardizedFileURL != candidateSession.archiveURL.standardizedFileURL {
-                        await candidateSession.close()
-                    }
-                    passwordPrompt = nil
-                    isUnlocking = false
-                    return
-                }
-                await activateSession(candidateSession, loaded: loaded, navigation: navigation)
-            case .openNestedArchive(let nestedSession, let displayName, let parentDir, let ephemeralCache, let generation):
-                let loaded = try await nestedSession.open(password: password)
-                guard generation == 0 || generation == navigationGeneration else {
-                    await nestedSession.close()
-                    ephemeralCache.cleanup()
-                    passwordPrompt = nil
-                    isUnlocking = false
-                    return
-                }
-                let layer = NestedArchiveLayer(
-                    session: nestedSession,
-                    contents: loaded,
-                    displayName: displayName,
-                    parentDirectoryPath: parentDir,
-                    ephemeralCache: ephemeralCache
-                )
-                await pushNestedLayer(layer)
-            case .unlockCurrent,
-                 .unlockAndPreview,
-                 .unlockAndOpenNestedArchive,
-                 .unlockAndExtractAll,
-                 .unlockAndExtractEntries,
-                 .unlockAndAddSources,
-                 .unlockAndDeleteEntries,
-                 .unlockAndRenameEntry,
-                 .unlockAndCreateFolder,
-                 .unlockAndEditEntry,
-                 .unlockAndTestIntegrity:
-                try await unlockActiveSession(with: password)
-            case .batchPassword(let onResult):
-                passwordPrompt = nil
-                isUnlocking = false
-                onResult(password)
-                return
-            }
-            passwordPrompt = nil
-            isUnlocking = false
-        } catch ArchiveEngineError.wrongPassword {
-            isUnlocking = false
-            prompt.errorMessage = String(localized: "Incorrect password. Please try again.")
-            passwordPrompt = prompt
-            return
-        } catch {
-            isUnlocking = false
-            prompt.errorMessage = error.localizedDescription
-            passwordPrompt = prompt
-            return
-        }
-
-        switch postMode {
-        case .openArchive, .openNestedArchive, .unlockCurrent:
-            break
-        case .unlockAndPreview(let entry):
-            await previewEntry(entry, forceLargeFile: true)
-        case .unlockAndOpenNestedArchive(let entry):
-            await openNestedArchive(entry)
-        case .unlockAndExtractAll(let destination, let strategy):
-            startExtractAll(to: destination, strategy: strategy)
-        case .unlockAndExtractEntries(let entries, let destination):
-            startExtractEntries(entries, to: destination)
-        case .unlockAndAddSources(let sources, let targetDirectory):
-            addSources(sources, into: targetDirectory)
-        case .unlockAndDeleteEntries(let paths):
-            deleteEntries(paths)
-        case .unlockAndRenameEntry(let oldPath, let newName):
-            renameEntry(at: oldPath, to: newName)
-        case .unlockAndCreateFolder(let name, let targetDirectory):
-            createFolder(named: name, in: targetDirectory)
-        case .unlockAndEditEntry(let entry):
-            await openEntryForEditing(entry)
-        case .unlockAndTestIntegrity:
-            testCurrentArchive()
-        case .batchPassword:
-            break
-        }
+    func submitPassword(_ password: String) {
+        dialogAdapter.resolvePassword(password)
     }
 
     func cancelPasswordPrompt() {
-        let currentPrompt = passwordPrompt
-        passwordPrompt = nil
-        switch currentPrompt?.mode {
-        case .batchPassword(let onResult):
-            onResult(nil)
-        case .openArchive(let candidateSession, _, _, _):
-            if session?.archiveURL.standardizedFileURL != candidateSession.archiveURL.standardizedFileURL {
-                Task { await candidateSession.close() }
-            }
-        case .openNestedArchive(let nestedSession, _, _, let ephemeralCache, _):
-            Task {
-                await nestedSession.close()
-                ephemeralCache.cleanup()
-            }
-        default:
-            break
-        }
+        dialogAdapter.resolvePassword(nil)
     }
 
     func reload(with encoding: FilenameEncoding) async {
@@ -699,14 +539,11 @@ final class ArchiveBrowserViewModel {
         guard !entry.isDirectory, !isBusy, let activeSession = session else { return }
         errorMessage = nil
 
-        // Fast path: already extracted into PreviewCache -> open immediately without showing busy bar.
         if let cached = await activeSession.cachedPreviewURL(for: entry) {
             previewURL = cached
             return
         }
 
-        // Pre-extraction gate: avoid extracting unsupported binary/disk-image formats,
-        // and prompt before extracting previewable files larger than 4 GiB.
         switch PreviewEligibility.evaluate(entry: entry) {
         case .unsupportedBinaryOrImage:
             quickInfoEntry = entry
@@ -733,24 +570,20 @@ final class ArchiveBrowserViewModel {
         ) { [weak self] in
             guard let self else { return }
             do {
-                let extractedURL = try await activeSession.extractForPreview(
-                    entry: entry,
-                    onProgress: { update in
-                        Task { @MainActor [weak self] in
-                            self?.updateOperationProgress(update)
+                let extractedURL = try await self.coordinator.withActiveSessionUnlockRetry { session in
+                    try await session.extractForPreview(
+                        entry: entry,
+                        onProgress: { update in
+                            Task { @MainActor [weak self] in
+                                self?.updateOperationProgress(update)
+                            }
                         }
-                    }
-                )
-                guard !Task.isCancelled else { return }
+                    )
+                }
+                guard !Task.isCancelled, let extractedURL else { return }
                 self.previewURL = extractedURL
-            } catch ArchiveEngineError.passwordRequired(let lockedURL) {
-                self.passwordPrompt = PasswordPromptState(
-                    archiveURL: lockedURL,
-                    mode: .unlockAndPreview(entry: entry),
-                    errorMessage: nil
-                )
             } catch is CancellationError {
-                // Cleanly cancelled by user
+                // Cancelled by user
             } catch {
                 self.errorMessage = error.localizedDescription
             }
@@ -760,104 +593,29 @@ final class ArchiveBrowserViewModel {
     // MARK: - Archive Integrity Test & Checksum
 
     func testCurrentArchive() {
-        guard !isBusy, let activeSession = session else { return }
+        guard !isBusy, session != nil else { return }
         let expectedBytes = archiveFileSize ?? overallStatistics?.uncompressedSize ?? 0
         runBusyOperation(label: String(localized: "Testing Archive Integrity…"), expectedBytes: expectedBytes) { [weak self] in
             guard let self else { return }
             do {
-                let result = try await activeSession.testIntegrity { update in
-                    Task { @MainActor [weak self] in
-                        self?.updateOperationProgress(update)
+                if let result = try await self.coordinator.withActiveSessionUnlockRetry({ session in
+                    try await session.testIntegrity { update in
+                        Task { @MainActor [weak self] in
+                            self?.updateOperationProgress(update)
+                        }
                     }
+                }) {
+                    self.integrityReport = IntegrityTestReport(results: [result])
                 }
-                self.integrityReport = IntegrityTestReport(results: [result])
-            } catch ArchiveEngineError.passwordRequired(let lockedURL) {
-                self.passwordPrompt = PasswordPromptState(
-                    archiveURL: lockedURL,
-                    mode: .unlockAndTestIntegrity,
-                    errorMessage: nil
-                )
             } catch is CancellationError {
-                // Cleanly cancelled
+                // Cancelled by user
             } catch {
                 self.errorMessage = error.localizedDescription
             }
         }
     }
 
-    // MARK: - Session Activation & Lifecycle
-
-    private func activateSession(
-        _ candidateSession: ArchiveSession,
-        loaded: ArchiveContents,
-        navigation: ArchiveNavigationBehavior = .push()
-    ) async {
-        let isDifferentArchive = session?.archiveURL.standardizedFileURL != candidateSession.archiveURL.standardizedFileURL
-        var displacedLayers: [NestedArchiveLayer] = []
-        if isDifferentArchive {
-            resetSessionUIState()
-            displacedLayers = sessionStack.replaceRoot(
-                with: NestedArchiveLayer(session: candidateSession, contents: loaded)
-            )
-            session = candidateSession
-        } else {
-            sessionStack.updateActiveContents(loaded)
-        }
-        switch navigation {
-        case .push(let directoryPath):
-            if isDifferentArchive || !navigator.location.isArchive {
-                let validated = loaded.validatedDirectoryPath(directoryPath)
-                navigator.enterArchive(loaded.url, directoryPath: validated, recordHistory: true)
-            }
-        case .replace(let directoryPath):
-            let validated = loaded.validatedDirectoryPath(directoryPath)
-            navigator.enterArchive(loaded.url, directoryPath: validated, recordHistory: false)
-        case .history(let isBack, let directoryPath):
-            if isBack {
-                navigator.commitGoBack()
-            } else {
-                navigator.commitGoForward()
-            }
-            let validated = loaded.validatedDirectoryPath(directoryPath)
-            if validated != directoryPath {
-                navigator.navigateToArchiveDirectory(validated, recordHistory: false)
-            }
-        }
-        updateLoadedContents(loaded)
-        if !sessionStack.isNested {
-            RecentArchivesStore.shared.record(loaded.url)
-        }
-        selectedEncoding = loaded.filenameEncoding
-        isSessionUnlocked = await candidateSession.hasVerifiedPassword
-        if !displacedLayers.isEmpty {
-            await NestedArchiveSessionStack.closeAndCleanup(displacedLayers)
-        }
-    }
-
-    private func confirmUnappliedEditsBeforeSwitch() async -> Bool {
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = String(localized: "Unapplied Edits in Edit Workspace")
-        alert.informativeText = String(localized: "Leaving this Archive will close the current Archive Session and discard unapplied external edits.")
-        alert.addButton(withTitle: String(localized: "Update Archive & Continue"))
-        alert.addButton(withTitle: String(localized: "Discard & Continue"))
-        alert.addButton(withTitle: String(localized: "Cancel"))
-
-        switch alert.runModal() {
-        case .alertFirstButtonReturn:
-            return await writeBackAllPendingEdits()
-        case .alertSecondButtonReturn:
-            return true
-        default:
-            return false
-        }
-    }
-
-    private func resetSessionUIState() {
-        cancelPasswordPrompt()
-        previewURL = nil
-        pendingModifiedEdits = []
-    }
+    // MARK: - Session Control & Panels
 
     func toggleOperationPause() {
         guard isBusy else { return }
@@ -877,28 +635,13 @@ final class ArchiveBrowserViewModel {
     }
 
     func closeSession() {
-        navigationGeneration &+= 1
         operationPauseController.resumeAllForCancellation()
         isOperationPaused = false
         activeOperationTask?.cancel()
         activeOperationTask = nil
         localListingTask?.cancel()
         localListingTask = nil
-        resetSessionUIState()
-        let current = session
-        let allLayers = sessionStack.removeAll()
-        session = nil
-        contents = nil
-        archiveFileSize = nil
-        archiveModifiedDate = nil
-        overallStatistics = nil
-        isSessionUnlocked = false
-        Task {
-            await NestedArchiveSessionStack.closeAndCleanup(allLayers)
-            if let current, !allLayers.contains(where: { $0.session === current }) {
-                await current.close()
-            }
-        }
+        coordinator.closeSession()
     }
 
     func presentOpenPanel() {
@@ -917,27 +660,11 @@ final class ArchiveBrowserViewModel {
     }
 
     func updateLoadedContents(_ loaded: ArchiveContents) {
-        contents = loaded
-        sessionStack.updateActiveContents(loaded)
-        if case .archive(let activeURL, let dirPath) = navigator.location,
-           activeURL.standardizedFileURL == loaded.url.standardizedFileURL {
-            let validated = loaded.validatedDirectoryPath(dirPath)
-            if validated != dirPath {
-                navigator.navigateToArchiveDirectory(validated, recordHistory: false)
-            }
-        }
-        let metadata = Self.readFileMetadata(at: loaded.url)
-        archiveFileSize = metadata.size
-        archiveModifiedDate = metadata.modifiedDate
-        overallStatistics = loaded.overallStatistics(archiveFileSize: metadata.size)
+        coordinator.updateLoadedContents(loaded)
     }
 
     func updateRootLoadedContents(_ loaded: ArchiveContents) {
-        if sessionStack.isNested {
-            sessionStack.updateRootContents(loaded)
-        } else {
-            updateLoadedContents(loaded)
-        }
+        coordinator.updateRootLoadedContents(loaded)
     }
 
     private static func readFileMetadata(at url: URL) -> (size: UInt64?, modifiedDate: Date?) {
@@ -946,12 +673,6 @@ final class ArchiveBrowserViewModel {
         let size = (attrs?[.size] as? NSNumber)?.uint64Value
         let modifiedDate = attrs?[.modificationDate] as? Date
         return (size, modifiedDate)
-    }
-
-    private func unlockActiveSession(with password: String) async throws {
-        guard let activeSession = session else { return }
-        try await activeSession.verifyAndStorePassword(password)
-        isSessionUnlocked = await activeSession.hasVerifiedPassword
     }
 
     private static let supportedContentTypes: [UTType] = {
