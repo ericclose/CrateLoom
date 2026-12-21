@@ -417,12 +417,8 @@ struct LocalItemContextMenu: View {
 /// drag-out via `ArchiveDragPromiseDeliverer`, drag-in onto folders, Quick Look, and context menus.
 struct BrowserArchiveIconGridView: View {
     @Bindable var viewModel: ArchiveBrowserViewModel
+    @Bindable var listingState: BrowserListingState
     let contents: ArchiveContents
-    let visibleEntries: [ArchiveEntry]
-    let isSearching: Bool
-    let trimmedSearchQuery: String
-    @Binding var selection: Set<ArchiveEntry.ID>
-    let onClearSearch: () -> Void
     let onStartRename: (ArchiveEntry) -> Void
     let onStartNewFolder: (String) -> Void
     let onDropIntoFolder: ([NSItemProvider], String) -> Bool
@@ -435,12 +431,16 @@ struct BrowserArchiveIconGridView: View {
     ]
 
     var body: some View {
+        let visibleEntries = listingState.displayedArchiveEntries
+        let isSearching = listingState.isSearchingArchive(in: viewModel)
+        let clearSearch = { listingState.clearSearch(using: viewModel) }
+
         VStack(spacing: 0) {
             if isSearching {
                 ArchiveSearchResultsBanner(
                     matchCount: visibleEntries.count,
-                    trimmedSearchQuery: trimmedSearchQuery,
-                    onClearSearch: onClearSearch
+                    trimmedSearchQuery: listingState.trimmedSearchQuery,
+                    onClearSearch: clearSearch
                 )
                 Divider()
             }
@@ -450,8 +450,8 @@ struct BrowserArchiveIconGridView: View {
                     viewModel: viewModel,
                     contents: contents,
                     isSearching: isSearching,
-                    trimmedSearchQuery: trimmedSearchQuery,
-                    onClearSearch: onClearSearch,
+                    trimmedSearchQuery: listingState.trimmedSearchQuery,
+                    onClearSearch: clearSearch,
                     onDropIntoFolder: onDropIntoFolder
                 )
             } else {
@@ -460,7 +460,7 @@ struct BrowserArchiveIconGridView: View {
                         ForEach(visibleEntries) { entry in
                             ArchiveIconGridTile(
                                 entry: entry,
-                                isSelected: selection.contains(entry.id),
+                                isSelected: listingState.archiveSelection.contains(entry.id),
                                 isSearching: isSearching,
                                 isEditable: contents.isEditable,
                                 onSelect: {
@@ -468,15 +468,15 @@ struct BrowserArchiveIconGridView: View {
                                     GridSelectionHelper.handleClick(
                                         item: entry,
                                         in: visibleEntries,
-                                        selection: &selection,
+                                        selection: &listingState.archiveSelection,
                                         anchorID: &selectionAnchorID
                                     )
                                 },
                                 onDoubleClick: {
                                     isGridFocused = true
-                                    selection = [entry.id]
+                                    listingState.archiveSelection = [entry.id]
                                     selectionAnchorID = entry.id
-                                    openEntry(entry)
+                                    listingState.openArchiveEntry(entry, viewModel: viewModel)
                                 },
                                 onDropIntoFolder: { providers in
                                     onDropIntoFolder(providers, entry.path)
@@ -497,7 +497,7 @@ struct BrowserArchiveIconGridView: View {
                 .contentShape(Rectangle())
                 .onTapGesture {
                     isGridFocused = true
-                    selection.removeAll()
+                    listingState.archiveSelection.removeAll()
                     selectionAnchorID = nil
                 }
                 .focusable()
@@ -510,33 +510,14 @@ struct BrowserArchiveIconGridView: View {
                 }
                 .accessibilityIdentifier(AccessibilityID.archiveEntriesGrid)
                 .onKeyPress(.space) {
-                    if viewModel.previewURL != nil {
-                        viewModel.previewURL = nil
-                        return .handled
-                    }
-                    guard selection.count == 1,
-                          let onlyID = selection.first,
-                          let entry = viewModel.entry(for: onlyID),
-                          !entry.isDirectory
-                    else {
-                        return .ignored
-                    }
-                    Task { await viewModel.previewEntry(entry) }
-                    return .handled
+                    listingState.handleArchiveShortcut(.space, viewModel: viewModel) ? .handled : .ignored
                 }
                 .onKeyPress(.return) {
-                    if openSingleSelectedEntry() == .handled {
-                        return .handled
-                    }
-                    if selection.isEmpty && !viewModel.isBusy && !contents.rootEntries.isEmpty {
-                        viewModel.presentExtractAllPanel()
-                        return .handled
-                    }
-                    return .ignored
+                    listingState.handleArchiveShortcut(.returnKey, viewModel: viewModel) ? .handled : .ignored
                 }
                 .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow], phases: .down) { press in
                     if press.key == .downArrow && press.modifiers == .command {
-                        return openSingleSelectedEntry()
+                        return listingState.handleArchiveShortcut(.commandDown, viewModel: viewModel) ? .handled : .ignored
                     }
                     let extend = press.modifiers.contains(.shift)
                     let delta: Int
@@ -552,57 +533,22 @@ struct BrowserArchiveIconGridView: View {
                         delta: delta,
                         extend: extend,
                         in: visibleEntries,
-                        selection: &selection,
+                        selection: &listingState.archiveSelection,
                         anchorID: &selectionAnchorID
                     )
                     return .handled
                 }
                 .onKeyPress(characters: CharacterSet(charactersIn: "aA"), phases: .down) { press in
                     guard press.modifiers == .command else { return .ignored }
-                    selection = Set(visibleEntries.map(\.id))
+                    listingState.archiveSelection = Set(visibleEntries.map(\.id))
                     selectionAnchorID = visibleEntries.last?.id
                     return .handled
                 }
                 .onKeyPress(keys: [.delete], phases: .down) { press in
-                    guard press.modifiers == .command,
-                          contents.isEditable,
-                          !viewModel.isBusy,
-                          !selection.isEmpty
-                    else {
-                        return .ignored
-                    }
-                    let paths = Array(selection)
-                    selection.removeAll()
-                    viewModel.deleteEntries(paths)
-                    return .handled
+                    guard press.modifiers == .command else { return .ignored }
+                    return listingState.handleArchiveShortcut(.commandDelete, viewModel: viewModel) ? .handled : .ignored
                 }
             }
-        }
-    }
-
-    private func openSingleSelectedEntry() -> KeyPress.Result {
-        guard selection.count == 1,
-              let onlyID = selection.first,
-              let entry = viewModel.entry(for: onlyID)
-        else {
-            return .ignored
-        }
-        guard entry.isDirectory || entry.isNestedArchive || contents.isEditable else {
-            return .ignored
-        }
-        openEntry(entry)
-        return .handled
-    }
-
-    private func openEntry(_ entry: ArchiveEntry) {
-        if entry.isDirectory {
-            onClearSearch()
-            viewModel.navigateToArchiveDirectory(entry.path)
-        } else if entry.isNestedArchive {
-            onClearSearch()
-            Task { await viewModel.openNestedArchive(entry) }
-        } else if contents.isEditable {
-            Task { await viewModel.openEntryForEditing(entry) }
         }
     }
 
@@ -653,56 +599,57 @@ struct BrowserArchiveIconGridView: View {
 
     @ViewBuilder
     private func archiveContextMenu(for entry: ArchiveEntry) -> some View {
-        if entry.isDirectory {
+        let caps = listingState.archiveContextCapabilities(for: entry, isEditable: contents.isEditable)
+
+        if caps.canOpenFolder {
             Button("Open Folder") {
-                onClearSearch()
+                listingState.clearSearch(using: viewModel)
                 viewModel.navigateToArchiveDirectory(entry.path)
             }
-        } else {
-            if entry.isNestedArchive {
-                Button("Open Nested Archive") {
-                    onClearSearch()
-                    Task { await viewModel.openNestedArchive(entry) }
-                }
+        }
+        if caps.canOpenNestedArchive {
+            Button("Open Nested Archive") {
+                listingState.clearSearch(using: viewModel)
+                Task { await viewModel.openNestedArchive(entry) }
             }
+        }
+        if caps.canQuickLook {
             Button("Quick Look") {
                 Task { await viewModel.previewEntry(entry) }
             }
         }
 
-        Button("Extract…") {
-            let targetIDs: Set<ArchiveEntry.ID> = selection.contains(entry.id)
-                ? selection
-                : [entry.id]
-            viewModel.presentExtractSelectedPanel(entryIDs: targetIDs)
+        if caps.canExtract {
+            Button("Extract…") {
+                viewModel.presentExtractSelectedPanel(entryIDs: Set(caps.targetEntries.map(\.id)))
+            }
         }
 
         if contents.isEditable {
             Divider()
-            if !entry.isDirectory {
+            if caps.canEditInDefaultApp {
                 Button("Edit in Default App") {
                     Task { await viewModel.openEntryForEditing(entry) }
                 }
             }
-
-            Button("Rename…") {
-                onStartRename(entry)
+            if caps.canRename {
+                Button("Rename…") {
+                    onStartRename(entry)
+                }
             }
-
-            if entry.isDirectory {
+            if caps.canCreateFolderInside {
                 Button("New Folder Inside…") {
                     onStartNewFolder(entry.path)
                 }
             }
-
-            Button("Delete", role: .destructive) {
-                let targetPaths: [String] = selection.contains(entry.id)
-                    ? Array(selection)
-                    : [entry.path]
-                for path in targetPaths {
-                    selection.remove(path)
+            if caps.canDelete {
+                Button("Delete", role: .destructive) {
+                    let targetPaths = caps.targetEntries.map(\.path)
+                    for path in targetPaths {
+                        listingState.archiveSelection.remove(path)
+                    }
+                    viewModel.deleteEntries(targetPaths)
                 }
-                viewModel.deleteEntries(targetPaths)
             }
         }
     }
@@ -832,10 +779,7 @@ private struct ArchiveIconGridTile: View {
 /// double-click open/drill-in, drag-out, Quick Look, and full context menu parity with `BrowserLocalTableView`.
 struct BrowserLocalIconGridView: View {
     @Bindable var viewModel: ArchiveBrowserViewModel
-    let displayedItems: [LocalFileItem]
-    let trimmedSearchQuery: String
-    @Binding var selection: Set<LocalFileItem.ID>
-    let onClearFilter: () -> Void
+    @Bindable var listingState: BrowserListingState
     let onCompress: ([URL]) -> Void
     let onShowInfo: (LocalFileItem) -> Void
     let onRequestTrash: ([LocalFileItem]) -> Void
@@ -847,16 +791,13 @@ struct BrowserLocalIconGridView: View {
         GridItem(.adaptive(minimum: 112, maximum: 136), spacing: 14, alignment: .top),
     ]
 
-    private var selectedItems: [LocalFileItem] {
-        viewModel.localItems(for: selection)
-    }
-
     var body: some View {
+        let displayedItems = listingState.displayedLocalItems
         if viewModel.localDirectoryError != nil || viewModel.localItems.isEmpty || displayedItems.isEmpty {
             LocalEmptyStateContent(
                 viewModel: viewModel,
-                trimmedSearchQuery: trimmedSearchQuery,
-                onClearFilter: onClearFilter
+                trimmedSearchQuery: listingState.trimmedSearchQuery,
+                onClearFilter: { listingState.clearSearch(using: viewModel) }
             )
         } else {
             ScrollView {
@@ -864,21 +805,21 @@ struct BrowserLocalIconGridView: View {
                     ForEach(displayedItems) { item in
                         LocalIconGridTile(
                             item: item,
-                            isSelected: selection.contains(item.id),
+                            isSelected: listingState.localSelection.contains(item.id),
                             onSelect: {
                                 isGridFocused = true
                                 GridSelectionHelper.handleClick(
                                     item: item,
                                     in: displayedItems,
-                                    selection: &selection,
+                                    selection: &listingState.localSelection,
                                     anchorID: &selectionAnchorID
                                 )
                             },
                             onDoubleClick: {
                                 isGridFocused = true
-                                selection = [item.id]
+                                listingState.localSelection = [item.id]
                                 selectionAnchorID = item.id
-                                openLocalItem(item)
+                                listingState.openLocalItem(item, viewModel: viewModel)
                             }
                         )
                         .onDrag {
@@ -888,9 +829,9 @@ struct BrowserLocalIconGridView: View {
                             LocalItemContextMenu(
                                 viewModel: viewModel,
                                 item: item,
-                                selection: selection,
-                                selectedItems: selectedItems,
-                                onOpen: openLocalItem,
+                                selection: listingState.localSelection,
+                                selectedItems: listingState.selectedLocalItems,
+                                onOpen: { listingState.openLocalItem($0, viewModel: viewModel) },
                                 onCompress: onCompress,
                                 onShowInfo: onShowInfo,
                                 onRequestTrash: onRequestTrash
@@ -905,38 +846,30 @@ struct BrowserLocalIconGridView: View {
             .contentShape(Rectangle())
             .onTapGesture {
                 isGridFocused = true
-                selection.removeAll()
+                listingState.localSelection.removeAll()
                 selectionAnchorID = nil
             }
             .focusable()
             .focusEffectDisabled()
             .focused($isGridFocused)
             .onAppear {
-                if trimmedSearchQuery.isEmpty {
+                if listingState.trimmedSearchQuery.isEmpty {
                     isGridFocused = true
                 }
             }
             .accessibilityIdentifier(AccessibilityID.localFilesGrid)
             .onKeyPress(.space) {
-                if viewModel.previewURL != nil {
-                    viewModel.previewURL = nil
-                    return .handled
-                }
-                guard selection.count == 1,
-                      let onlyID = selection.first,
-                      let item = viewModel.localItem(for: onlyID)
-                else {
-                    return .ignored
-                }
-                viewModel.previewURL = item.url
-                return .handled
+                listingState.handleLocalShortcut(.space, viewModel: viewModel, onRequestTrash: onRequestTrash)
+                    ? .handled : .ignored
             }
             .onKeyPress(.return) {
-                openSingleSelectedLocalItem()
+                listingState.handleLocalShortcut(.returnKey, viewModel: viewModel, onRequestTrash: onRequestTrash)
+                    ? .handled : .ignored
             }
             .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow], phases: .down) { press in
                 if press.key == .downArrow && press.modifiers == .command {
-                    return openSingleSelectedLocalItem()
+                    return listingState.handleLocalShortcut(.commandDown, viewModel: viewModel, onRequestTrash: onRequestTrash)
+                        ? .handled : .ignored
                 }
                 let extend = press.modifiers.contains(.shift)
                 let delta: Int
@@ -952,45 +885,22 @@ struct BrowserLocalIconGridView: View {
                     delta: delta,
                     extend: extend,
                     in: displayedItems,
-                    selection: &selection,
+                    selection: &listingState.localSelection,
                     anchorID: &selectionAnchorID
                 )
                 return .handled
             }
             .onKeyPress(characters: CharacterSet(charactersIn: "aA"), phases: .down) { press in
                 guard press.modifiers == .command else { return .ignored }
-                selection = Set(displayedItems.map(\.id))
+                listingState.localSelection = Set(displayedItems.map(\.id))
                 selectionAnchorID = displayedItems.last?.id
                 return .handled
             }
             .onKeyPress(keys: [.delete], phases: .down) { press in
-                guard press.modifiers == .command, !selectedItems.isEmpty else {
-                    return .ignored
-                }
-                onRequestTrash(selectedItems)
-                return .handled
+                guard press.modifiers == .command else { return .ignored }
+                return listingState.handleLocalShortcut(.commandDelete, viewModel: viewModel, onRequestTrash: onRequestTrash)
+                    ? .handled : .ignored
             }
-        }
-    }
-
-    private func openSingleSelectedLocalItem() -> KeyPress.Result {
-        guard selection.count == 1,
-              let onlyID = selection.first,
-              let item = viewModel.localItem(for: onlyID)
-        else {
-            return .ignored
-        }
-        openLocalItem(item)
-        return .handled
-    }
-
-    private func openLocalItem(_ item: LocalFileItem) {
-        if item.isDirectory {
-            Task { await viewModel.openLocalDirectory(item.url) }
-        } else if item.isArchive {
-            Task { await viewModel.openArchive(at: item.url) }
-        } else {
-            NSWorkspace.shared.open(item.url)
         }
     }
 }

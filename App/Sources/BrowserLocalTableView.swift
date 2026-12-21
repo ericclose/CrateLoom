@@ -5,28 +5,21 @@ import SwiftUI
 
 struct BrowserLocalTableView: View {
     @Bindable var viewModel: ArchiveBrowserViewModel
-    let displayedItems: [LocalFileItem]
-    let trimmedSearchQuery: String
-    @Binding var selection: Set<LocalFileItem.ID>
-    @Binding var sortOrder: [KeyPathComparator<LocalFileItem>]
-    let onClearFilter: () -> Void
+    @Bindable var listingState: BrowserListingState
     let onCompress: ([URL]) -> Void
     let onShowInfo: (LocalFileItem) -> Void
     let onRequestTrash: ([LocalFileItem]) -> Void
 
-    private var selectedItems: [LocalFileItem] {
-        viewModel.localItems(for: selection)
-    }
-
     var body: some View {
+        let displayedItems = listingState.displayedLocalItems
         if viewModel.localDirectoryError != nil || viewModel.localItems.isEmpty || displayedItems.isEmpty {
             LocalEmptyStateContent(
                 viewModel: viewModel,
-                trimmedSearchQuery: trimmedSearchQuery,
-                onClearFilter: onClearFilter
+                trimmedSearchQuery: listingState.trimmedSearchQuery,
+                onClearFilter: { listingState.clearSearch(using: viewModel) }
             )
         } else {
-            Table(of: LocalFileItem.self, selection: $selection, sortOrder: $sortOrder) {
+            Table(of: LocalFileItem.self, selection: $listingState.localSelection, sortOrder: $listingState.localSortOrder) {
                 TableColumn("Name", value: \.name) { item in
                     HStack(spacing: 8) {
                         LocalSystemFileIconView(item: item, size: 18)
@@ -39,7 +32,7 @@ struct BrowserLocalTableView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     .onTapGesture(count: 2) {
-                        openLocalItem(item)
+                        listingState.openLocalItem(item, viewModel: viewModel)
                     }
                 }
                 .width(min: 240, ideal: 340)
@@ -58,7 +51,7 @@ struct BrowserLocalTableView: View {
                 .width(min: 80, ideal: 100)
 
                 TableColumn("Kind", value: \.kindDescription) { item in
-                    let isSelected = selection.contains(item.id)
+                    let isSelected = listingState.localSelection.contains(item.id)
                     Text(item.kindDescription)
                         .foregroundStyle(isSelected ? .primary : (item.isArchive ? CrateLoomTheme.brandPrimary : .secondary))
                         .lineLimit(1)
@@ -83,9 +76,9 @@ struct BrowserLocalTableView: View {
                             LocalItemContextMenu(
                                 viewModel: viewModel,
                                 item: item,
-                                selection: selection,
-                                selectedItems: selectedItems,
-                                onOpen: openLocalItem,
+                                selection: listingState.localSelection,
+                                selectedItems: listingState.selectedLocalItems,
+                                onOpen: { listingState.openLocalItem($0, viewModel: viewModel) },
                                 onCompress: onCompress,
                                 onShowInfo: onShowInfo,
                                 onRequestTrash: onRequestTrash
@@ -95,58 +88,23 @@ struct BrowserLocalTableView: View {
             }
             .accessibilityIdentifier(AccessibilityID.localFilesTable)
             .onKeyPress(.space) {
-                if viewModel.previewURL != nil {
-                    viewModel.previewURL = nil
-                    return .handled
-                }
-                guard selection.count == 1,
-                      let onlyID = selection.first,
-                      let item = viewModel.localItem(for: onlyID)
-                else {
-                    return .ignored
-                }
-                viewModel.previewURL = item.url
-                return .handled
+                listingState.handleLocalShortcut(.space, viewModel: viewModel, onRequestTrash: onRequestTrash)
+                    ? .handled : .ignored
             }
             .onKeyPress(.return) {
-                openSingleSelectedLocalItem()
+                listingState.handleLocalShortcut(.returnKey, viewModel: viewModel, onRequestTrash: onRequestTrash)
+                    ? .handled : .ignored
             }
             .onKeyPress(keys: [.downArrow], phases: .down) { press in
                 guard press.modifiers == .command else { return .ignored }
-                return openSingleSelectedLocalItem()
+                return listingState.handleLocalShortcut(.commandDown, viewModel: viewModel, onRequestTrash: onRequestTrash)
+                    ? .handled : .ignored
             }
             .onKeyPress(keys: [.delete], phases: .down) { press in
-                guard press.modifiers == .command, !selectedItems.isEmpty else {
-                    return .ignored
-                }
-                onRequestTrash(selectedItems)
-                return .handled
+                guard press.modifiers == .command else { return .ignored }
+                return listingState.handleLocalShortcut(.commandDelete, viewModel: viewModel, onRequestTrash: onRequestTrash)
+                    ? .handled : .ignored
             }
-        }
-    }
-
-    private func openSingleSelectedLocalItem() -> KeyPress.Result {
-        guard selection.count == 1,
-              let onlyID = selection.first,
-              let item = viewModel.localItem(for: onlyID)
-        else {
-            return .ignored
-        }
-        openLocalItem(item)
-        return .handled
-    }
-
-    private func openLocalItem(_ item: LocalFileItem) {
-        if item.isDirectory {
-            Task {
-                await viewModel.openLocalDirectory(item.url)
-            }
-        } else if item.isArchive {
-            Task {
-                await viewModel.openArchive(at: item.url)
-            }
-        } else {
-            NSWorkspace.shared.open(item.url)
         }
     }
 }

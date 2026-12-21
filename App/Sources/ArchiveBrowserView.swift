@@ -7,17 +7,7 @@ import UniformTypeIdentifiers
 
 struct ArchiveBrowserView: View {
     @Bindable var viewModel: ArchiveBrowserViewModel
-    @State private var archiveSelection: Set<ArchiveEntry.ID> = []
-    @State private var localSelection: Set<LocalFileItem.ID> = []
-    @State private var localSortOrder: [KeyPathComparator<LocalFileItem>] = [
-        KeyPathComparator(\.name, order: .forward),
-    ]
-    @State private var archiveSortOrder: [KeyPathComparator<ArchiveEntry>] = [
-        KeyPathComparator(\.name, order: .forward),
-    ]
-    @State private var cachedArchiveEntries: [ArchiveEntry] = []
-    @State private var cachedLocalItems: [LocalFileItem] = []
-    @State private var searchText = ""
+    @State private var listingState = BrowserListingState()
     @State private var isSearchPresented = false
     @State private var isShowingGoToFolder = false
     @State private var goToFolderInput = ""
@@ -48,30 +38,6 @@ struct ArchiveBrowserView: View {
         )
     }
 
-    private var selectedLocalItems: [LocalFileItem] {
-        viewModel.localItems(for: localSelection)
-    }
-
-    private var selectedLocalArchives: [LocalFileItem] {
-        selectedLocalItems.filter(\.isArchive)
-    }
-
-    private var trimmedSearchQuery: String {
-        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private var isSearchActive: Bool {
-        !trimmedSearchQuery.isEmpty
-    }
-
-    private var isSearchingArchive: Bool {
-        viewModel.isInArchiveMode && isSearchActive
-    }
-
-    private var selectedArchiveEntries: [ArchiveEntry] {
-        cachedArchiveEntries.filter { archiveSelection.contains($0.id) }
-    }
-
     var body: some View {
         NavigationSplitView {
             BrowserSidebarView(viewModel: viewModel, recentArchives: recentArchives)
@@ -82,15 +48,15 @@ struct ArchiveBrowserView: View {
         .inspector(isPresented: $viewModel.isInspectorPresented) {
             BrowserInspectorPane(
                 viewModel: viewModel,
-                localItems: cachedLocalItems,
-                selectedLocalItems: selectedLocalItems,
-                selectedArchiveEntries: selectedArchiveEntries
+                localItems: listingState.displayedLocalItems,
+                selectedLocalItems: listingState.selectedLocalItems,
+                selectedArchiveEntries: listingState.selectedArchiveEntries
             )
             .inspectorColumnWidth(min: 248, ideal: 280, max: 340)
         }
         .navigationTitle(viewModel.navigationTitle)
         .searchable(
-            text: $searchText,
+            text: $listingState.searchText,
             isPresented: $isSearchPresented,
             placement: .toolbar,
             prompt: viewModel.isInArchiveMode ? "Search Archive" : "Filter Folder"
@@ -104,7 +70,7 @@ struct ArchiveBrowserView: View {
                 ArchiveBrowserToolbarContent(
                     viewModel: viewModel,
                     contents: contents,
-                    selection: $archiveSelection,
+                    selection: $listingState.archiveSelection,
                     onShowInfo: { isShowingInfoSheet = true },
                     onNewFolder: {
                         newFolderTargetDirectory = viewModel.currentArchiveDirectoryPath
@@ -114,16 +80,16 @@ struct ArchiveBrowserView: View {
                 )
             } else {
                 LocalBrowserToolbarContent(
-                    selectedItems: selectedLocalItems,
+                    selectedItems: listingState.selectedLocalItems,
                     onCompress: {
-                        if selectedLocalItems.isEmpty {
+                        if listingState.selectedLocalItems.isEmpty {
                             presentCompressPanel()
                         } else {
-                            presentCompressionSheet(for: selectedLocalItems.map(\.url))
+                            presentCompressionSheet(for: listingState.selectedLocalItems.map(\.url))
                         }
                     },
                     onShowInfo: { localInfoItem = $0 },
-                    onRequestTrash: { pendingTrashItems = selectedLocalItems }
+                    onRequestTrash: { pendingTrashItems = listingState.selectedLocalItems }
                 )
             }
 
@@ -167,7 +133,7 @@ struct ArchiveBrowserView: View {
             Button("Move to Trash", role: .destructive) {
                 let items = pendingTrashItems
                 pendingTrashItems = []
-                localSelection.subtract(items.map(\.id))
+                listingState.localSelection.subtract(items.map(\.id))
                 viewModel.trashLocalItems(items)
             }
             Button("Cancel", role: .cancel) {
@@ -215,21 +181,43 @@ struct ArchiveBrowserView: View {
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
             handleDroppedProviders(providers)
         }
-        .modifier(BrowserObserversModifier(
-            viewModel: viewModel,
-            searchText: $searchText,
-            isSearchPresented: $isSearchPresented,
-            isShowingGoToFolder: $isShowingGoToFolder,
-            goToFolderInput: $goToFolderInput,
-            goToFolderError: $goToFolderError,
-            localSortOrder: localSortOrder,
-            archiveSortOrder: archiveSortOrder,
-            localSelection: $localSelection,
-            archiveSelection: $archiveSelection,
-            cachedArchiveEntries: $cachedArchiveEntries,
-            isShowingInfoSheet: $isShowingInfoSheet,
-            recomputeDisplayedItems: recomputeDisplayedItems
-        ))
+        .onAppear {
+            listingState.recompute(using: viewModel)
+        }
+        .onDisappear {
+            listingState.cancelPendingTasks()
+        }
+        .onChange(of: viewModel.searchFocusTrigger) { _, _ in
+            isSearchPresented = true
+        }
+        .onChange(of: viewModel.goToFolderTrigger) { _, _ in
+            goToFolderInput = viewModel.navigator.location.localDirectoryURL?.path
+                ?? viewModel.sessionStack.rootLayer?.session.archiveURL.deletingLastPathComponent().path
+                ?? viewModel.navigator.location.archiveURL?.deletingLastPathComponent().path
+                ?? viewModel.navigator.homeDirectory.path
+            goToFolderError = nil
+            isShowingGoToFolder = true
+        }
+        .onChange(of: listingState.localSortOrder) { _, _ in
+            listingState.recompute(using: viewModel)
+        }
+        .onChange(of: listingState.archiveSortOrder) { _, _ in
+            listingState.recompute(using: viewModel)
+        }
+        .onChange(of: viewModel.navigator.location) { _, _ in
+            listingState.handleLocationChange(using: viewModel)
+        }
+        .onChange(of: listingState.searchText) { _, newValue in
+            listingState.handleSearchTextChange(newValue, using: viewModel)
+        }
+        .onChange(of: viewModel.localItems) { _, _ in
+            listingState.recompute(using: viewModel)
+        }
+        .onChange(of: viewModel.contents) { oldContents, newContents in
+            if listingState.handleContentsChange(oldContents: oldContents, newContents: newContents, viewModel: viewModel) {
+                isShowingInfoSheet = false
+            }
+        }
         .modifier(BrowserSheetsModifier(
             viewModel: viewModel,
             compressionSheetViewModel: $compressionSheetViewModel,
@@ -325,12 +313,8 @@ struct ArchiveBrowserView: View {
                     case .icons:
                         BrowserArchiveIconGridView(
                             viewModel: viewModel,
+                            listingState: listingState,
                             contents: contents,
-                            visibleEntries: cachedArchiveEntries,
-                            isSearching: isSearchingArchive,
-                            trimmedSearchQuery: trimmedSearchQuery,
-                            selection: $archiveSelection,
-                            onClearSearch: { searchText = "" },
                             onStartRename: { entry in
                                 renameText = entry.name
                                 renamingEntry = entry
@@ -347,13 +331,8 @@ struct ArchiveBrowserView: View {
                     case .list:
                         BrowserArchiveTableView(
                             viewModel: viewModel,
+                            listingState: listingState,
                             contents: contents,
-                            visibleEntries: cachedArchiveEntries,
-                            isSearching: isSearchingArchive,
-                            trimmedSearchQuery: trimmedSearchQuery,
-                            selection: $archiveSelection,
-                            sortOrder: $archiveSortOrder,
-                            onClearSearch: { searchText = "" },
                             onStartRename: { entry in
                                 renameText = entry.name
                                 renamingEntry = entry
@@ -373,10 +352,7 @@ struct ArchiveBrowserView: View {
                     case .icons:
                         BrowserLocalIconGridView(
                             viewModel: viewModel,
-                            displayedItems: cachedLocalItems,
-                            trimmedSearchQuery: trimmedSearchQuery,
-                            selection: $localSelection,
-                            onClearFilter: { searchText = "" },
+                            listingState: listingState,
                             onCompress: { presentCompressionSheet(for: $0) },
                             onShowInfo: { localInfoItem = $0 },
                             onRequestTrash: { pendingTrashItems = $0 }
@@ -384,11 +360,7 @@ struct ArchiveBrowserView: View {
                     case .list:
                         BrowserLocalTableView(
                             viewModel: viewModel,
-                            displayedItems: cachedLocalItems,
-                            trimmedSearchQuery: trimmedSearchQuery,
-                            selection: $localSelection,
-                            sortOrder: $localSortOrder,
-                            onClearFilter: { searchText = "" },
+                            listingState: listingState,
                             onCompress: { presentCompressionSheet(for: $0) },
                             onShowInfo: { localInfoItem = $0 },
                             onRequestTrash: { pendingTrashItems = $0 }
@@ -448,14 +420,14 @@ struct ArchiveBrowserView: View {
                     mode: .archive(BrowserActionDock.ArchiveConfiguration(
                         isArchiveEmpty: contents.rootEntries.isEmpty,
                         isEditable: contents.isEditable,
-                        hasSelection: !archiveSelection.isEmpty,
-                        previewableEntry: viewModel.previewableEntry(for: archiveSelection),
+                        hasSelection: !listingState.archiveSelection.isEmpty,
+                        previewableEntry: viewModel.previewableEntry(for: listingState.archiveSelection),
                         isBusy: viewModel.isBusy || viewModel.isLoading,
                         onExtractAll: {
                             viewModel.presentExtractAllPanel()
                         },
                         onExtractSelected: {
-                            viewModel.presentExtractSelectedPanel(entryIDs: archiveSelection)
+                            viewModel.presentExtractSelectedPanel(entryIDs: listingState.archiveSelection)
                         },
                         onPreview: { entry in
                             Task { await viewModel.previewEntry(entry) }
@@ -471,39 +443,38 @@ struct ArchiveBrowserView: View {
             } else {
                 BrowserActionDock(
                     mode: .local(BrowserActionDock.LocalConfiguration(
-                        hasSelection: !selectedLocalItems.isEmpty,
-                        areAllSelectedArchives: !selectedLocalItems.isEmpty
-                            && selectedLocalArchives.count == selectedLocalItems.count,
+                        hasSelection: !listingState.selectedLocalItems.isEmpty,
+                        areAllSelectedArchives: listingState.areAllSelectedLocalItemsArchives,
                         isBusy: viewModel.isBusy || viewModel.isLoading,
                         onCompress: {
-                            if selectedLocalItems.isEmpty {
+                            if listingState.selectedLocalItems.isEmpty {
                                 presentCompressPanel()
                             } else {
-                                presentCompressionSheet(for: selectedLocalItems.map(\.url))
+                                presentCompressionSheet(for: listingState.selectedLocalItems.map(\.url))
                             }
                         },
                         onExtractHere: {
                             ExtractionWindowController.shared.present(
-                                archiveURLs: selectedLocalArchives.map(\.url),
+                                archiveURLs: listingState.selectedLocalArchives.map(\.url),
                                 promptForDestination: false,
                                 strategy: .smart
                             )
                         },
                         onExtractTo: {
                             ExtractionWindowController.shared.present(
-                                archiveURLs: selectedLocalArchives.map(\.url),
+                                archiveURLs: listingState.selectedLocalArchives.map(\.url),
                                 promptForDestination: true,
                                 strategy: .smart
                             )
                         },
                         onTestArchives: {
                             IntegrityTestWindowController.shared.present(
-                                archiveURLs: selectedLocalArchives.map(\.url)
+                                archiveURLs: listingState.selectedLocalArchives.map(\.url)
                             )
                         },
                         onConvertArchives: {
                             ArchiveConversionWindowController.shared.present(
-                                archiveURLs: selectedLocalArchives.map(\.url)
+                                archiveURLs: listingState.selectedLocalArchives.map(\.url)
                             )
                         }
                     ))
@@ -515,15 +486,15 @@ struct ArchiveBrowserView: View {
                 ArchiveStatusBar(
                     contents: contents,
                     overallStatistics: overall,
-                    selection: archiveSelection,
+                    selection: listingState.archiveSelection,
                     isSessionUnlocked: viewModel.isSessionUnlocked
                 )
             } else {
                 LocalStatusBar(
-                    items: cachedLocalItems,
+                    items: listingState.displayedLocalItems,
                     totalItemCount: viewModel.localItems.count,
-                    isFiltered: isSearchActive,
-                    selection: localSelection
+                    isFiltered: listingState.isSearchActive,
+                    selection: listingState.localSelection
                 )
             }
         }
@@ -573,55 +544,6 @@ struct ArchiveBrowserView: View {
                 goToFolderError = nil
                 isShowingGoToFolder = false
             }
-        }
-    }
-
-    private var activeLocalSortSpec: BrowserSortSpec {
-        guard let first = localSortOrder.first else { return BrowserSortSpec() }
-        let dir: BrowserSortDirection = first.order == .forward ? .ascending : .descending
-        switch first.keyPath {
-        case \LocalFileItem.sortableSize:
-            return BrowserSortSpec(field: .size, direction: dir)
-        case \LocalFileItem.kindDescription:
-            return BrowserSortSpec(field: .kind, direction: dir)
-        case \LocalFileItem.sortableModifiedTime:
-            return BrowserSortSpec(field: .modifiedDate, direction: dir)
-        default:
-            return BrowserSortSpec(field: .name, direction: dir)
-        }
-    }
-
-    private var activeArchiveSortSpec: BrowserSortSpec {
-        guard let first = archiveSortOrder.first else { return BrowserSortSpec() }
-        let dir: BrowserSortDirection = first.order == .forward ? .ascending : .descending
-        switch first.keyPath {
-        case \ArchiveEntry.uncompressedSize:
-            return BrowserSortSpec(field: .size, direction: dir)
-        case \ArchiveEntry.sortableCompressedSize:
-            return BrowserSortSpec(field: .compressedSize, direction: dir)
-        case \ArchiveEntry.sortableModifiedTime:
-            return BrowserSortSpec(field: .modifiedDate, direction: dir)
-        default:
-            return BrowserSortSpec(field: .name, direction: dir)
-        }
-    }
-
-    private func recomputeDisplayedItems() {
-        if let contents = viewModel.contents {
-            let baseEntries = isSearchingArchive
-                ? contents.searchEntries(matching: searchText)
-                : contents.entries(inDirectory: viewModel.currentArchiveDirectoryPath)
-            let entries = ArchiveContents.sortEntries(baseEntries, by: activeArchiveSortSpec)
-            cachedArchiveEntries = entries
-            let visibleIDs = Set(entries.map(\.id))
-            archiveSelection = archiveSelection.intersection(visibleIDs)
-        } else {
-            cachedArchiveEntries = []
-            let filtered = LocalDirectoryListing.filterItems(viewModel.localItems, matching: searchText)
-            let sorted = LocalDirectoryListing.sortItems(filtered, by: activeLocalSortSpec)
-            cachedLocalItems = sorted
-            let validIDs = Set(sorted.map(\.id))
-            localSelection = localSelection.intersection(validIDs)
         }
     }
 
@@ -704,85 +626,6 @@ struct ArchiveBrowserView: View {
                 }
             }
         }
-    }
-}
-
-private struct BrowserObserversModifier: ViewModifier {
-    @Bindable var viewModel: ArchiveBrowserViewModel
-    @Binding var searchText: String
-    @Binding var isSearchPresented: Bool
-    @Binding var isShowingGoToFolder: Bool
-    @Binding var goToFolderInput: String
-    @Binding var goToFolderError: String?
-    let localSortOrder: [KeyPathComparator<LocalFileItem>]
-    let archiveSortOrder: [KeyPathComparator<ArchiveEntry>]
-    @Binding var localSelection: Set<LocalFileItem.ID>
-    @Binding var archiveSelection: Set<ArchiveEntry.ID>
-    @Binding var cachedArchiveEntries: [ArchiveEntry]
-    @Binding var isShowingInfoSheet: Bool
-    let recomputeDisplayedItems: () -> Void
-    @State private var searchDebounceTask: Task<Void, Never>?
-
-    func body(content: Content) -> some View {
-        content
-            .onAppear {
-                recomputeDisplayedItems()
-            }
-            .onChange(of: viewModel.searchFocusTrigger) { _, _ in
-                isSearchPresented = true
-            }
-            .onChange(of: viewModel.goToFolderTrigger) { _, _ in
-                goToFolderInput = viewModel.navigator.location.localDirectoryURL?.path
-                    ?? viewModel.sessionStack.rootLayer?.session.archiveURL.deletingLastPathComponent().path
-                    ?? viewModel.navigator.location.archiveURL?.deletingLastPathComponent().path
-                    ?? viewModel.navigator.homeDirectory.path
-                goToFolderError = nil
-                isShowingGoToFolder = true
-            }
-            .onChange(of: localSortOrder) { _, _ in
-                recomputeDisplayedItems()
-            }
-            .onChange(of: archiveSortOrder) { _, _ in
-                recomputeDisplayedItems()
-            }
-            .onChange(of: viewModel.navigator.location) { _, _ in
-                archiveSelection.removeAll()
-                localSelection.removeAll()
-                if !searchText.isEmpty {
-                    searchText = ""
-                }
-                recomputeDisplayedItems()
-            }
-            .onChange(of: searchText) { _, newValue in
-                searchDebounceTask?.cancel()
-                if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    recomputeDisplayedItems()
-                } else {
-                    searchDebounceTask = Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(80))
-                        guard !Task.isCancelled else { return }
-                        recomputeDisplayedItems()
-                    }
-                }
-            }
-            .onDisappear {
-                searchDebounceTask?.cancel()
-            }
-            .onChange(of: viewModel.localItems) { _, _ in
-                recomputeDisplayedItems()
-            }
-            .onChange(of: viewModel.contents) { oldContents, newContents in
-                guard let newContents else {
-                    archiveSelection.removeAll()
-                    cachedArchiveEntries = []
-                    isShowingInfoSheet = false
-                    return
-                }
-                if oldContents?.url.standardizedFileURL != newContents.url.standardizedFileURL {
-                    archiveSelection.removeAll()
-                }
-                recomputeDisplayedItems()
-            }
     }
 }
 

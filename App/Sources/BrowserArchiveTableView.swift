@@ -5,24 +5,23 @@ import SwiftUI
 
 struct BrowserArchiveTableView: View {
     @Bindable var viewModel: ArchiveBrowserViewModel
+    @Bindable var listingState: BrowserListingState
     let contents: ArchiveContents
-    let visibleEntries: [ArchiveEntry]
-    let isSearching: Bool
-    let trimmedSearchQuery: String
-    @Binding var selection: Set<ArchiveEntry.ID>
-    @Binding var sortOrder: [KeyPathComparator<ArchiveEntry>]
-    let onClearSearch: () -> Void
     let onStartRename: (ArchiveEntry) -> Void
     let onStartNewFolder: (String) -> Void
     let onDropIntoFolder: ([NSItemProvider], String) -> Bool
 
     var body: some View {
+        let visibleEntries = listingState.displayedArchiveEntries
+        let isSearching = listingState.isSearchingArchive(in: viewModel)
+        let clearSearch = { listingState.clearSearch(using: viewModel) }
+
         VStack(spacing: 0) {
             if isSearching {
                 ArchiveSearchResultsBanner(
                     matchCount: visibleEntries.count,
-                    trimmedSearchQuery: trimmedSearchQuery,
-                    onClearSearch: onClearSearch
+                    trimmedSearchQuery: listingState.trimmedSearchQuery,
+                    onClearSearch: clearSearch
                 )
                 Divider()
             }
@@ -32,19 +31,20 @@ struct BrowserArchiveTableView: View {
                     viewModel: viewModel,
                     contents: contents,
                     isSearching: isSearching,
-                    trimmedSearchQuery: trimmedSearchQuery,
-                    onClearSearch: onClearSearch,
+                    trimmedSearchQuery: listingState.trimmedSearchQuery,
+                    onClearSearch: clearSearch,
                     onDropIntoFolder: onDropIntoFolder
                 )
             } else {
                 ArchiveEntriesNSTableView(
                     viewModel: viewModel,
+                    listingState: listingState,
                     contents: contents,
                     visibleEntries: visibleEntries,
                     isSearching: isSearching,
-                    selection: $selection,
-                    sortOrder: $sortOrder,
-                    onClearSearch: onClearSearch,
+                    selection: $listingState.archiveSelection,
+                    sortOrder: $listingState.archiveSortOrder,
+                    onClearSearch: clearSearch,
                     onStartRename: onStartRename,
                     onStartNewFolder: onStartNewFolder,
                     onDropIntoFolder: onDropIntoFolder
@@ -58,6 +58,7 @@ struct BrowserArchiveTableView: View {
 /// drag-in onto folders, column sorting, context menus, and keyboard shortcuts.
 private struct ArchiveEntriesNSTableView: NSViewRepresentable {
     let viewModel: ArchiveBrowserViewModel
+    let listingState: BrowserListingState
     let contents: ArchiveContents
     let visibleEntries: [ArchiveEntry]
     let isSearching: Bool
@@ -380,86 +381,25 @@ private struct ArchiveEntriesNSTableView: NSViewRepresentable {
             guard let tableView else { return }
             let row = tableView.clickedRow
             guard row >= 0, row < parent.visibleEntries.count else { return }
-            openEntry(parent.visibleEntries[row])
+            parent.listingState.openArchiveEntry(parent.visibleEntries[row], viewModel: parent.viewModel)
         }
 
         func handleKeyDown(_ event: NSEvent) -> Bool {
             let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
 
-            // Space -> Quick Look preview toggle
             if event.keyCode == 49 && modifiers.isEmpty {
-                if parent.viewModel.previewURL != nil {
-                    parent.viewModel.previewURL = nil
-                    return true
-                }
-                guard parent.selection.count == 1,
-                      let onlyID = parent.selection.first,
-                      let entry = parent.viewModel.entry(for: onlyID),
-                      !entry.isDirectory
-                else {
-                    return false
-                }
-                Task { await parent.viewModel.previewEntry(entry) }
-                return true
+                return parent.listingState.handleArchiveShortcut(.space, viewModel: parent.viewModel)
             }
-
-            // Return or Cmd+Down opens the single selected Entry, or runs Extract All when Return is pressed with no selection.
             if (event.keyCode == 36 || event.keyCode == 76) && modifiers.isEmpty {
-                if openSingleSelectedEntry() {
-                    return true
-                }
-                if parent.selection.isEmpty && !parent.viewModel.isBusy && !parent.contents.rootEntries.isEmpty {
-                    parent.viewModel.presentExtractAllPanel()
-                    return true
-                }
-                return false
+                return parent.listingState.handleArchiveShortcut(.returnKey, viewModel: parent.viewModel)
             }
-
             if event.keyCode == 125 && modifiers == .command {
-                return openSingleSelectedEntry()
+                return parent.listingState.handleArchiveShortcut(.commandDown, viewModel: parent.viewModel)
             }
-
-            // Cmd+Delete -> Delete selected Entries in Editable Archive
             if event.keyCode == 51 && modifiers == .command {
-                guard parent.contents.isEditable,
-                      !parent.viewModel.isBusy,
-                      !parent.selection.isEmpty
-                else {
-                    return false
-                }
-                let paths = Array(parent.selection)
-                parent.selection.removeAll()
-                parent.viewModel.deleteEntries(paths)
-                return true
+                return parent.listingState.handleArchiveShortcut(.commandDelete, viewModel: parent.viewModel)
             }
-
             return false
-        }
-
-        private func openSingleSelectedEntry() -> Bool {
-            guard parent.selection.count == 1,
-                  let onlyID = parent.selection.first,
-                  let entry = parent.viewModel.entry(for: onlyID)
-            else {
-                return false
-            }
-            guard entry.isDirectory || entry.isNestedArchive || parent.contents.isEditable else {
-                return false
-            }
-            openEntry(entry)
-            return true
-        }
-
-        private func openEntry(_ entry: ArchiveEntry) {
-            if entry.isDirectory {
-                parent.onClearSearch()
-                parent.viewModel.navigateToArchiveDirectory(entry.path)
-            } else if entry.isNestedArchive {
-                parent.onClearSearch()
-                Task { await parent.viewModel.openNestedArchive(entry) }
-            } else if parent.contents.isEditable {
-                Task { await parent.viewModel.openEntryForEditing(entry) }
-            }
         }
 
         // MARK: - Context Menu
@@ -470,8 +410,12 @@ private struct ArchiveEntriesNSTableView: NSViewRepresentable {
             let clickedRow = tableView.clickedRow
             guard clickedRow >= 0, clickedRow < parent.visibleEntries.count else { return }
             let entry = parent.visibleEntries[clickedRow]
+            let caps = parent.listingState.archiveContextCapabilities(
+                for: entry,
+                isEditable: parent.contents.isEditable
+            )
 
-            if entry.isDirectory {
+            if caps.canOpenFolder {
                 let openItem = NSMenuItem(
                     title: String(localized: "Open Folder"),
                     action: #selector(contextOpenFolder(_:)),
@@ -480,17 +424,18 @@ private struct ArchiveEntriesNSTableView: NSViewRepresentable {
                 openItem.target = self
                 openItem.representedObject = entry
                 menu.addItem(openItem)
-            } else {
-                if entry.isNestedArchive {
-                    let nestedItem = NSMenuItem(
-                        title: String(localized: "Open Nested Archive"),
-                        action: #selector(contextOpenNestedArchive(_:)),
-                        keyEquivalent: ""
-                    )
-                    nestedItem.target = self
-                    nestedItem.representedObject = entry
-                    menu.addItem(nestedItem)
-                }
+            }
+            if caps.canOpenNestedArchive {
+                let nestedItem = NSMenuItem(
+                    title: String(localized: "Open Nested Archive"),
+                    action: #selector(contextOpenNestedArchive(_:)),
+                    keyEquivalent: ""
+                )
+                nestedItem.target = self
+                nestedItem.representedObject = entry
+                menu.addItem(nestedItem)
+            }
+            if caps.canQuickLook {
                 let previewItem = NSMenuItem(
                     title: String(localized: "Quick Look"),
                     action: #selector(contextQuickLook(_:)),
@@ -501,18 +446,20 @@ private struct ArchiveEntriesNSTableView: NSViewRepresentable {
                 menu.addItem(previewItem)
             }
 
-            let extractItem = NSMenuItem(
-                title: String(localized: "Extract…"),
-                action: #selector(contextExtract(_:)),
-                keyEquivalent: ""
-            )
-            extractItem.target = self
-            extractItem.representedObject = entry
-            menu.addItem(extractItem)
+            if caps.canExtract {
+                let extractItem = NSMenuItem(
+                    title: String(localized: "Extract…"),
+                    action: #selector(contextExtract(_:)),
+                    keyEquivalent: ""
+                )
+                extractItem.target = self
+                extractItem.representedObject = entry
+                menu.addItem(extractItem)
+            }
 
             if parent.contents.isEditable {
                 menu.addItem(.separator())
-                if !entry.isDirectory {
+                if caps.canEditInDefaultApp {
                     let editItem = NSMenuItem(
                         title: String(localized: "Edit in Default App"),
                         action: #selector(contextEdit(_:)),
@@ -522,17 +469,17 @@ private struct ArchiveEntriesNSTableView: NSViewRepresentable {
                     editItem.representedObject = entry
                     menu.addItem(editItem)
                 }
-
-                let renameItem = NSMenuItem(
-                    title: String(localized: "Rename…"),
-                    action: #selector(contextRename(_:)),
-                    keyEquivalent: ""
-                )
-                renameItem.target = self
-                renameItem.representedObject = entry
-                menu.addItem(renameItem)
-
-                if entry.isDirectory {
+                if caps.canRename {
+                    let renameItem = NSMenuItem(
+                        title: String(localized: "Rename…"),
+                        action: #selector(contextRename(_:)),
+                        keyEquivalent: ""
+                    )
+                    renameItem.target = self
+                    renameItem.representedObject = entry
+                    menu.addItem(renameItem)
+                }
+                if caps.canCreateFolderInside {
                     let newFolderItem = NSMenuItem(
                         title: String(localized: "New Folder Inside…"),
                         action: #selector(contextNewFolder(_:)),
@@ -542,15 +489,16 @@ private struct ArchiveEntriesNSTableView: NSViewRepresentable {
                     newFolderItem.representedObject = entry
                     menu.addItem(newFolderItem)
                 }
-
-                let deleteItem = NSMenuItem(
-                    title: String(localized: "Delete"),
-                    action: #selector(contextDelete(_:)),
-                    keyEquivalent: ""
-                )
-                deleteItem.target = self
-                deleteItem.representedObject = entry
-                menu.addItem(deleteItem)
+                if caps.canDelete {
+                    let deleteItem = NSMenuItem(
+                        title: String(localized: "Delete"),
+                        action: #selector(contextDelete(_:)),
+                        keyEquivalent: ""
+                    )
+                    deleteItem.target = self
+                    deleteItem.representedObject = entry
+                    menu.addItem(deleteItem)
+                }
             }
         }
 
