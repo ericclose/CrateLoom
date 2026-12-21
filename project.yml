@@ -170,6 +170,9 @@ targets:
         DEVELOPMENT_TEAM: ""
     dependencies:
       - package: CrateLoomCore
+        product: CrateLoomCore
+      - package: CrateLoomCore
+        product: CrateLoomUI
       - target: CrateLoomFinderExtension
         embed: true
       - target: CrateLoomQuickLook
@@ -266,6 +269,9 @@ targets:
         DEVELOPMENT_TEAM: ""
     dependencies:
       - package: CrateLoomCore
+        product: CrateLoomCore
+      - package: CrateLoomCore
+        product: CrateLoomUI
     postBuildScripts:
       - name: Bundle & Verify Quick Look Frameworks
         script: |

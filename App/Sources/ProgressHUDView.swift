@@ -1,5 +1,6 @@
 import AppKit
 import CrateLoomCore
+import CrateLoomUI
 import SwiftUI
 
 /// Native frosted-glass `NSVisualEffectView` backing for the borderless translucent Progress HUD.

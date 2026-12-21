@@ -1,4 +1,5 @@
 import CrateLoomCore
+import CrateLoomUI
 import SwiftUI
 
 struct ConflictPromptState: Identifiable {

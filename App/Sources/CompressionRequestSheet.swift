@@ -1,5 +1,6 @@
 import AppKit
 import CrateLoomCore
+import CrateLoomUI
 import SwiftUI
 
 struct CompressionRequestSheet: View {

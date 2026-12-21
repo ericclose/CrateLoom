@@ -1,8 +1,8 @@
 import Cocoa
 import CrateLoomCore
+import CrateLoomUI
 import Quartz
 import SwiftUI
-import UniformTypeIdentifiers
 
 final class PreviewViewController: NSViewController, QLPreviewingController {
     private var hostingView: NSHostingView<QuickLookArchiveCardView>?
@@ -44,269 +44,6 @@ final class PreviewViewController: NSViewController, QLPreviewingController {
         case .lockedHeaderEncrypted, .openInAppFallback:
             preferredContentSize = NSSize(width: 460, height: 270)
         }
-    }
-}
-
-// MARK: - Quick Look Theme & System Icon Cache
-
-private enum QuickLookTheme {
-    private static func adaptiveColor(light: NSColor, dark: NSColor) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
-                return dark
-            }
-            return light
-        })
-    }
-
-    static var brandPrimary: Color {
-        adaptiveColor(
-            light: NSColor(srgbRed: 0.31, green: 0.35, blue: 0.90, alpha: 1.0),
-            dark: NSColor(srgbRed: 0.52, green: 0.58, blue: 1.0, alpha: 1.0)
-        )
-    }
-
-    static var brandGradient: LinearGradient {
-        LinearGradient(
-            colors: [
-                Color(red: 0.36, green: 0.39, blue: 0.96),
-                Color(red: 0.56, green: 0.42, blue: 0.98),
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-    }
-
-    static var brandTint: Color { brandPrimary.opacity(0.14) }
-
-    static var headerBackground: Color {
-        adaptiveColor(
-            light: NSColor(srgbRed: 0.962, green: 0.965, blue: 0.984, alpha: 1.0),
-            dark: NSColor(srgbRed: 0.125, green: 0.130, blue: 0.158, alpha: 1.0)
-        )
-    }
-
-    static var cardBackground: Color {
-        adaptiveColor(
-            light: NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0),
-            dark: NSColor(srgbRed: 0.105, green: 0.110, blue: 0.132, alpha: 1.0)
-        )
-    }
-
-    static var pillBackground: Color {
-        adaptiveColor(
-            light: NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.92),
-            dark: NSColor(srgbRed: 0.18, green: 0.19, blue: 0.23, alpha: 0.95)
-        )
-    }
-
-    static var dividerHairline: Color {
-        adaptiveColor(
-            light: NSColor.black.withAlphaComponent(0.08),
-            dark: NSColor.white.withAlphaComponent(0.09)
-        )
-    }
-}
-
-@MainActor
-private final class QuickLookIconCache {
-    static let shared = QuickLookIconCache()
-
-    private let extensionCache = NSCache<NSString, NSImage>()
-    private let folderIcon: NSImage
-    private let genericIcon: NSImage
-
-    private init() {
-        extensionCache.countLimit = 256
-        let folder = NSWorkspace.shared.icon(for: .folder)
-        folder.size = NSSize(width: 24, height: 24)
-        self.folderIcon = folder
-
-        let generic = NSWorkspace.shared.icon(for: .data)
-        generic.size = NSSize(width: 24, height: 24)
-        self.genericIcon = generic
-    }
-
-    func icon(for node: QuickLookTreeNode) -> NSImage {
-        if node.isDirectory {
-            return folderIcon
-        }
-        let ext = (node.name as NSString).pathExtension.lowercased()
-        guard !ext.isEmpty else { return genericIcon }
-        let key = ext as NSString
-        if let cached = extensionCache.object(forKey: key) {
-            return cached
-        }
-        let utType = UTType(filenameExtension: ext) ?? .data
-        let image = NSWorkspace.shared.icon(for: utType)
-        image.size = NSSize(width: 24, height: 24)
-        extensionCache.setObject(image, forKey: key)
-        return image
-    }
-}
-
-// MARK: - Custom Vector Format Badge Icon
-
-private struct QuickLookFormatBadgeIcon: View {
-    let format: ArchiveFormat
-    var size: CGFloat = 46
-
-    @Environment(\.colorScheme) private var colorScheme
-
-    private struct Descriptor {
-        let label: String
-        let colors: [Color]
-    }
-
-    private var descriptor: Descriptor {
-        switch format {
-        case .zip:
-            return Descriptor(
-                label: "ZIP",
-                colors: [Color(red: 0.36, green: 0.39, blue: 0.96), Color(red: 0.56, green: 0.42, blue: 0.98)]
-            )
-        case .sevenZip:
-            return Descriptor(
-                label: "7Z",
-                colors: [Color(red: 0.24, green: 0.52, blue: 0.96), Color(red: 0.35, green: 0.67, blue: 0.98)]
-            )
-        case .tar:
-            return Descriptor(
-                label: "TAR",
-                colors: [Color(red: 0.92, green: 0.55, blue: 0.20), Color(red: 0.96, green: 0.70, blue: 0.26)]
-            )
-        case .tarGz:
-            return Descriptor(
-                label: "TGZ",
-                colors: [Color(red: 0.92, green: 0.55, blue: 0.20), Color(red: 0.96, green: 0.70, blue: 0.26)]
-            )
-        case .tarBz2:
-            return Descriptor(
-                label: "TBZ2",
-                colors: [Color(red: 0.92, green: 0.55, blue: 0.20), Color(red: 0.96, green: 0.70, blue: 0.26)]
-            )
-        case .tarXz:
-            return Descriptor(
-                label: "TXZ",
-                colors: [Color(red: 0.92, green: 0.55, blue: 0.20), Color(red: 0.96, green: 0.70, blue: 0.26)]
-            )
-        case .tarZst:
-            return Descriptor(
-                label: "TZST",
-                colors: [Color(red: 0.92, green: 0.55, blue: 0.20), Color(red: 0.96, green: 0.70, blue: 0.26)]
-            )
-        case .rar:
-            return Descriptor(
-                label: "RAR",
-                colors: [Color(red: 0.84, green: 0.30, blue: 0.55), Color(red: 0.64, green: 0.35, blue: 0.92)]
-            )
-        case .dmg:
-            return Descriptor(
-                label: "DMG",
-                colors: [Color(red: 0.36, green: 0.43, blue: 0.58), Color(red: 0.48, green: 0.55, blue: 0.72)]
-            )
-        case .iso:
-            return Descriptor(
-                label: "ISO",
-                colors: [Color(red: 0.36, green: 0.43, blue: 0.58), Color(red: 0.48, green: 0.55, blue: 0.72)]
-            )
-        case .splitVolume:
-            return Descriptor(
-                label: "001",
-                colors: [Color(red: 0.20, green: 0.62, blue: 0.68), Color(red: 0.32, green: 0.74, blue: 0.78)]
-            )
-        default:
-            return Descriptor(
-                label: format.rawValue.uppercased(),
-                colors: [Color(red: 0.20, green: 0.62, blue: 0.68), Color(red: 0.32, green: 0.74, blue: 0.78)]
-            )
-        }
-    }
-
-    var body: some View {
-        let badge = descriptor
-        let headerGradient = LinearGradient(colors: badge.colors, startPoint: .topLeading, endPoint: .bottomTrailing)
-        let width = size * 0.84
-        let height = size
-        let cornerRadius = size * 0.16
-        let foldSize = size * 0.24
-        let labelFontSize = badge.label.count >= 4 ? size * 0.18 : size * 0.23
-
-        ZStack(alignment: .topTrailing) {
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(colorScheme == .dark ? Color(red: 0.18, green: 0.19, blue: 0.23) : Color(red: 0.96, green: 0.97, blue: 0.99))
-                .overlay(alignment: .top) {
-                    VStack(spacing: 0) {
-                        headerGradient
-                            .frame(height: height * 0.46)
-                        Spacer(minLength: 0)
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-                }
-                .overlay(alignment: .bottom) {
-                    Text(badge.label)
-                        .font(.system(size: labelFontSize, weight: .bold, design: .rounded))
-                        .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.92) : Color(red: 0.16, green: 0.18, blue: 0.24))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.65)
-                        .padding(.horizontal, size * 0.08)
-                        .padding(.bottom, height * 0.14)
-                }
-                .overlay(
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .strokeBorder(
-                            colorScheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.08),
-                            lineWidth: max(0.75, size * 0.015)
-                        )
-                )
-                .mask {
-                    FoldedCornerDocumentShape(cornerRadius: cornerRadius, foldSize: foldSize)
-                }
-
-            Path { path in
-                path.move(to: CGPoint(x: 0, y: 0))
-                path.addLine(to: CGPoint(x: 0, y: foldSize))
-                path.addLine(to: CGPoint(x: foldSize, y: foldSize))
-                path.closeSubpath()
-            }
-            .fill(Color.white.opacity(colorScheme == .dark ? 0.24 : 0.45))
-            .frame(width: foldSize, height: foldSize)
-        }
-        .frame(width: width, height: height)
-        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.32 : 0.10), radius: size * 0.08, x: 0, y: size * 0.04)
-        .accessibilityHidden(true)
-    }
-}
-
-private struct FoldedCornerDocumentShape: Shape {
-    let cornerRadius: CGFloat
-    let foldSize: CGFloat
-
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let r = min(cornerRadius, min(rect.width, rect.height) * 0.25)
-        let f = min(foldSize, min(rect.width, rect.height) * 0.35)
-
-        path.move(to: CGPoint(x: rect.minX + r, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX - f, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + f))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - r))
-        path.addQuadCurve(
-            to: CGPoint(x: rect.maxX - r, y: rect.maxY),
-            control: CGPoint(x: rect.maxX, y: rect.maxY)
-        )
-        path.addLine(to: CGPoint(x: rect.minX + r, y: rect.maxY))
-        path.addQuadCurve(
-            to: CGPoint(x: rect.minX, y: rect.maxY - r),
-            control: CGPoint(x: rect.minX, y: rect.maxY)
-        )
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + r))
-        path.addQuadCurve(
-            to: CGPoint(x: rect.minX + r, y: rect.minY),
-            control: CGPoint(x: rect.minX, y: rect.minY)
-        )
-        path.closeSubpath()
-        return path
     }
 }
 
@@ -366,12 +103,12 @@ private struct QuickLookLoadedArchiveView: View {
         VStack(spacing: 0) {
             headerBar
 
-            QuickLookTheme.dividerHairline
+            CrateLoomTheme.dividerHairline
                 .frame(height: 1)
 
             columnHeaderBar
 
-            QuickLookTheme.dividerHairline
+            CrateLoomTheme.dividerHairline
                 .frame(height: 0.75)
 
             if visibleRows.isEmpty {
@@ -395,21 +132,21 @@ private struct QuickLookLoadedArchiveView: View {
                     .padding(.vertical, 4)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(QuickLookTheme.cardBackground)
+                .background(CrateLoomTheme.cardBackground)
             }
 
-            QuickLookTheme.dividerHairline
+            CrateLoomTheme.dividerHairline
                 .frame(height: 0.75)
 
             footerBar
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(QuickLookTheme.cardBackground)
+        .background(CrateLoomTheme.cardBackground)
     }
 
     private var headerBar: some View {
         HStack(spacing: 14) {
-            QuickLookFormatBadgeIcon(format: summary.format, size: 46)
+            ArchiveFormatBadgeIcon(format: summary.format, size: 46)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(summary.archiveName)
@@ -425,10 +162,18 @@ private struct QuickLookLoadedArchiveView: View {
                         .lineLimit(1)
 
                     if summary.hasEncryptedEntries {
-                        statusPill("Encrypted", systemImage: "lock.fill", color: .orange)
+                        StatusPillBadge(
+                            String(localized: "Encrypted"),
+                            systemImage: "lock.fill",
+                            color: .orange
+                        )
                     }
                     if summary.isPartialPreview {
-                        statusPill("Partial", systemImage: "bolt.horizontal.fill", color: QuickLookTheme.brandPrimary)
+                        StatusPillBadge(
+                            String(localized: "Partial"),
+                            systemImage: "bolt.horizontal.fill",
+                            color: CrateLoomTheme.brandPrimary
+                        )
                     }
                 }
             }
@@ -439,7 +184,7 @@ private struct QuickLookLoadedArchiveView: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 14)
-        .background(QuickLookTheme.headerBackground)
+        .background(CrateLoomTheme.canvasBackground)
     }
 
     private var columnHeaderBar: some View {
@@ -457,18 +202,18 @@ private struct QuickLookLoadedArchiveView: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 7)
-        .background(QuickLookTheme.cardBackground)
+        .background(CrateLoomTheme.cardBackground)
     }
 
     private var emptyStateView: some View {
         VStack(spacing: 10) {
             ZStack {
                 Circle()
-                    .fill(QuickLookTheme.brandTint)
+                    .fill(CrateLoomTheme.brandTint)
                     .frame(width: 44, height: 44)
                 Image(systemName: "archivebox")
                     .font(.title3)
-                    .foregroundStyle(QuickLookTheme.brandPrimary)
+                    .foregroundStyle(CrateLoomTheme.brandPrimary)
             }
             .accessibilityHidden(true)
 
@@ -477,7 +222,7 @@ private struct QuickLookLoadedArchiveView: View {
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(QuickLookTheme.cardBackground)
+        .background(CrateLoomTheme.cardBackground)
     }
 
     private var footerBar: some View {
@@ -491,7 +236,7 @@ private struct QuickLookLoadedArchiveView: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 9)
-        .background(QuickLookTheme.headerBackground)
+        .background(CrateLoomTheme.canvasBackground)
     }
 
     private var headerSubtitle: String {
@@ -521,21 +266,6 @@ private struct QuickLookLoadedArchiveView: View {
         } else {
             expandedPaths.insert(node.path)
         }
-    }
-
-    private func statusPill(_ text: LocalizedStringKey, systemImage: String, color: Color) -> some View {
-        HStack(spacing: 3) {
-            Image(systemName: systemImage)
-                .font(.system(size: 9, weight: .semibold))
-                .accessibilityHidden(true)
-            Text(text)
-                .font(.caption2.weight(.medium))
-        }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 2)
-        .background(color.opacity(0.14), in: Capsule())
-        .foregroundStyle(color)
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -567,7 +297,7 @@ private struct QuickLookTreeRowView: View {
                     .frame(width: 16)
             }
 
-            Image(nsImage: QuickLookIconCache.shared.icon(for: row.node))
+            Image(nsImage: SystemFileIconCache.shared.icon(forName: row.node.name, isDirectory: row.node.isDirectory))
                 .resizable()
                 .interpolation(.high)
                 .aspectRatio(contentMode: .fit)
@@ -638,7 +368,7 @@ private struct QuickLookPlaceholderView: View {
 
             VStack(spacing: 12) {
                 ZStack(alignment: .bottomTrailing) {
-                    QuickLookFormatBadgeIcon(format: format, size: 60)
+                    ArchiveFormatBadgeIcon(format: format, size: 60)
 
                     if let badgeIcon, let badgeTint {
                         Image(systemName: badgeIcon)
@@ -672,7 +402,7 @@ private struct QuickLookPlaceholderView: View {
             .padding(.horizontal, 24)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            QuickLookTheme.dividerHairline
+            CrateLoomTheme.dividerHairline
                 .frame(height: 0.75)
 
             HStack {
@@ -683,10 +413,10 @@ private struct QuickLookPlaceholderView: View {
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 9)
-            .background(QuickLookTheme.headerBackground)
+            .background(CrateLoomTheme.canvasBackground)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(QuickLookTheme.cardBackground)
+        .background(CrateLoomTheme.cardBackground)
     }
 
     private var subtitle: String {
@@ -703,7 +433,7 @@ private var crateLoomPreviewBadge: some View {
     HStack(spacing: 8) {
         ZStack {
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(QuickLookTheme.brandGradient)
+                .fill(CrateLoomTheme.brandGradient)
             Image(systemName: "archivebox.fill")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.white)
@@ -720,7 +450,7 @@ private var crateLoomPreviewBadge: some View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 1)
-                .background(QuickLookTheme.pillBackground, in: Capsule())
+                .background(CrateLoomTheme.floatingDockSurface, in: Capsule())
         }
     }
     .accessibilityElement(children: .combine)

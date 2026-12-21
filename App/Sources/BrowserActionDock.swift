@@ -1,4 +1,5 @@
 import CrateLoomCore
+import CrateLoomUI
 import SwiftUI
 
 /// Floating bottom Action Dock for the Unified File Browser.

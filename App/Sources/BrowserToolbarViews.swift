@@ -1,5 +1,6 @@
 import AppKit
 import CrateLoomCore
+import CrateLoomUI
 import SwiftUI
 
 /// Compact capsule `[Icons | List]` segmented view switcher for the Unified File Browser top bar.

@@ -1,5 +1,6 @@
 import AppKit
 import CrateLoomCore
+import CrateLoomUI
 import SwiftUI
 
 /// Shared metadata formatting and pasteboard helpers for Inspector Pane and Info sheets.
