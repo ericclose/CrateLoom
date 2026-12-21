@@ -3,6 +3,19 @@ import CrateLoomCore
 import Foundation
 import UniformTypeIdentifiers
 
+enum ArchiveEntryUTType {
+    static func identifier(for entry: ArchiveEntry) -> String {
+        if entry.isDirectory {
+            return UTType.folder.identifier
+        }
+        let ext = (entry.name as NSString).pathExtension
+        if !ext.isEmpty, let resolved = UTType(filenameExtension: ext)?.identifier {
+            return resolved
+        }
+        return UTType.data.identifier
+    }
+}
+
 /// Native `NSFilePromiseProvider` carrying a single Archive Entry and its active `ArchiveSession`.
 final class ArchiveFilePromiseProvider: NSFilePromiseProvider {
     let entry: ArchiveEntry
@@ -15,19 +28,7 @@ final class ArchiveFilePromiseProvider: NSFilePromiseProvider {
     ) {
         self.entry = entry
         self.session = session
-
-        let fileType: String
-        if entry.isDirectory {
-            fileType = UTType.folder.identifier
-        } else {
-            let ext = (entry.name as NSString).pathExtension
-            if !ext.isEmpty, let resolved = UTType(filenameExtension: ext)?.identifier {
-                fileType = resolved
-            } else {
-                fileType = UTType.data.identifier
-            }
-        }
-        super.init(fileType: fileType, delegate: delegate)
+        super.init(fileType: ArchiveEntryUTType.identifier(for: entry), delegate: delegate)
     }
 }
 

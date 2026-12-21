@@ -98,7 +98,7 @@ struct LocalBrowserToolbarContent: ToolbarContent {
                   : "Compress selected items into an Archive")
 
             Button(role: .destructive, action: onRequestTrash) {
-                Label("Move to Trash", systemImage: "trash")
+                Label("Move to Trash…", systemImage: "trash")
             }
             .disabled(selectedItems.isEmpty)
             .help("Move selected item(s) to Trash")

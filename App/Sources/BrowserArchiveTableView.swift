@@ -16,8 +16,6 @@ struct BrowserArchiveTableView: View {
     let onDropIntoFolder: ([NSItemProvider], String) -> Bool
 
     var body: some View {
-        let currentDir = viewModel.currentArchiveDirectoryPath
-
         VStack(spacing: 0) {
             if isSearching {
                 ArchiveSearchResultsBanner(
@@ -29,49 +27,14 @@ struct BrowserArchiveTableView: View {
             }
 
             if visibleEntries.isEmpty {
-                if isSearching {
-                    ModernEmptyStateView(
-                        systemImage: "magnifyingglass",
-                        title: "No Matching Entries",
-                        subtitle: String(localized: "No Entries in this Archive match \"\(trimmedSearchQuery)\".")
-                    ) {
-                        Button("Clear Search", action: onClearSearch)
-                            .buttonStyle(CapsuleSecondaryButtonStyle())
-                    }
-                } else if contents.isEditable {
-                    let isRoot = currentDir.isEmpty
-                    EmptyEditableArchiveDropCard(
-                        isRoot: isRoot,
-                        isBusy: viewModel.isBusy,
-                        onAddFiles: {
-                            viewModel.presentAddFilesPanel(targetDirectory: currentDir)
-                        },
-                        onDropProviders: { providers in
-                            onDropIntoFolder(providers, currentDir)
-                        },
-                        onGoUp: isRoot ? nil : {
-                            Task {
-                                await viewModel.stepUp()
-                            }
-                        }
-                    )
-                } else {
-                    let isRoot = currentDir.isEmpty
-                    ModernEmptyStateView(
-                        systemImage: isRoot ? "archivebox" : "folder",
-                        title: isRoot ? "Empty Archive" : "Empty Folder",
-                        subtitle: isRoot
-                            ? String(localized: "This Archive contains no Entries.")
-                            : String(localized: "This folder contains no Entries.")
-                    ) {
-                        Button("Go Up") {
-                            Task {
-                                await viewModel.stepUp()
-                            }
-                        }
-                        .buttonStyle(CapsuleSecondaryButtonStyle())
-                    }
-                }
+                ArchiveEmptyStateContent(
+                    viewModel: viewModel,
+                    contents: contents,
+                    isSearching: isSearching,
+                    trimmedSearchQuery: trimmedSearchQuery,
+                    onClearSearch: onClearSearch,
+                    onDropIntoFolder: onDropIntoFolder
+                )
             } else {
                 ArchiveEntriesNSTableView(
                     viewModel: viewModel,

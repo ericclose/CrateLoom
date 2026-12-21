@@ -18,43 +18,12 @@ struct BrowserLocalTableView: View {
     }
 
     var body: some View {
-        if let error = viewModel.localDirectoryError {
-            ModernEmptyStateView(
-                systemImage: "folder.badge.questionmark",
-                title: "Unable to Read Folder",
-                subtitle: error
-            ) {
-                Button("Go to Home") {
-                    Task {
-                        await viewModel.openLocalDirectory(viewModel.navigator.homeDirectory)
-                    }
-                }
-                .buttonStyle(CapsulePrimaryButtonStyle())
-            }
-        } else if viewModel.localItems.isEmpty {
-            ModernEmptyStateView(
-                systemImage: "folder",
-                title: "Empty Folder",
-                subtitle: String(localized: "This folder has no visible files or Archives.")
-            ) {
-                if viewModel.canStepUp {
-                    Button("Go Up") {
-                        Task {
-                            await viewModel.stepUp()
-                        }
-                    }
-                    .buttonStyle(CapsuleSecondaryButtonStyle())
-                }
-            }
-        } else if displayedItems.isEmpty {
-            ModernEmptyStateView(
-                systemImage: "magnifyingglass",
-                title: "No Matching Items",
-                subtitle: String(localized: "No items in this folder match \"\(trimmedSearchQuery)\".")
-            ) {
-                Button("Clear Filter", action: onClearFilter)
-                    .buttonStyle(CapsuleSecondaryButtonStyle())
-            }
+        if viewModel.localDirectoryError != nil || viewModel.localItems.isEmpty || displayedItems.isEmpty {
+            LocalEmptyStateContent(
+                viewModel: viewModel,
+                trimmedSearchQuery: trimmedSearchQuery,
+                onClearFilter: onClearFilter
+            )
         } else {
             Table(of: LocalFileItem.self, selection: $selection, sortOrder: $sortOrder) {
                 TableColumn("Name", value: \.name) { item in
@@ -108,8 +77,18 @@ struct BrowserLocalTableView: View {
             } rows: {
                 ForEach(displayedItems) { item in
                     TableRow(item)
+                        .draggable(item.url)
                         .contextMenu {
-                            localContextMenu(for: item)
+                            LocalItemContextMenu(
+                                viewModel: viewModel,
+                                item: item,
+                                selection: selection,
+                                selectedItems: selectedItems,
+                                onOpen: openLocalItem,
+                                onCompress: onCompress,
+                                onShowInfo: onShowInfo,
+                                onRequestTrash: onRequestTrash
+                            )
                         }
                 }
             }
@@ -142,104 +121,6 @@ struct BrowserLocalTableView: View {
                 onRequestTrash(selectedItems)
                 return .handled
             }
-        }
-    }
-
-    @ViewBuilder
-    private func localContextMenu(for item: LocalFileItem) -> some View {
-        let targetItems: [LocalFileItem] = selection.contains(item.id)
-            ? selectedItems
-            : [item]
-        let allArchives = !targetItems.isEmpty && targetItems.allSatisfy(\.isArchive)
-        let regularFiles = targetItems.filter(\.isRegularFile)
-
-        if targetItems.count == 1 {
-            if item.isDirectory {
-                Button("Open Folder") {
-                    openLocalItem(item)
-                }
-                if SidebarBookmarksStore.shared.contains(item.url) {
-                    Button("Unpin from Sidebar") {
-                        SidebarBookmarksStore.shared.unpin(item.url)
-                    }
-                } else {
-                    Button("Pin to Sidebar") {
-                        SidebarBookmarksStore.shared.pin(item.url)
-                    }
-                }
-            } else if item.isArchive {
-                Button("Open Archive") {
-                    openLocalItem(item)
-                }
-            } else {
-                Button("Quick Look") {
-                    viewModel.previewURL = item.url
-                }
-            }
-            Divider()
-        }
-
-        Button("Compress…") {
-            onCompress(targetItems.map(\.url))
-        }
-
-        if allArchives {
-            Menu("Extract") {
-                Button("Extract Here (Smart)") {
-                    ExtractionWindowController.shared.present(
-                        archiveURLs: targetItems.map(\.url),
-                        promptForDestination: false,
-                        strategy: .smart
-                    )
-                }
-                Button("Extract to Folder") {
-                    ExtractionWindowController.shared.present(
-                        archiveURLs: targetItems.map(\.url),
-                        promptForDestination: false,
-                        strategy: .forcedFolder
-                    )
-                }
-                Button("Extract to…") {
-                    ExtractionWindowController.shared.present(
-                        archiveURLs: targetItems.map(\.url),
-                        promptForDestination: true,
-                        strategy: .smart
-                    )
-                }
-            }
-
-            Button("Convert…") {
-                ArchiveConversionWindowController.shared.present(archiveURLs: targetItems.map(\.url))
-            }
-
-            Button("Test Integrity") {
-                IntegrityTestWindowController.shared.present(archiveURLs: targetItems.map(\.url))
-            }
-        }
-
-        if !regularFiles.isEmpty {
-            Button("Checksum") {
-                ChecksumWindowController.shared.present(
-                    urls: regularFiles.map(\.url),
-                    algorithm: .all
-                )
-            }
-        }
-
-        if targetItems.count == 1 {
-            Button("Info") {
-                onShowInfo(item)
-            }
-        }
-
-        Button("Reveal in Finder") {
-            NSWorkspace.shared.activateFileViewerSelecting(targetItems.map(\.url))
-        }
-
-        Divider()
-
-        Button("Move to Trash…", role: .destructive) {
-            onRequestTrash(targetItems)
         }
     }
 
