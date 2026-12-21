@@ -8,6 +8,7 @@ enum AppPreferences {
     static let quitWhenIdleEnabled = "quitWhenIdleEnabled"
     static let moveSourceToTrashAfterExtraction = "moveSourceToTrashAfterExtraction"
     static let revealOutputInFinder = "revealOutputInFinder"
+    static let appearanceMode = AppAppearanceStore.storageKey
 
     static var shouldMoveSourceToTrashAfterExtraction: Bool {
         UserDefaults.standard.bool(forKey: moveSourceToTrashAfterExtraction)

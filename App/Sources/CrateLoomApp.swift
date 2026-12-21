@@ -342,7 +342,9 @@ final class CrateLoomAppDelegate: NSObject, NSApplicationDelegate {
             AppPreferences.quitWhenIdleEnabled: true,
             AppPreferences.revealOutputInFinder: true,
             AppPreferences.moveSourceToTrashAfterExtraction: false,
+            AppPreferences.appearanceMode: AppAppearanceMode.automatic.rawValue,
         ])
+        AppAppearanceManager.shared.startObserving()
         PreviewCache.purgeStaleCaches()
         EditWorkspace.purgeStaleWorkspaces()
         ArchiveDragPromiseDeliverer.purgeStaleStagingDirectories()
