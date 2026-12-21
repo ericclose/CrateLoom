@@ -35,8 +35,8 @@ public enum SystemSettingsOpenResult: Sendable, Equatable {
     case usedFallback
 }
 
-/// Resolves and opens macOS System Settings' Login Items & Extensions -> Extensions view
-/// so users can reach both File Provider (Finder Sync) and Quick Look toggles under By App -> CrateLoom.
+/// Resolves and opens macOS System Settings' Extensions view so users can reach both
+/// File Provider (Finder Sync) and Quick Look toggles in one flow.
 public enum SystemSettingsExtensionsRouter {
     /// macOS 15+ Login Items & Extensions -> Extensions anchor.
     public static let primaryExtensionsURL = URL(
@@ -48,24 +48,37 @@ public enum SystemSettingsExtensionsRouter {
         string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension"
     )!
 
-    /// Legacy macOS Extensions preference pane fallback.
+    /// macOS 14 Extensions preference pane (also kept as fallback on macOS 15+).
     public static let legacyExtensionsURL = URL(
         string: "x-apple.systempreferences:com.apple.ExtensionsPreferences"
     )!
 
-    /// Ordered candidate URLs tried from most specific to broadest fallback.
-    public static var candidateURLs: [URL] {
-        [
+    /// Ordered candidate URLs tailored to the host macOS major version.
+    ///
+    /// On macOS 15+, Login Items & Extensions -> Extensions is tried first.
+    /// On macOS 14, `com.apple.ExtensionsPreferences` is tried first because `NSWorkspace.open`
+    /// returns `true` for any `x-apple.systempreferences:` URL even when the macOS 15 pane does not exist.
+    public static func candidateURLs(
+        macOSMajorVersion: Int = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+    ) -> [URL] {
+        if macOSMajorVersion >= 15 {
+            return [
+                primaryExtensionsURL,
+                loginItemsSettingsURL,
+                legacyExtensionsURL,
+            ]
+        }
+        return [
+            legacyExtensionsURL,
             primaryExtensionsURL,
             loginItemsSettingsURL,
-            legacyExtensionsURL,
         ]
     }
 
     /// Attempts to open each candidate URL in order, invoking `fallback` only if none succeed.
     @discardableResult
     public static func open(
-        candidates: [URL] = candidateURLs,
+        candidates: [URL] = candidateURLs(),
         using openURL: (URL) -> Bool,
         fallback: () -> Void
     ) -> SystemSettingsOpenResult {
@@ -82,7 +95,6 @@ public enum SystemSettingsExtensionsRouter {
 /// Parses `pluginkit -m -v -i <bundleID>` output into an `ExtensionActivationStatus`.
 public enum PlugInKitStatusParser {
     public static let quickLookExtensionIdentifier = "com.crateloom.app.quicklook"
-    public static let finderExtensionIdentifier = "com.crateloom.app.FinderExtension"
 
     /// Parses stdout from `pluginkit -m [-v] -i <bundleIdentifier>`.
     ///
@@ -158,97 +170,5 @@ public enum PlugInKitStatusParser {
         }
 
         return beforeIsBoundary && afterIsBoundary
-    }
-}
-
-/// Volume attributes used to decide whether a file resides on external or removable storage.
-public struct VolumeCharacteristics: Sendable, Equatable {
-    public let isRemovable: Bool?
-    public let isEjectable: Bool?
-    public let isInternal: Bool?
-    public let isLocal: Bool?
-
-    public init(
-        isRemovable: Bool? = nil,
-        isEjectable: Bool? = nil,
-        isInternal: Bool? = nil,
-        isLocal: Bool? = nil
-    ) {
-        self.isRemovable = isRemovable
-        self.isEjectable = isEjectable
-        self.isInternal = isInternal
-        self.isLocal = isLocal
-    }
-
-    /// Returns `true` when the volume is removable, ejectable, non-internal (e.g. external SSD), or remote/network.
-    public var isExternalStorage: Bool {
-        if isRemovable == true || isEjectable == true {
-            return true
-        }
-        if isInternal == false || isLocal == false {
-            return true
-        }
-        return false
-    }
-}
-
-/// Evaluates whether the Finder Sync context menu should appear for selected URLs given the external-storage setting.
-public enum FinderExternalStoragePolicy {
-    public static func characteristics(for url: URL) -> VolumeCharacteristics {
-        let keys: Set<URLResourceKey> = [
-            .volumeIsRemovableKey,
-            .volumeIsEjectableKey,
-            .volumeIsInternalKey,
-            .volumeIsLocalKey,
-        ]
-        guard let values = try? url.resourceValues(forKeys: keys) else {
-            return VolumeCharacteristics()
-        }
-        return VolumeCharacteristics(
-            isRemovable: values.volumeIsRemovable,
-            isEjectable: values.volumeIsEjectable,
-            isInternal: values.volumeIsInternal,
-            isLocal: values.volumeIsLocal
-        )
-    }
-
-    public static func shouldShowContextMenu(
-        for urls: [URL],
-        allowExternalStorage: Bool,
-        volumeClassifier: (URL) -> VolumeCharacteristics = characteristics(for:)
-    ) -> Bool {
-        guard !urls.isEmpty else { return false }
-        if allowExternalStorage {
-            return true
-        }
-        return !urls.contains { volumeClassifier($0).isExternalStorage }
-    }
-}
-
-/// Persists whether Finder Sync context menus are shown on external and removable storage volumes.
-public final class FinderExternalStoragePreferenceStore: @unchecked Sendable {
-    public static let storageKey = "finderContextMenusOnExternalStorage"
-    public static let hostAppSuiteName = "com.crateloom.app"
-
-    private let defaults: UserDefaults
-
-    public init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-    }
-
-    /// Creates a store reading the host app's preference domain from the sandboxed Finder Sync extension.
-    public static func sharedForExtension() -> FinderExternalStoragePreferenceStore {
-        FinderExternalStoragePreferenceStore(
-            defaults: UserDefaults(suiteName: hostAppSuiteName) ?? .standard
-        )
-    }
-
-    public var isEnabled: Bool {
-        get {
-            defaults.object(forKey: Self.storageKey) as? Bool ?? true
-        }
-        set {
-            defaults.set(newValue, forKey: Self.storageKey)
-        }
     }
 }
