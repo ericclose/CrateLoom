@@ -16,9 +16,7 @@ private struct ArchiveConversionOptions {
 final class ArchiveConversionWindowController {
     static let shared = ArchiveConversionWindowController()
 
-    private let host = StandaloneUtilityWindowHost {
-        AppIdleQuitCoordinator.shared.evaluate()
-    }
+    private let host = StandaloneUtilityWindowHost()
 
     var window: NSWindow? { host.window }
 
@@ -54,11 +52,19 @@ final class ArchiveConversionWindowController {
     }
 
     private func presentConversionHUD(archiveURLs: [URL], options: ArchiveConversionOptions) {
+        let archiveCount = archiveURLs.count
         host.presentHUD {
-            StandaloneArchiveConversionHUDView(
-                archiveURLs: archiveURLs,
-                options: options,
-                onClose: { [weak self] in
+            StandaloneBatchProgressHUDView<URL, URL>(
+                icon: "arrow.triangle.2.circlepath",
+                items: archiveURLs,
+                itemLabel: { $0.lastPathComponent },
+                title: { snapshot in
+                    if archiveCount == 1 {
+                        return String(localized: "Converting")
+                    }
+                    return String(localized: "Converting \(snapshot.itemIndex + 1) / \(archiveCount)")
+                },
+                onCancel: { [weak self] in
                     self?.close()
                 },
                 onError: { [weak self] subtitle, message in
@@ -69,6 +75,29 @@ final class ArchiveConversionWindowController {
                     if AppPreferences.shouldRevealOutputInFinder && !outputURLs.isEmpty {
                         NSWorkspace.shared.activateFileViewerSelecting(outputURLs)
                     }
+                },
+                executeItem: { archiveURL, context, passwordCoordinator, _ in
+                    let engine = try StandaloneUtilityWindowHost.makeEngine()
+                    let expectedBytes = await ThroughputEstimator.computeTotalByteSize(of: [archiveURL])
+                    try Task.checkCancellation()
+                    let result = try await context.withPasswordRetry(
+                        archiveURL: archiveURL,
+                        prompter: passwordCoordinator,
+                        wrongPasswordMessage: String(localized: "Incorrect password. Please try again.")
+                    ) { enteredPassword in
+                        let onProgress = context.beginAttempt(expectedBytes: expectedBytes)
+                        let request = ArchiveConversionRequest(
+                            sourceArchiveURL: archiveURL,
+                            destinationDirectory: options.destinationDirectory,
+                            targetFormat: options.targetFormat,
+                            compressionLevel: options.compressionLevel,
+                            encryption: options.targetEncryption,
+                            sourcePassword: enteredPassword,
+                            moveSourceToTrash: options.moveSourceToTrash
+                        )
+                        return try await engine.convertArchive(request, onProgress: onProgress)
+                    }
+                    return result?.outputArchiveURL
                 }
             )
         }
@@ -263,162 +292,6 @@ private struct ArchiveConversionConfigView: View {
             initialDirectory: destinationDirectory
         ) {
             destinationDirectory = url
-        }
-    }
-}
-
-private struct StandaloneArchiveConversionHUDView: View {
-    let archiveURLs: [URL]
-    let options: ArchiveConversionOptions
-    let onClose: () -> Void
-    let onError: (String?, String) -> Void
-    let onComplete: ([URL]) -> Void
-
-    @State private var currentArchiveIndex = 0
-    @State private var currentArchiveName: String?
-    @State private var progress = OperationProgress(percentage: 0)
-    @State private var startDate = Date()
-    @State private var throughputEstimator = ThroughputEstimator(totalBytes: 0)
-    @State private var progressToken = UUID()
-    @State private var passwordCoordinator = BatchPasswordPromptCoordinator()
-    @State private var pauseController = OperationPauseController()
-    @State private var isPaused = false
-
-    private var hudTitle: String {
-        if archiveURLs.count == 1 {
-            return String(localized: "Converting")
-        }
-        return String(localized: "Converting \(currentArchiveIndex + 1) / \(archiveURLs.count)")
-    }
-
-    private var hudSubtitle: String {
-        if let currentEntry = progress.currentEntry, !currentEntry.isEmpty {
-            return currentEntry
-        }
-        return currentArchiveName ?? (archiveURLs.first?.lastPathComponent ?? "")
-    }
-
-    var body: some View {
-        ProgressHUDView(
-            icon: "arrow.triangle.2.circlepath",
-            title: hudTitle,
-            subtitle: hudSubtitle,
-            percentage: progress.percentage,
-            startDate: startDate,
-            estimator: throughputEstimator,
-            pauseController: pauseController,
-            isPaused: isPaused,
-            onTogglePause: {
-                if isPaused {
-                    pauseController.resume()
-                    isPaused = false
-                } else {
-                    pauseController.pause()
-                    isPaused = true
-                }
-            },
-            onCancel: onClose
-        )
-        .batchPasswordSheet(passwordCoordinator)
-        .task {
-            await OperationPauseController.withController(pauseController) {
-                await runConversion()
-            }
-        }
-        .onDisappear {
-            pauseController.resumeAllForCancellation()
-        }
-    }
-
-    @MainActor
-    private func runConversion() async {
-        AppIdleQuitCoordinator.shared.beginBackgroundActivity()
-        defer { AppIdleQuitCoordinator.shared.endBackgroundActivity() }
-
-        var outputURLs: [URL] = []
-
-        do {
-            let sevenZipURL = try ArchiveEngine.resolveSevenZipURL()
-            let zstdURL = try? ArchiveEngine.resolveZstdURL()
-            let engine = ArchiveEngine(sevenZipURL: sevenZipURL, zstdURL: zstdURL)
-
-            for (index, archiveURL) in archiveURLs.enumerated() {
-                try Task.checkCancellation()
-                currentArchiveIndex = index
-                currentArchiveName = archiveURL.lastPathComponent
-
-                let expectedBytes = await ThroughputEstimator.computeTotalByteSize(of: [archiveURL])
-                let result = try await convertSingleArchive(
-                    engine: engine,
-                    archiveURL: archiveURL,
-                    expectedBytes: expectedBytes
-                )
-                if let result {
-                    outputURLs.append(result.outputArchiveURL)
-                }
-            }
-
-            try Task.checkCancellation()
-            onComplete(outputURLs)
-        } catch is CancellationError {
-            // Cancelled by user
-        } catch {
-            onError(currentArchiveName ?? archiveURLs.first?.lastPathComponent, error.localizedDescription)
-        }
-    }
-
-    @MainActor
-    private func convertSingleArchive(
-        engine: ArchiveEngine,
-        archiveURL: URL,
-        expectedBytes: UInt64
-    ) async throws -> ArchiveConversionResult? {
-        var passwordError: String?
-        var enteredPassword: String?
-
-        while true {
-            try Task.checkCancellation()
-            let token = UUID()
-            progressToken = token
-            startDate = Date()
-            pauseController.resetElapsedClock(at: startDate)
-            progress = OperationProgress(percentage: 0)
-            throughputEstimator = ThroughputEstimator(totalBytes: expectedBytes)
-
-            let request = ArchiveConversionRequest(
-                sourceArchiveURL: archiveURL,
-                destinationDirectory: options.destinationDirectory,
-                targetFormat: options.targetFormat,
-                compressionLevel: options.compressionLevel,
-                encryption: options.targetEncryption,
-                sourcePassword: enteredPassword,
-                moveSourceToTrash: options.moveSourceToTrash
-            )
-
-            do {
-                return try await engine.convertArchive(request) { update in
-                    Task { @MainActor in
-                        guard progressToken == token else { return }
-                        progress = update
-                        throughputEstimator.update(
-                            percentage: update.percentage,
-                            elapsedSeconds: pauseController.activeElapsedSeconds(since: startDate)
-                        )
-                    }
-                }
-            } catch ArchiveEngineError.passwordRequired {
-                guard let supplied = await passwordCoordinator.prompt(for: archiveURL, errorMessage: passwordError) else {
-                    return nil
-                }
-                enteredPassword = supplied
-                passwordError = nil
-            } catch ArchiveEngineError.wrongPassword {
-                passwordError = String(localized: "Incorrect password. Please try again.")
-                guard let supplied = await passwordCoordinator.prompt(for: archiveURL, errorMessage: passwordError) else {
-                    return nil
-                }
-                enteredPassword = supplied
-            }
         }
     }
 }

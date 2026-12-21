@@ -475,20 +475,31 @@ final class CompressionWindowController {
         activeCancelHandler?()
         activeCancelHandler = nil
 
+        let archiveFilename = "\(request.archiveName).\(request.format.fileExtension)"
         host.presentHUD {
-            StandaloneQuickCompressionHUDView(
-                request: request,
-                onClose: { [weak self] in
+            StandaloneBatchProgressHUDView<CompressionRequest, URL>(
+                icon: "archivebox.fill",
+                items: [request],
+                itemLabel: { _ in archiveFilename },
+                title: { _ in String(localized: "Compressing") },
+                onCancel: { [weak self] in
                     self?.close()
                 },
                 onError: { [weak self] subtitle, message in
                     self?.presentError(subtitle: subtitle, message: message)
                 },
-                onComplete: { [weak self] createdURL in
+                onComplete: { [weak self] createdURLs in
                     self?.close()
-                    if AppPreferences.shouldRevealOutputInFinder {
-                        NSWorkspace.shared.activateFileViewerSelecting([createdURL])
+                    if AppPreferences.shouldRevealOutputInFinder && !createdURLs.isEmpty {
+                        NSWorkspace.shared.activateFileViewerSelecting(createdURLs)
                     }
+                },
+                executeItem: { compressionRequest, context, _, _ in
+                    let totalBytes = await ThroughputEstimator.computeTotalByteSize(of: compressionRequest.sources)
+                    try Task.checkCancellation()
+                    let engine = try StandaloneUtilityWindowHost.makeEngine()
+                    let onProgress = context.beginAttempt(expectedBytes: totalBytes)
+                    return try await engine.compress(compressionRequest, onProgress: onProgress)
                 }
             )
         }
@@ -561,85 +572,6 @@ private struct CompressionOptionsProgressHUDView: View {
             if let newError {
                 onError(archiveFilename, newError)
             }
-        }
-    }
-}
-
-private struct StandaloneQuickCompressionHUDView: View {
-    let request: CompressionRequest
-    let onClose: () -> Void
-    let onError: (String?, String) -> Void
-    let onComplete: (URL) -> Void
-
-    @State private var progress = CompressionProgress(percentage: 0)
-    @State private var startDate = Date()
-    @State private var throughputEstimator = ThroughputEstimator(totalBytes: 0)
-    @State private var pauseController = OperationPauseController()
-    @State private var isPaused = false
-
-    private var archiveFilename: String {
-        "\(request.archiveName).\(request.format.fileExtension)"
-    }
-
-    private var hudSubtitle: String {
-        if let entry = progress.currentEntry, !entry.isEmpty {
-            return entry
-        }
-        return archiveFilename
-    }
-
-    var body: some View {
-        ProgressHUDView(
-            icon: "archivebox.fill",
-            title: String(localized: "Compressing"),
-            subtitle: hudSubtitle,
-            percentage: progress.percentage,
-            startDate: startDate,
-            estimator: throughputEstimator,
-            pauseController: pauseController,
-            isPaused: isPaused,
-            onTogglePause: {
-                if isPaused {
-                    pauseController.resume()
-                    isPaused = false
-                } else {
-                    pauseController.pause()
-                    isPaused = true
-                }
-            },
-            onCancel: onClose
-        )
-        .task {
-            await OperationPauseController.withController(pauseController) {
-                let totalBytes = await ThroughputEstimator.computeTotalByteSize(of: request.sources)
-                guard !Task.isCancelled else { return }
-                startDate = Date()
-                pauseController.resetElapsedClock(at: startDate)
-                throughputEstimator = ThroughputEstimator(totalBytes: totalBytes)
-                do {
-                    let sevenZipURL = try ArchiveEngine.resolveSevenZipURL()
-                    let zstdURL = try? ArchiveEngine.resolveZstdURL()
-                    let engine = ArchiveEngine(sevenZipURL: sevenZipURL, zstdURL: zstdURL)
-                    let createdURL = try await engine.compress(request) { update in
-                        Task { @MainActor in
-                            progress = update
-                            throughputEstimator.update(
-                                percentage: update.percentage,
-                                elapsedSeconds: pauseController.activeElapsedSeconds(since: startDate)
-                            )
-                        }
-                    }
-                    try Task.checkCancellation()
-                    onComplete(createdURL)
-                } catch is CancellationError {
-                    // Closed by user
-                } catch {
-                    onError(archiveFilename, error.localizedDescription)
-                }
-            }
-        }
-        .onDisappear {
-            pauseController.resumeAllForCancellation()
         }
     }
 }

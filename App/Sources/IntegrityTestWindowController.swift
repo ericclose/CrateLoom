@@ -98,21 +98,51 @@ final class IntegrityTestWindowController {
             return
         }
 
-        let reportTitle = supportedArchives.count == 1
+        let archiveCount = supportedArchives.count
+        let reportTitle = archiveCount == 1
             ? String(localized: "Test Archive — \(firstArchive.lastPathComponent)")
-            : String(localized: "Test \(supportedArchives.count) Archives")
+            : String(localized: "Test \(archiveCount) Archives")
 
         host.presentHUD {
-            StandaloneIntegrityTestHUDView(
-                archiveURLs: supportedArchives,
-                onClose: { [weak self] in
-                    self?.close()
+            StandaloneBatchProgressHUDView<URL, ArchiveIntegrityTestResult>(
+                icon: "checkmark.shield.fill",
+                items: supportedArchives,
+                itemLabel: { $0.lastPathComponent },
+                title: { _ in
+                    if archiveCount == 1 {
+                        return String(localized: "Testing Integrity")
+                    }
+                    return String(localized: "Testing \(archiveCount) Archives")
                 },
-                onReport: { [weak self] report in
-                    self?.presentReport(title: reportTitle, report: report)
+                onCancel: { [weak self] in
+                    self?.close()
                 },
                 onError: { [weak self] subtitle, message in
                     self?.presentError(subtitle: subtitle, message: message)
+                },
+                onComplete: { [weak self] results in
+                    if results.isEmpty {
+                        self?.close()
+                    } else {
+                        self?.presentReport(title: reportTitle, report: IntegrityTestReport(results: results))
+                    }
+                },
+                executeItem: { archiveURL, context, passwordCoordinator, _ in
+                    let engine = try StandaloneUtilityWindowHost.makeEngine()
+                    let archiveBytes = await ThroughputEstimator.computeTotalByteSize(of: [archiveURL])
+                    try Task.checkCancellation()
+                    return try await context.withPasswordRetry(
+                        archiveURL: archiveURL,
+                        prompter: passwordCoordinator,
+                        wrongPasswordMessage: String(localized: "Incorrect password. Please try again.")
+                    ) { enteredPassword in
+                        let onProgress = context.beginAttempt(expectedBytes: archiveBytes)
+                        return try await engine.testArchive(
+                            at: archiveURL,
+                            password: enteredPassword,
+                            onProgress: onProgress
+                        )
+                    }
                 }
             )
         }
@@ -142,143 +172,5 @@ final class IntegrityTestWindowController {
 
     func close() {
         host.close()
-    }
-}
-
-private struct StandaloneIntegrityTestHUDView: View {
-    let archiveURLs: [URL]
-    let onClose: () -> Void
-    let onReport: (IntegrityTestReport) -> Void
-    let onError: (String?, String) -> Void
-
-    @State private var progress = OperationProgress(percentage: 0)
-    @State private var startDate = Date()
-    @State private var throughputEstimator = ThroughputEstimator(totalBytes: 0)
-    @State private var progressToken = UUID()
-    @State private var currentArchiveName: String?
-    @State private var passwordCoordinator = BatchPasswordPromptCoordinator()
-    @State private var pauseController = OperationPauseController()
-    @State private var isPaused = false
-
-    private var hudTitle: String {
-        if archiveURLs.count == 1 {
-            return String(localized: "Testing Integrity")
-        }
-        return String(localized: "Testing \(archiveURLs.count) Archives")
-    }
-
-    private var hudSubtitle: String {
-        if let currentEntry = progress.currentEntry, !currentEntry.isEmpty {
-            return currentEntry
-        }
-        return currentArchiveName ?? (archiveURLs.first?.lastPathComponent ?? "")
-    }
-
-    var body: some View {
-        ProgressHUDView(
-            icon: "checkmark.shield.fill",
-            title: hudTitle,
-            subtitle: hudSubtitle,
-            percentage: progress.percentage,
-            startDate: startDate,
-            estimator: throughputEstimator,
-            pauseController: pauseController,
-            isPaused: isPaused,
-            onTogglePause: {
-                if isPaused {
-                    pauseController.resume()
-                    isPaused = false
-                } else {
-                    pauseController.pause()
-                    isPaused = true
-                }
-            },
-            onCancel: onClose
-        )
-        .batchPasswordSheet(passwordCoordinator)
-        .task {
-            await OperationPauseController.withController(pauseController) {
-                await runIntegrityTests()
-            }
-        }
-        .onDisappear {
-            pauseController.resumeAllForCancellation()
-        }
-    }
-
-    @MainActor
-    private func runIntegrityTests() async {
-        startDate = Date()
-        var results: [ArchiveIntegrityTestResult] = []
-        do {
-            let sevenZipURL = try ArchiveEngine.resolveSevenZipURL()
-            let engine = ArchiveEngine(sevenZipURL: sevenZipURL)
-            for archiveURL in archiveURLs {
-                try Task.checkCancellation()
-                currentArchiveName = archiveURL.lastPathComponent
-                if let result = try await testSingleArchiveWithPrompt(at: archiveURL, engine: engine) {
-                    results.append(result)
-                }
-            }
-            try Task.checkCancellation()
-            if results.isEmpty {
-                onClose()
-            } else {
-                onReport(IntegrityTestReport(results: results))
-            }
-        } catch is CancellationError {
-            // Closed by user
-        } catch {
-            onError(currentArchiveName ?? archiveURLs.first?.lastPathComponent, error.localizedDescription)
-        }
-    }
-
-    @MainActor
-    private func testSingleArchiveWithPrompt(
-        at archiveURL: URL,
-        engine: ArchiveEngine
-    ) async throws -> ArchiveIntegrityTestResult? {
-        var passwordError: String?
-        var enteredPassword: String?
-        let archiveBytes = await ThroughputEstimator.computeTotalByteSize(of: [archiveURL])
-        try Task.checkCancellation()
-
-        while true {
-            try Task.checkCancellation()
-            let token = UUID()
-            progressToken = token
-            startDate = Date()
-            pauseController.resetElapsedClock(at: startDate)
-            progress = OperationProgress(percentage: 0)
-            throughputEstimator = ThroughputEstimator(totalBytes: archiveBytes)
-            do {
-                return try await engine.testArchive(
-                    at: archiveURL,
-                    password: enteredPassword,
-                    onProgress: { update in
-                        Task { @MainActor in
-                            guard progressToken == token else { return }
-                            progress = update
-                            throughputEstimator.update(
-                                percentage: update.percentage,
-                                elapsedSeconds: pauseController.activeElapsedSeconds(since: startDate)
-                            )
-                        }
-                    }
-                )
-            } catch ArchiveEngineError.passwordRequired {
-                guard let supplied = await passwordCoordinator.prompt(for: archiveURL, errorMessage: passwordError) else {
-                    return nil
-                }
-                enteredPassword = supplied
-                passwordError = nil
-            } catch ArchiveEngineError.wrongPassword {
-                passwordError = String(localized: "Incorrect password. Please try again.")
-                guard let supplied = await passwordCoordinator.prompt(for: archiveURL, errorMessage: passwordError) else {
-                    return nil
-                }
-                enteredPassword = supplied
-            }
-        }
     }
 }

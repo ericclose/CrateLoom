@@ -162,8 +162,8 @@ final class StandaloneUtilityWindowHost: NSObject, NSWindowDelegate {
         MainActor.assumeIsolated {
             guard closedWindow === self.window else { return }
             self.stopObservingHUDPreferences()
-            self.onWillClose?()
             self.window?.contentViewController = nil
+            self.onWillClose?()
         }
     }
 
@@ -207,6 +207,13 @@ final class StandaloneUtilityWindowHost: NSObject, NSWindowDelegate {
         }
     }
 
+    /// Resolves bundled `7zz` and optional `zstd` helpers consistently for standalone utility operations.
+    static func makeEngine() throws -> ArchiveEngine {
+        let sevenZipURL = try ArchiveEngine.resolveSevenZipURL()
+        let zstdURL = try? ArchiveEngine.resolveZstdURL()
+        return ArchiveEngine(sevenZipURL: sevenZipURL, zstdURL: zstdURL)
+    }
+
     /// Deduplicates URLs by standardized path and filters to supported non-directory Archives.
     static func uniqueSupportedArchives(from urls: [URL]) -> [URL] {
         var seenPaths = Set<String>()
@@ -230,25 +237,37 @@ final class StandaloneUtilityWindowHost: NSObject, NSWindowDelegate {
 }
 
 /// Coordinates async password prompts for batch standalone utility operations
-/// with structured task cancellation safety.
+/// with structured task cancellation safety and one-shot continuation resolution.
 @MainActor
 @Observable
-final class BatchPasswordPromptCoordinator {
+final class BatchPasswordPromptCoordinator: BatchPasswordPrompter {
     var promptState: PasswordPromptState?
+    private var pendingContinuation: CheckedContinuation<String?, Never>?
 
     func resolve(_ password: String?) {
-        guard case .batchPassword(let onResult) = promptState?.mode else { return }
         promptState = nil
-        onResult(password)
+        guard let continuation = pendingContinuation else { return }
+        pendingContinuation = nil
+        continuation.resume(returning: password)
+    }
+
+    func promptPassword(for archiveURL: URL, errorMessage: String?) async -> String? {
+        await prompt(for: archiveURL, errorMessage: errorMessage)
     }
 
     func prompt(for archiveURL: URL, errorMessage: String?) async -> String? {
-        await withTaskCancellationHandler {
+        guard !Task.isCancelled else { return nil }
+        return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                pendingContinuation = continuation
                 promptState = PasswordPromptState(
                     archiveURL: archiveURL,
-                    mode: .batchPassword { password in
-                        continuation.resume(returning: password)
+                    mode: .batchPassword { [weak self] password in
+                        self?.resolve(password)
                     },
                     errorMessage: errorMessage
                 )
@@ -261,11 +280,148 @@ final class BatchPasswordPromptCoordinator {
     }
 }
 
+/// Coordinates async file-conflict prompts for batch extraction with cancellation safety
+/// and one-shot continuation resolution.
+@MainActor
+@Observable
+final class BatchConflictPromptCoordinator {
+    var conflictPrompt: ConflictPromptState?
+    private var pendingContinuation: CheckedContinuation<ConflictDecision, Never>?
+
+    func resolve(_ decision: ConflictDecision) {
+        conflictPrompt = nil
+        guard let continuation = pendingContinuation else { return }
+        pendingContinuation = nil
+        continuation.resume(returning: decision)
+    }
+
+    func prompt(for conflict: FileConflict) async -> ConflictDecision {
+        guard !Task.isCancelled else {
+            return ConflictDecision(action: .skip, applyToAll: true)
+        }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume(returning: ConflictDecision(action: .skip, applyToAll: true))
+                    return
+                }
+                pendingContinuation = continuation
+                conflictPrompt = ConflictPromptState(conflict: conflict) { [weak self] decision in
+                    self?.resolve(decision)
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in
+                self.resolve(ConflictDecision(action: .skip, applyToAll: true))
+            }
+        }
+    }
+}
+
+/// Bridges `BatchOperationRunner` lifecycle notifications to `AppIdleQuitCoordinator`.
+struct AppIdleQuitActivityObserver: BatchActivityObserver {
+    @MainActor
+    func beginActivity() {
+        AppIdleQuitCoordinator.shared.beginBackgroundActivity()
+    }
+
+    @MainActor
+    func endActivity() {
+        AppIdleQuitCoordinator.shared.endBackgroundActivity()
+    }
+}
+
+/// Shared Progress HUD view adapter backed by `BatchOperationRunner` in `CrateLoomCore`.
+struct StandaloneBatchProgressHUDView<Item: Sendable, Output: Sendable>: View {
+    let icon: String
+    let items: [Item]
+    let itemLabel: @Sendable (Item) -> String
+    let title: (BatchOperationSnapshot) -> String
+    let onCancel: () -> Void
+    let onError: (String?, String) -> Void
+    let onComplete: ([Output]) -> Void
+    let executeItem: @MainActor (Item, BatchItemContext, BatchPasswordPromptCoordinator, BatchConflictPromptCoordinator) async throws -> Output?
+
+    @State private var runner = BatchOperationRunner()
+    @State private var snapshot = BatchOperationSnapshot()
+    @State private var passwordCoordinator = BatchPasswordPromptCoordinator()
+    @State private var conflictCoordinator = BatchConflictPromptCoordinator()
+
+    private var hudSubtitle: String {
+        if let currentEntry = snapshot.progress.currentEntry, !currentEntry.isEmpty {
+            return currentEntry
+        }
+        if !snapshot.currentItemLabel.isEmpty {
+            return snapshot.currentItemLabel
+        }
+        return items.first.map(itemLabel) ?? ""
+    }
+
+    var body: some View {
+        ProgressHUDView(
+            icon: icon,
+            title: title(snapshot),
+            subtitle: hudSubtitle,
+            percentage: snapshot.progress.percentage,
+            startDate: snapshot.startDate,
+            estimator: snapshot.throughputEstimator,
+            pauseController: runner.pauseController,
+            isPaused: snapshot.isPaused,
+            onTogglePause: {
+                runner.togglePause()
+            },
+            onCancel: onCancel
+        )
+        .batchPasswordSheet(passwordCoordinator)
+        .sheet(item: Binding(
+            get: { conflictCoordinator.conflictPrompt },
+            set: { newValue in
+                if newValue == nil {
+                    conflictCoordinator.resolve(ConflictDecision(action: .skip, applyToAll: false))
+                } else {
+                    conflictCoordinator.conflictPrompt = newValue
+                }
+            }
+        )) { conflictState in
+            ConflictResolutionSheet(state: conflictState)
+        }
+        .task {
+            runner.onSnapshotChange = { updated in
+                snapshot = updated
+            }
+            let outcome = await runner.run(
+                items: items,
+                itemLabel: itemLabel,
+                activityObserver: AppIdleQuitActivityObserver()
+            ) { item, context in
+                try await executeItem(item, context, passwordCoordinator, conflictCoordinator)
+            }
+            switch outcome {
+            case .completed(let outputs):
+                onComplete(outputs)
+            case .cancelled:
+                break
+            case .failed(let label, let error):
+                onError(label ?? items.first.map(itemLabel), error.localizedDescription)
+            }
+        }
+        .onDisappear {
+            runner.resumeForCancellation()
+        }
+    }
+}
+
 extension View {
     func batchPasswordSheet(_ coordinator: BatchPasswordPromptCoordinator) -> some View {
         sheet(item: Binding(
             get: { coordinator.promptState },
-            set: { coordinator.promptState = $0 }
+            set: { newValue in
+                if newValue == nil {
+                    coordinator.resolve(nil)
+                } else {
+                    coordinator.promptState = newValue
+                }
+            }
         )) { promptState in
             PasswordPromptSheet(
                 state: promptState,

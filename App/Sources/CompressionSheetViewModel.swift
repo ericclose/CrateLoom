@@ -289,6 +289,7 @@ final class CompressionSheetViewModel: Identifiable {
         }
         activeTask = task
 
+        AppIdleQuitCoordinator.shared.beginBackgroundActivity()
         Task {
             defer {
                 isCompressing = false
@@ -297,6 +298,7 @@ final class CompressionSheetViewModel: Identifiable {
                 compressionStartDate = nil
                 throughputEstimator = ThroughputEstimator(totalBytes: 0)
                 activeTask = nil
+                AppIdleQuitCoordinator.shared.endBackgroundActivity()
             }
             do {
                 let outputURLs = try await task.value
