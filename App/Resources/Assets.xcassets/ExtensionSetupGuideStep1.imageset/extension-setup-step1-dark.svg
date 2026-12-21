@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="220" viewBox="0 0 420 220" fill="none">
+  <defs>
+    <linearGradient id="bgDark1" x1="0" y1="0" x2="420" y2="220" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E202B"/>
+      <stop offset="100%" stop-color="#171923"/>
+    </linearGradient>
+    <linearGradient id="brandGradDark1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#7B84FF"/>
+      <stop offset="100%" stop-color="#5862EB"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Outer canvas -->
+  <rect x="0.5" y="0.5" width="419" height="219" rx="14" fill="url(#bgDark1)" stroke="#32364A"/>
+
+  <!-- Section header -->
+  <text x="22" y="30" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#F2F4FF">Extensions</text>
+  <text x="22" y="45" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="10" fill="#9AA0BA">General › Login Items &amp; Extensions › Extensions</text>
+
+  <!-- Segmented control: By App | By Category -->
+  <rect x="22" y="56" width="376" height="26" rx="8" fill="#2A2E3F"/>
+  <rect x="24" y="58" width="186" height="22" rx="6.5" fill="url(#brandGradDark1)"/>
+  <text x="117" y="72.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#FFFFFF">By App</text>
+  <text x="303" y="72.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" fill="#A1A7C2">By Category</text>
+
+  <!-- App list card -->
+  <rect x="22" y="92" width="376" height="112" rx="10" fill="#242736" stroke="#353A50"/>
+
+  <!-- Dimmed row above -->
+  <rect x="34" y="102" width="22" height="22" rx="5.5" fill="#32364A"/>
+  <rect x="66" y="106" width="76" height="6" rx="3" fill="#464C66"/>
+  <rect x="66" y="116" width="52" height="4.5" rx="2.25" fill="#363B52"/>
+  <circle cx="378" cy="113" r="8" stroke="#4D536E" stroke-width="1.2"/>
+  <text x="378" y="116.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#7D84A3">i</text>
+
+  <line x1="34" y1="131" x2="386" y2="131" stroke="#32364A"/>
+
+  <!-- Highlighted CrateLoom row -->
+  <rect x="28" y="135" width="364" height="40" rx="8" fill="#2B3054" stroke="#7B84FF" stroke-width="1.5"/>
+  <!-- CrateLoom app icon -->
+  <rect x="36" y="143" width="24" height="24" rx="6" fill="url(#brandGradDark1)"/>
+  <path d="M42 152.5 L48 149 L54 152.5 L54 159.5 L48 163 L42 159.5 Z" fill="#FFFFFF" fill-opacity="0.95"/>
+  <path d="M42 152.5 L48 156 L54 152.5" stroke="#4E57D6" stroke-width="1.2" stroke-linecap="round"/>
+  <line x1="48" y1="156" x2="48" y2="163" stroke="#4E57D6" stroke-width="1.2"/>
+
+  <text x="68" y="153" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">CrateLoom</text>
+  <text x="68" y="166" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="10" font-weight="500" fill="#A9B1FF">File Provider, Quick Look</text>
+
+  <!-- Highlighted info button -->
+  <circle cx="376" cy="155" r="13" fill="#7B84FF" fill-opacity="0.24"/>
+  <circle cx="376" cy="155" r="9" fill="#7B84FF"/>
+  <text x="376" y="158.8" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#141729">i</text>
+
+  <!-- Dimmed row below -->
+  <line x1="34" y1="180" x2="386" y2="180" stroke="#32364A"/>
+  <rect x="34" y="186" width="22" height="12" rx="4" fill="#32364A"/>
+  <rect x="66" y="189" width="90" height="6" rx="3" fill="#3F445C"/>
+
+  <!-- Callout badge 1 -->
+  <circle cx="394" cy="24" r="10" fill="#7B84FF"/>
+  <text x="394" y="28" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#141729">1</text>
+</svg>

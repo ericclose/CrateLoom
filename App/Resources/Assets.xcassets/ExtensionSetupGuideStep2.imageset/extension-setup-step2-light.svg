@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="220" viewBox="0 0 420 220" fill="none">
+  <defs>
+    <linearGradient id="bgLight2" x1="0" y1="0" x2="420" y2="220" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F6F7FC"/>
+      <stop offset="100%" stop-color="#EEF0FA"/>
+    </linearGradient>
+    <linearGradient id="brandGrad2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6B74F5"/>
+      <stop offset="100%" stop-color="#4A52D8"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Outer canvas -->
+  <rect x="0.5" y="0.5" width="419" height="219" rx="14" fill="url(#bgLight2)" stroke="#D9DDF0"/>
+
+  <!-- Modal sheet container -->
+  <rect x="26" y="16" width="368" height="188" rx="12" fill="#FFFFFF" stroke="#D8DCF0"/>
+
+  <!-- Sheet header -->
+  <rect x="42" y="30" width="28" height="28" rx="7" fill="url(#brandGrad2)"/>
+  <path d="M49 41 L56 37 L63 41 L63 49 L56 53 L49 49 Z" fill="#FFFFFF" fill-opacity="0.94"/>
+  <path d="M49 41 L56 45 L63 41" stroke="#4A52D8" stroke-width="1.3" stroke-linecap="round"/>
+  <line x1="56" y1="45" x2="56" y2="53" stroke="#4A52D8" stroke-width="1.3"/>
+
+  <text x="80" y="42" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#181B2C">CrateLoom</text>
+  <text x="80" y="55" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="10" fill="#6B7088">2 extensions installed — enable both switches</text>
+
+  <!-- Extensions toggle group card -->
+  <rect x="42" y="70" width="336" height="88" rx="10" fill="#F8F9FE" stroke="#E2E5F3"/>
+
+  <!-- Row 1: File Provider -->
+  <text x="56" y="92" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#181B2C">File Provider</text>
+  <text x="56" y="105" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="9.5" fill="#6B7088">Finder right-click menu &amp; quick compression</text>
+  <!-- Toggle ON -->
+  <rect x="330" y="83" width="34" height="20" rx="10" fill="#5661EB"/>
+  <circle cx="354" cy="93" r="8" fill="#FFFFFF"/>
+
+  <line x1="56" y1="114" x2="364" y2="114" stroke="#E5E8F5"/>
+
+  <!-- Row 2: Quick Look -->
+  <text x="56" y="135" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#181B2C">Quick Look</text>
+  <text x="56" y="148" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="9.5" fill="#6B7088">Spacebar Archive preview directly in Finder</text>
+  <!-- Toggle ON -->
+  <rect x="330" y="126" width="34" height="20" rx="10" fill="#5661EB"/>
+  <circle cx="354" cy="136" r="8" fill="#FFFFFF"/>
+
+  <!-- Footer Done button -->
+  <rect x="322" y="170" width="56" height="22" rx="6" fill="url(#brandGrad2)"/>
+  <text x="350" y="184.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#FFFFFF">Done</text>
+
+  <!-- Callout badge 2 -->
+  <circle cx="394" cy="24" r="10" fill="#5661EB"/>
+  <text x="394" y="28" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#FFFFFF">2</text>
+</svg>

@@ -35,4 +35,7 @@ enum AccessibilityID {
     static let settingsAppearanceDark = "SettingsAppearanceDark"
     static let settingsAppearanceAutomatic = "SettingsAppearanceAutomatic"
     static let clearPreviewCacheButton = "ClearPreviewCacheButton"
+    static let extensionSetupGuideView = "ExtensionSetupGuideView"
+    static let extensionSetupGuideOpenSettingsButton = "ExtensionSetupGuideOpenSettingsButton"
+    static let extensionSetupGuideDoneButton = "ExtensionSetupGuideDoneButton"
 }
