@@ -79,18 +79,9 @@ struct ArchiveBrowserView: View {
                 viewModel: viewModel,
                 localItems: cachedLocalItems,
                 selectedLocalItems: selectedLocalItems,
-                selectedArchiveEntries: selectedArchiveEntries,
-                onCompress: { presentCompressionSheet(for: $0) },
-                onExtractLocal: { urls, promptForDestination, strategy in
-                    ExtractionWindowController.shared.present(
-                        archiveURLs: urls,
-                        promptForDestination: promptForDestination,
-                        strategy: strategy
-                    )
-                },
-                onClearArchiveSearch: { searchText = "" }
+                selectedArchiveEntries: selectedArchiveEntries
             )
-            .inspectorColumnWidth(min: 240, ideal: 276, max: 340)
+            .inspectorColumnWidth(min: 248, ideal: 280, max: 340)
         }
         .navigationTitle(viewModel.navigationTitle)
         .searchable(

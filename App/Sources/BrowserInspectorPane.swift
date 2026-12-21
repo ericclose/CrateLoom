@@ -4,30 +4,72 @@ import os
 import QuickLookThumbnailing
 import SwiftUI
 
-/// Collapsible right-hand Inspector Pane (`⌥⌘I`) displaying native thumbnails or cached system icons,
-/// modern metadata cards, and one-click actions for local items and Archive Entries.
+/// Collapsible right-hand Inspector Pane (`⌥⌘I`) displaying a calm, single-card detail panel
+/// resting on a softly tinted trailing surface, with custom format badges or thumbnails,
+/// capability pills, a divider-separated key-value metadata table, and specialized secondary actions.
 struct BrowserInspectorPane: View {
     @Bindable var viewModel: ArchiveBrowserViewModel
     let localItems: [LocalFileItem]
     let selectedLocalItems: [LocalFileItem]
     let selectedArchiveEntries: [ArchiveEntry]
-    let onCompress: ([URL]) -> Void
-    let onExtractLocal: ([URL], Bool, ExtractionStrategy) -> Void
-    let onClearArchiveSearch: () -> Void
+
+    private var headerTitle: LocalizedStringKey {
+        if viewModel.contents != nil {
+            if selectedArchiveEntries.isEmpty {
+                return "Archive Details"
+            } else if selectedArchiveEntries.count == 1 {
+                return "Item Details"
+            } else {
+                return "Selection Details"
+            }
+        } else {
+            if selectedLocalItems.isEmpty {
+                return "Folder Details"
+            } else if selectedLocalItems.count == 1 {
+                return "Item Details"
+            } else {
+                return "Selection Details"
+            }
+        }
+    }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
-                if let contents = viewModel.contents {
-                    archiveInspectorContent(contents: contents)
-                } else {
-                    localInspectorContent
+        VStack(alignment: .leading, spacing: 0) {
+            Text(headerTitle)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 16)
+                .padding(.top, 14)
+                .padding(.bottom, 10)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    if let contents = viewModel.contents {
+                        archiveInspectorContent(contents: contents)
+                    } else {
+                        localInspectorContent
+                    }
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 20)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: CrateLoomTheme.cornerRadiusSheetCard, style: .continuous)
+                    .fill(CrateLoomTheme.cardBackground)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: CrateLoomTheme.cornerRadiusSheetCard, style: .continuous)
+                    .strokeBorder(CrateLoomTheme.cardBorder, lineWidth: 0.75)
+            )
+            .shadow(color: CrateLoomTheme.cardShadowColor, radius: 6, x: 0, y: 2)
+            .padding(.horizontal, 10)
+            .padding(.bottom, 10)
         }
-        .background(CrateLoomTheme.canvasBackground)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(CrateLoomTheme.tintedSidebarSurface)
+        .accessibilityIdentifier(AccessibilityID.inspectorPane)
     }
 
     // MARK: - Local Mode Inspector
@@ -49,160 +91,91 @@ struct BrowserInspectorPane: View {
         let totalSize = localItems.reduce(UInt64(0)) { $0 + ($1.fileSize ?? 0) }
         let folderURL = viewModel.navigator.location.localDirectoryURL ?? viewModel.navigator.homeDirectory
 
-        return VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
-            inspectorPreviewCard(
-                title: folderURL.lastPathComponent.isEmpty ? "/" : folderURL.lastPathComponent,
-                subtitle: String(localized: "No Selection")
-            ) {
-                Image(systemName: "folder.fill")
-                    .font(.system(size: 40))
-                    .foregroundStyle(CrateLoomTheme.brandPrimary)
-                    .accessibilityHidden(true)
+        return VStack(alignment: .leading, spacing: 18) {
+            heroVisualContainer {
+                SystemFileIconView(
+                    image: NSWorkspace.shared.icon(for: .folder),
+                    isArchive: false,
+                    size: 72
+                )
             }
 
-            ModernCard(title: "Details", systemImage: "info.circle") {
-                VStack(alignment: .leading, spacing: 8) {
-                    inspectorRow("Items", value: "\(localItems.count)", monospaced: true)
-                    Divider()
-                    inspectorRow("Folders", value: "\(folderCount)", monospaced: true)
-                    Divider()
-                    inspectorRow("Archives", value: "\(archiveCount)", monospaced: true)
-                    Divider()
-                    inspectorRow("Total Size", value: AppFormatters.formatBytes(totalSize), monospaced: true)
-                }
+            inspectorHeaderBlock(
+                title: folderURL.lastPathComponent.isEmpty ? "/" : folderURL.lastPathComponent,
+                subtitle: String(localized: "Local Folder")
+            )
+
+            inspectorMetadataTable {
+                InspectorMetadataRow(label: "Items", value: "\(localItems.count)", monospaced: true)
+                inspectorDivider
+                InspectorMetadataRow(label: "Folders", value: "\(folderCount)", monospaced: true)
+                inspectorDivider
+                InspectorMetadataRow(label: "Archives", value: "\(archiveCount)", monospaced: true)
+                inspectorDivider
+                InspectorMetadataRow(label: "Total Size", value: AppFormatters.formatBytes(totalSize), monospaced: true)
             }
         }
     }
 
     private func localSingleItemView(_ item: LocalFileItem) -> some View {
-        VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
-            inspectorPreviewCard(
-                title: item.name,
-                subtitle: item.kindDescription,
-                badge: item.archiveFormat?.rawValue.uppercased()
-            ) {
-                LocalThumbnailView(item: item)
-            }
-
-            ModernCard(title: "Details", systemImage: "info.circle") {
-                VStack(alignment: .leading, spacing: 8) {
-                    inspectorRow("Kind", value: item.kindDescription)
-                    Divider()
-                    inspectorRow(
-                        "Size",
-                        value: item.fileSize.map { AppFormatters.formatBytes($0) } ?? "—",
-                        monospaced: true
-                    )
-                    Divider()
-                    InspectorMetadataRow(
-                        label: "Modified",
-                        value: MetadataFormatters.modifiedDateText(item.modifiedDate),
-                        monospaced: true
-                    )
-                    if let format = item.archiveFormat {
-                        Divider()
-                        HStack {
-                            Text("Archive Mode")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Spacer(minLength: 6)
-                            ArchiveModeBadge(isEditable: format.isEditable, compact: true)
-                        }
-                        .accessibilityElement(children: .combine)
-                    }
-                    Divider()
-                    inspectorPathRow(item.url.path)
+        VStack(alignment: .leading, spacing: 18) {
+            heroVisualContainer {
+                if let format = item.archiveFormat {
+                    ArchiveFormatBadgeIcon(format: format, size: 84)
+                } else {
+                    LocalThumbnailView(item: item)
                 }
             }
 
-            ModernCard(title: "Actions", systemImage: "bolt") {
-                VStack(spacing: 8) {
-                    if item.isArchive {
-                        Button {
-                            Task { await viewModel.openArchive(at: item.url) }
-                        } label: {
-                            Label("Open Archive", systemImage: "archivebox")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(BrandPrimaryButtonStyle())
+            inspectorHeaderBlock(
+                title: item.name,
+                subtitle: item.archiveFormat.map(Self.formatSubtitle) ?? item.kindDescription
+            ) {
+                if let format = item.archiveFormat {
+                    StatusPillBadge(
+                        format.isEditable ? String(localized: "Editable") : String(localized: "Read-Only"),
+                        systemImage: format.isEditable ? nil : "lock.fill",
+                        color: format.isEditable ? CrateLoomTheme.brandPrimary : .orange
+                    )
+                }
+            }
 
-                        HStack(spacing: 8) {
-                            Button {
-                                onExtractLocal([item.url], false, .smart)
-                            } label: {
-                                Label("Extract Here", systemImage: "shippingbox.and.arrow.backward")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            Button {
-                                onExtractLocal([item.url], true, .smart)
-                            } label: {
-                                Label("Extract to…", systemImage: "folder")
-                                    .frame(maxWidth: .infinity)
-                            }
-                        }
-                        .controlSize(.small)
+            inspectorMetadataTable {
+                InspectorMetadataRow(label: "Kind", value: item.kindDescription)
+                inspectorDivider
+                InspectorMetadataRow(
+                    label: "Size",
+                    value: item.fileSize.map { AppFormatters.formatBytes($0) } ?? "—",
+                    monospaced: true
+                )
+                inspectorDivider
+                InspectorMetadataRow(
+                    label: "Modified",
+                    value: MetadataFormatters.modifiedDateText(item.modifiedDate),
+                    monospaced: true
+                )
+                inspectorDivider
+                inspectorPathRow(item.url.path)
+            }
 
-                        HStack(spacing: 8) {
-                            Button {
-                                IntegrityTestWindowController.shared.present(archiveURLs: [item.url])
-                            } label: {
-                                Label("Test", systemImage: "checklist.checked")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            Button {
-                                ChecksumWindowController.shared.present(urls: [item.url], algorithm: .all)
-                            } label: {
-                                Label("Checksum", systemImage: "number")
-                                    .frame(maxWidth: .infinity)
-                            }
-                        }
-                        .controlSize(.small)
-                    } else {
-                        if item.isDirectory {
-                            Button {
-                                Task { await viewModel.openLocalDirectory(item.url) }
-                            } label: {
-                                Label("Open Folder", systemImage: "folder")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(BrandPrimaryButtonStyle())
-                        } else {
-                            Button {
-                                viewModel.previewURL = item.url
-                            } label: {
-                                Label("Quick Look", systemImage: "eye")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(BrandPrimaryButtonStyle())
-                        }
-
-                        HStack(spacing: 8) {
-                            Button {
-                                onCompress([item.url])
-                            } label: {
-                                Label("Compress…", systemImage: "archivebox.fill")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            if item.isRegularFile {
-                                Button {
-                                    ChecksumWindowController.shared.present(urls: [item.url], algorithm: .all)
-                                } label: {
-                                    Label("Checksum", systemImage: "number")
-                                        .frame(maxWidth: .infinity)
-                                }
-                            }
-                        }
-                        .controlSize(.small)
-                    }
-
+            inspectorSecondaryActions {
+                if item.isRegularFile || item.isArchive {
                     Button {
-                        NSWorkspace.shared.activateFileViewerSelecting([item.url])
+                        ChecksumWindowController.shared.present(urls: [item.url], algorithm: .all)
                     } label: {
-                        Label("Reveal in Finder", systemImage: "folder")
+                        Label("Checksum", systemImage: "number")
                             .frame(maxWidth: .infinity)
                     }
-                    .controlSize(.small)
+                    .buttonStyle(CapsuleSecondaryButtonStyle())
                 }
+
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([item.url])
+                } label: {
+                    Label("Reveal in Finder", systemImage: "folder")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(CapsuleSecondaryButtonStyle())
             }
         }
     }
@@ -211,79 +184,50 @@ struct BrowserInspectorPane: View {
         let totalSize = items.reduce(UInt64(0)) { $0 + ($1.fileSize ?? 0) }
         let folderCount = items.filter(\.isDirectory).count
         let archiveCount = items.filter(\.isArchive).count
-        let allArchives = archiveCount == items.count
         let regularFiles = items.filter(\.isRegularFile)
 
-        return VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
-            inspectorPreviewCard(
-                title: String(localized: "\(items.count) items selected"),
-                subtitle: AppFormatters.formatBytes(totalSize)
-            ) {
+        return VStack(alignment: .leading, spacing: 18) {
+            heroVisualContainer {
                 Image(systemName: "doc.on.doc.fill")
-                    .font(.system(size: 38))
+                    .font(.system(size: 48, weight: .medium))
                     .foregroundStyle(CrateLoomTheme.brandPrimary)
                     .accessibilityHidden(true)
             }
 
-            ModernCard(title: "Details", systemImage: "info.circle") {
-                VStack(alignment: .leading, spacing: 8) {
-                    inspectorRow("Total Size", value: AppFormatters.formatBytes(totalSize), monospaced: true)
-                    Divider()
-                    inspectorRow("Folders", value: "\(folderCount)", monospaced: true)
-                    Divider()
-                    inspectorRow("Archives", value: "\(archiveCount)", monospaced: true)
-                }
+            inspectorHeaderBlock(
+                title: String(localized: "\(items.count) items selected"),
+                subtitle: AppFormatters.formatBytes(totalSize)
+            )
+
+            inspectorMetadataTable {
+                InspectorMetadataRow(label: "Total Size", value: AppFormatters.formatBytes(totalSize), monospaced: true)
+                inspectorDivider
+                InspectorMetadataRow(label: "Folders", value: "\(folderCount)", monospaced: true)
+                inspectorDivider
+                InspectorMetadataRow(label: "Archives", value: "\(archiveCount)", monospaced: true)
             }
 
-            ModernCard(title: "Actions", systemImage: "bolt") {
-                VStack(spacing: 8) {
+            inspectorSecondaryActions {
+                if !regularFiles.isEmpty {
                     Button {
-                        onCompress(items.map(\.url))
+                        ChecksumWindowController.shared.present(
+                            urls: regularFiles.map(\.url),
+                            algorithm: .all
+                        )
                     } label: {
-                        Label("Compress…", systemImage: "archivebox.fill")
+                        Label("Checksum", systemImage: "number")
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(BrandPrimaryButtonStyle())
-
-                    if allArchives {
-                        HStack(spacing: 8) {
-                            Button {
-                                onExtractLocal(items.map(\.url), false, .smart)
-                            } label: {
-                                Label("Extract Here", systemImage: "shippingbox.and.arrow.backward")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            Button {
-                                IntegrityTestWindowController.shared.present(archiveURLs: items.map(\.url))
-                            } label: {
-                                Label("Test", systemImage: "checklist.checked")
-                                    .frame(maxWidth: .infinity)
-                            }
-                        }
-                        .controlSize(.small)
-                    }
-
-                    HStack(spacing: 8) {
-                        if !regularFiles.isEmpty {
-                            Button {
-                                ChecksumWindowController.shared.present(
-                                    urls: regularFiles.map(\.url),
-                                    algorithm: .all
-                                )
-                            } label: {
-                                Label("Checksum", systemImage: "number")
-                                    .frame(maxWidth: .infinity)
-                            }
-                        }
-                        Button {
-                            NSWorkspace.shared.activateFileViewerSelecting(items.map(\.url))
-                        } label: {
-                            Label("Reveal in Finder", systemImage: "folder")
-                                .frame(maxWidth: .infinity)
-                        }
-                    }
-                    .controlSize(.small)
+                    .buttonStyle(CapsuleSecondaryButtonStyle())
                 }
+
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting(items.map(\.url))
+                } label: {
+                    Label("Reveal in Finder", systemImage: "folder")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(CapsuleSecondaryButtonStyle())
             }
         }
     }
@@ -293,7 +237,7 @@ struct BrowserInspectorPane: View {
     @ViewBuilder
     private func archiveInspectorContent(contents: ArchiveContents) -> some View {
         if selectedArchiveEntries.isEmpty {
-            archiveEmptySelectionView(contents: contents)
+            archiveOverviewView(contents: contents)
         } else if selectedArchiveEntries.count == 1, let entry = selectedArchiveEntries.first {
             archiveSingleEntryView(entry, contents: contents)
         } else {
@@ -301,49 +245,94 @@ struct BrowserInspectorPane: View {
         }
     }
 
-    private func archiveEmptySelectionView(contents: ArchiveContents) -> some View {
+    private func archiveOverviewView(contents: ArchiveContents) -> some View {
         let stats = viewModel.overallStatistics ?? contents.overallStatistics()
+        let archiveFileSize = viewModel.archiveFileSize
+        let modifiedDate = (try? contents.url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
 
-        return VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
-            inspectorPreviewCard(
-                title: contents.url.lastPathComponent,
-                subtitle: String(localized: "No Selection"),
-                badge: contents.format.rawValue.uppercased()
-            ) {
-                SystemFileIconView(
-                    image: SystemFileIconCache.shared.icon(forFileURL: contents.url),
-                    isArchive: false,
-                    size: 56
-                )
+        return VStack(alignment: .leading, spacing: 18) {
+            heroVisualContainer {
+                ArchiveFormatBadgeIcon(format: contents.format, size: 84)
             }
 
-            ArchiveStatisticsMetadataCard(statistics: stats, includeRatio: true)
+            inspectorHeaderBlock(
+                title: contents.url.lastPathComponent,
+                subtitle: Self.formatSubtitle(for: contents.format)
+            ) {
+                StatusPillBadge(
+                    contents.isEditable ? String(localized: "Editable") : String(localized: "Read-Only"),
+                    systemImage: contents.isEditable ? nil : "lock.fill",
+                    color: contents.isEditable ? CrateLoomTheme.brandPrimary : .orange
+                )
 
-            ModernCard(title: "Actions", systemImage: "bolt") {
-                VStack(spacing: 8) {
-                    Button {
-                        viewModel.presentExtractAllPanel()
-                    } label: {
-                        Label("Extract All", systemImage: "shippingbox.and.arrow.backward")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(BrandPrimaryButtonStyle())
-                    .disabled(viewModel.isBusy)
-
-                    Button {
-                        viewModel.testCurrentArchive()
-                    } label: {
-                        Label("Test Integrity", systemImage: "checklist.checked")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .controlSize(.small)
-                    .disabled(viewModel.isBusy)
+                if contents.hasEncryptedEntries {
+                    StatusPillBadge(
+                        viewModel.isSessionUnlocked
+                            ? String(localized: "Unlocked")
+                            : String(localized: "Encrypted"),
+                        systemImage: viewModel.isSessionUnlocked ? "lock.open.fill" : "lock.fill",
+                        color: viewModel.isSessionUnlocked ? .green : .orange
+                    )
                 }
+            }
+
+            inspectorMetadataTable {
+                InspectorMetadataRow(
+                    label: "Size",
+                    value: archiveFileSize.map { AppFormatters.formatBytes($0) }
+                        ?? stats.compressedSize.map { AppFormatters.formatBytes($0) }
+                        ?? "—",
+                    monospaced: true
+                )
+                inspectorDivider
+                InspectorMetadataRow(
+                    label: "Original Size",
+                    value: AppFormatters.formatBytes(stats.uncompressedSize),
+                    monospaced: true
+                )
+                if let ratio = stats.compressionRatioPercentage {
+                    inspectorDivider
+                    InspectorMetadataRow(label: "Ratio", value: "\(ratio)%", monospaced: true)
+                }
+                inspectorDivider
+                InspectorMetadataRow(
+                    label: "Entries",
+                    value: "\(stats.totalEntryCount) (\(stats.fileCount) / \(stats.folderCount))",
+                    monospaced: true
+                )
+                inspectorDivider
+                InspectorMetadataRow(
+                    label: "Encryption",
+                    value: contents.hasEncryptedEntries
+                        ? (viewModel.isSessionUnlocked ? String(localized: "Yes (Unlocked)") : String(localized: "Yes"))
+                        : String(localized: "No")
+                )
+                if let modifiedDate {
+                    inspectorDivider
+                    InspectorMetadataRow(
+                        label: "Modified",
+                        value: MetadataFormatters.modifiedDateText(modifiedDate),
+                        monospaced: true
+                    )
+                }
+            }
+
+            inspectorSecondaryActions {
+                Button {
+                    ChecksumWindowController.shared.present(urls: [contents.url], algorithm: .all)
+                } label: {
+                    Label("Checksum", systemImage: "number")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(CapsuleSecondaryButtonStyle())
             }
         }
     }
 
     private func archiveSingleEntryView(_ entry: ArchiveEntry, contents: ArchiveContents) -> some View {
+        let nestedFormat = entry.isNestedArchive
+            ? ArchiveFormat.detect(from: URL(fileURLWithPath: entry.name))
+            : nil
         let ratioText: String? = entry.isDirectory
             ? nil
             : MetadataFormatters.ratioPercentage(
@@ -351,119 +340,76 @@ struct BrowserInspectorPane: View {
                 uncompressed: entry.uncompressedSize
             ).map { "\($0)%" }
 
-        return VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
-            inspectorPreviewCard(
-                title: entry.name,
-                subtitle: entry.isDirectory
-                    ? String(localized: "Folder")
-                    : AppFormatters.formatBytes(entry.uncompressedSize),
-                badge: entry.isNestedArchive ? ArchiveFormat.detect(from: URL(fileURLWithPath: entry.name))?.rawValue.uppercased() : nil
-            ) {
-                // High-resolution cached system icon — zero speculative background decompression.
-                SystemFileIconView(
-                    image: SystemFileIconCache.shared.icon(for: entry),
-                    isArchive: entry.isNestedArchive,
-                    size: 64
-                )
-            }
-
-            ModernCard(title: "Details", systemImage: "info.circle") {
-                VStack(alignment: .leading, spacing: 8) {
-                    inspectorRow(
-                        "Size",
-                        value: entry.isDirectory ? "—" : AppFormatters.formatBytes(entry.uncompressedSize),
-                        monospaced: true
+        return VStack(alignment: .leading, spacing: 18) {
+            heroVisualContainer {
+                if let nestedFormat {
+                    ArchiveFormatBadgeIcon(format: nestedFormat, size: 84)
+                } else {
+                    // Cached system icon — zero speculative background decompression.
+                    SystemFileIconView(
+                        image: SystemFileIconCache.shared.icon(for: entry),
+                        isArchive: false,
+                        size: 72
                     )
-                    Divider()
-                    inspectorRow(
-                        "Compressed",
-                        value: entry.isDirectory ? "—" : (entry.compressedSize.map { AppFormatters.formatBytes($0) } ?? "—"),
-                        monospaced: true
-                    )
-                    if let ratioText {
-                        Divider()
-                        inspectorRow("Ratio", value: ratioText, monospaced: true)
-                    }
-                    Divider()
-                    inspectorRow(
-                        "Modified",
-                        value: MetadataFormatters.modifiedDateText(entry.modifiedDate),
-                        monospaced: true
-                    )
-                    Divider()
-                    HStack {
-                        Text("Encryption")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Spacer(minLength: 6)
-                        EncryptionStatusBadge(isEncrypted: entry.isEncrypted)
-                    }
-                    .accessibilityElement(children: .combine)
-                    Divider()
-                    inspectorPathRow(entry.path)
                 }
             }
 
-            ModernCard(title: "Actions", systemImage: "bolt") {
-                VStack(spacing: 8) {
-                    if entry.isDirectory {
-                        Button {
-                            onClearArchiveSearch()
-                            viewModel.navigateToArchiveDirectory(entry.path)
-                        } label: {
-                            Label("Open Folder", systemImage: "folder")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(BrandPrimaryButtonStyle())
-                    } else if entry.isNestedArchive {
-                        Button {
-                            onClearArchiveSearch()
-                            Task { await viewModel.openNestedArchive(entry) }
-                        } label: {
-                            Label("Open Nested Archive", systemImage: "archivebox")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(BrandPrimaryButtonStyle())
-                        .disabled(viewModel.isBusy)
+            inspectorHeaderBlock(
+                title: entry.name,
+                subtitle: entry.isDirectory
+                    ? String(localized: "Folder")
+                    : (nestedFormat.map(Self.formatSubtitle) ?? Self.entryKindSubtitle(for: entry))
+            ) {
+                if entry.isEncrypted {
+                    StatusPillBadge(
+                        String(localized: "Encrypted"),
+                        systemImage: "lock.fill",
+                        color: .orange
+                    )
+                }
+            }
 
-                        Button {
-                            Task { await viewModel.previewEntry(entry) }
-                        } label: {
-                            Label("Quick Look", systemImage: "eye")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .controlSize(.small)
-                        .disabled(viewModel.isBusy)
-                    } else {
-                        Button {
-                            Task { await viewModel.previewEntry(entry) }
-                        } label: {
-                            Label("Quick Look", systemImage: "eye")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(BrandPrimaryButtonStyle())
-                        .disabled(viewModel.isBusy)
-                    }
+            inspectorMetadataTable {
+                InspectorMetadataRow(
+                    label: "Original Size",
+                    value: entry.isDirectory ? "—" : AppFormatters.formatBytes(entry.uncompressedSize),
+                    monospaced: true
+                )
+                inspectorDivider
+                InspectorMetadataRow(
+                    label: "Compressed",
+                    value: entry.isDirectory ? "—" : (entry.compressedSize.map { AppFormatters.formatBytes($0) } ?? "—"),
+                    monospaced: true
+                )
+                if let ratioText {
+                    inspectorDivider
+                    InspectorMetadataRow(label: "Ratio", value: ratioText, monospaced: true)
+                }
+                inspectorDivider
+                InspectorMetadataRow(
+                    label: "Encryption",
+                    value: entry.isEncrypted ? String(localized: "Yes") : String(localized: "No")
+                )
+                inspectorDivider
+                InspectorMetadataRow(
+                    label: "Modified",
+                    value: MetadataFormatters.modifiedDateText(entry.modifiedDate),
+                    monospaced: true
+                )
+                inspectorDivider
+                inspectorPathRow(entry.path)
+            }
 
+            if contents.isEditable && !entry.isDirectory {
+                inspectorSecondaryActions {
                     Button {
-                        viewModel.presentExtractSelectedPanel(entryIDs: [entry.id])
+                        Task { await viewModel.openEntryForEditing(entry) }
                     } label: {
-                        Label("Extract…", systemImage: "square.and.arrow.up")
+                        Label("Edit in Default App", systemImage: "pencil")
                             .frame(maxWidth: .infinity)
                     }
-                    .controlSize(.small)
+                    .buttonStyle(CapsuleSecondaryButtonStyle())
                     .disabled(viewModel.isBusy)
-
-                    if contents.isEditable && !entry.isDirectory {
-                        Button {
-                            Task { await viewModel.openEntryForEditing(entry) }
-                        } label: {
-                            Label("Edit in Default App", systemImage: "pencil")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .controlSize(.small)
-                        .disabled(viewModel.isBusy)
-                    }
                 }
             }
         }
@@ -472,72 +418,96 @@ struct BrowserInspectorPane: View {
     private func archiveMultiSelectionView(_ entries: [ArchiveEntry], contents: ArchiveContents) -> some View {
         let stats = contents.selectionStatistics(for: Set(entries.map(\.id)))
 
-        return VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
-            inspectorPreviewCard(
-                title: String(localized: "\(entries.count) Entries selected"),
-                subtitle: AppFormatters.formatBytes(stats.uncompressedSize)
-            ) {
+        return VStack(alignment: .leading, spacing: 18) {
+            heroVisualContainer {
                 Image(systemName: "doc.on.doc.fill")
-                    .font(.system(size: 38))
+                    .font(.system(size: 48, weight: .medium))
                     .foregroundStyle(CrateLoomTheme.brandPrimary)
                     .accessibilityHidden(true)
             }
 
-            ArchiveStatisticsMetadataCard(statistics: stats, includeRatio: false)
+            inspectorHeaderBlock(
+                title: String(localized: "\(entries.count) Entries selected"),
+                subtitle: AppFormatters.formatBytes(stats.uncompressedSize)
+            )
 
-            ModernCard(title: "Actions", systemImage: "bolt") {
-                Button {
-                    viewModel.presentExtractSelectedPanel(entryIDs: Set(entries.map(\.id)))
-                } label: {
-                    Label("Extract Selected", systemImage: "square.and.arrow.up")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(BrandPrimaryButtonStyle())
-                .disabled(viewModel.isBusy)
+            inspectorMetadataTable {
+                InspectorMetadataRow(label: "Files", value: "\(stats.fileCount)", monospaced: true)
+                inspectorDivider
+                InspectorMetadataRow(label: "Folders", value: "\(stats.folderCount)", monospaced: true)
+                inspectorDivider
+                InspectorMetadataRow(
+                    label: "Original Size",
+                    value: AppFormatters.formatBytes(stats.uncompressedSize),
+                    monospaced: true
+                )
+                inspectorDivider
+                InspectorMetadataRow(
+                    label: "Compressed Size",
+                    value: stats.compressedSize.map { AppFormatters.formatBytes($0) } ?? "—",
+                    monospaced: true
+                )
             }
         }
     }
 
-    // MARK: - Shared Inspector Subviews
+    // MARK: - Single-Card Building Blocks
 
-    private func inspectorPreviewCard<Visual: View>(
+    private func heroVisualContainer<Visual: View>(@ViewBuilder visual: () -> Visual) -> some View {
+        HStack {
+            Spacer(minLength: 0)
+            visual()
+            Spacer(minLength: 0)
+        }
+        .frame(minHeight: 108)
+        .padding(.top, 4)
+    }
+
+    private func inspectorHeaderBlock<Pills: View>(
         title: String,
         subtitle: String,
-        badge: String? = nil,
-        @ViewBuilder visual: () -> Visual
+        @ViewBuilder pills: () -> Pills = { EmptyView() }
     ) -> some View {
-        ModernCard {
-            VStack(spacing: 10) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(CrateLoomTheme.subtleSurface)
-                        .frame(height: 120)
-                    visual()
-                }
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.headline)
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+                .truncationMode(.middle)
 
-                VStack(spacing: 4) {
-                    Text(title)
-                        .font(.subheadline.weight(.semibold))
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .truncationMode(.middle)
-                    HStack(spacing: 6) {
-                        Text(subtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                        if let badge {
-                            StatusPillBadge(badge, color: CrateLoomTheme.brandPrimary, isMonospaced: true)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity)
+            Text(subtitle)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+
+            HStack(spacing: 6) {
+                pills()
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func inspectorRow(_ label: LocalizedStringKey, value: String, monospaced: Bool = false) -> some View {
-        InspectorMetadataRow(label: label, value: value, monospaced: monospaced)
+    private func inspectorMetadataTable<Rows: View>(@ViewBuilder rows: () -> Rows) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            rows()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var inspectorDivider: some View {
+        Rectangle()
+            .fill(CrateLoomTheme.dividerHairline)
+            .frame(height: 0.75)
+    }
+
+    private func inspectorSecondaryActions<Actions: View>(@ViewBuilder actions: () -> Actions) -> some View {
+        VStack(spacing: 8) {
+            inspectorDivider
+                .padding(.bottom, 4)
+            actions()
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private func inspectorPathRow(_ path: String) -> some View {
@@ -564,6 +534,29 @@ struct BrowserInspectorPane: View {
                 .lineLimit(3)
                 .truncationMode(.middle)
         }
+    }
+
+    private static func formatSubtitle(for format: ArchiveFormat) -> String {
+        switch format {
+        case .zip: return String(localized: "ZIP Archive")
+        case .sevenZip: return String(localized: "7-Zip Archive")
+        case .tar: return String(localized: "TAR Archive")
+        case .tarGz: return String(localized: "TAR.GZ Archive")
+        case .tarBz2: return String(localized: "TAR.BZ2 Archive")
+        case .tarXz: return String(localized: "TAR.XZ Archive")
+        case .tarZst: return String(localized: "TAR.ZST Archive")
+        case .rar: return String(localized: "RAR Archive")
+        case .dmg: return String(localized: "Disk Image (DMG)")
+        case .iso: return String(localized: "ISO Disc Image")
+        case .splitVolume: return String(localized: "Split Volume Archive")
+        default: return String(localized: "\(format.rawValue.uppercased()) Archive")
+        }
+    }
+
+    private static func entryKindSubtitle(for entry: ArchiveEntry) -> String {
+        let ext = (entry.name as NSString).pathExtension
+        guard !ext.isEmpty else { return String(localized: "Document") }
+        return String(localized: "\(ext.uppercased()) File")
     }
 }
 
@@ -626,12 +619,12 @@ private struct LocalThumbnailView: View {
                     .resizable()
                     .interpolation(.high)
                     .aspectRatio(contentMode: .fit)
-                    .frame(maxWidth: 160, maxHeight: 104)
-                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .shadow(color: Color.black.opacity(0.10), radius: 4, x: 0, y: 2)
+                    .frame(maxWidth: 210, maxHeight: 132)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .shadow(color: Color.black.opacity(0.12), radius: 8, x: 0, y: 3)
                     .accessibilityHidden(true)
             } else {
-                LocalSystemFileIconView(item: item, size: 64)
+                LocalSystemFileIconView(item: item, size: 72)
             }
         }
         .task(id: item.url) {
@@ -640,7 +633,7 @@ private struct LocalThumbnailView: View {
             let scale = max(1.0, displayScale)
             let request = QLThumbnailGenerator.Request(
                 fileAt: item.url,
-                size: CGSize(width: 200, height: 140),
+                size: CGSize(width: 240, height: 160),
                 scale: scale,
                 representationTypes: .thumbnail
             )

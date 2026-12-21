@@ -195,31 +195,3 @@ struct InspectorMetadataRow: View {
         .accessibilityElement(children: .combine)
     }
 }
-
-/// Reusable statistics metadata card for Archive-level and multi-Entry selections in the Inspector Pane.
-struct ArchiveStatisticsMetadataCard: View {
-    let statistics: ArchiveStatistics
-    var includeRatio: Bool = false
-
-    var body: some View {
-        ModernCard(title: "Details", systemImage: "info.circle") {
-            VStack(alignment: .leading, spacing: 8) {
-                InspectorMetadataRow(label: "Files", value: "\(statistics.fileCount)", monospaced: true)
-                Divider()
-                InspectorMetadataRow(label: "Folders", value: "\(statistics.folderCount)", monospaced: true)
-                Divider()
-                InspectorMetadataRow(label: "Original Size", value: AppFormatters.formatBytes(statistics.uncompressedSize), monospaced: true)
-                Divider()
-                InspectorMetadataRow(
-                    label: "Compressed Size",
-                    value: statistics.compressedSize.map { AppFormatters.formatBytes($0) } ?? "—",
-                    monospaced: true
-                )
-                if includeRatio, let ratio = statistics.compressionRatioPercentage {
-                    Divider()
-                    InspectorMetadataRow(label: "Ratio", value: "\(ratio)%", monospaced: true)
-                }
-            }
-        }
-    }
-}
