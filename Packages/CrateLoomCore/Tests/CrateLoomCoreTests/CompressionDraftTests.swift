@@ -25,11 +25,15 @@ struct CompressionDraftTests {
         draft.confirmPassword = "secret"
         draft.splitPreset = .mb500
 
-        // Switching to tar.gz clears encryption and split preset
+        // Pre-create report.tar.gz so switching to .tarGz recomputes a collision-safe unique name
+        try Data("existing".utf8).write(to: dir.appendingPathComponent("report.tar.gz"))
+
+        // Switching to tar.gz clears encryption and split preset and avoids filename collision
         draft.request.format = .tarGz
         #expect(!draft.isEncryptionEnabled)
         #expect(draft.splitPreset == .off)
         #expect(draft.resolvedSplitVolumeSize == nil)
+        #expect(draft.request.archiveName == "report (2)")
         #expect(draft.canStart)
 
         // Switching to a single-file stream (.gz) preserves full filename in default base name
@@ -41,6 +45,15 @@ struct CompressionDraftTests {
         draft.updateArchiveName("custom-name")
         draft.request.format = .zip
         #expect(draft.request.archiveName == "custom-name")
+
+        // Single-source draft with empty archiveName is rejected even if isSeparateArchivesMode is toggled on
+        draft.isSeparateArchivesMode = true
+        draft.updateArchiveName("   ")
+        #expect(!draft.isEffectiveSeparateArchivesMode)
+        #expect(!draft.canStart)
+        #expect(throws: CompressionDraftError.emptyArchiveName) {
+            _ = try draft.buildRequests()
+        }
     }
 
     @Test("Split Archive presets and custom volume sizes validate accurately")
@@ -199,24 +212,30 @@ struct CompressionDraftTests {
             Issue.record("Expected completed outcome for expanded requests")
         }
 
-        // Verify cancellation mid-batch returns .cancelled cleanly
+        // Verify external Task.cancel() mid-batch returns .cancelled cleanly
         let cancelRunner = BatchOperationRunner()
+        let secondStarted = AsyncStream<Void>.makeStream()
         let cancelTask = Task { @MainActor in
             await cancelRunner.run(
                 items: requests,
                 itemLabel: { "\($0.archiveName).\($0.format.fileExtension)" }
             ) { req, _ in
                 if req.archiveName == "two" {
-                    throw CancellationError()
+                    secondStarted.continuation.yield()
+                    try await Task.sleep(for: .seconds(10))
                 }
                 return req.outputURL
             }
+        }
+        for await _ in secondStarted.stream {
+            cancelTask.cancel()
+            break
         }
         let cancelledOutcome = await cancelTask.value
         if case .cancelled = cancelledOutcome {
             #expect(true)
         } else {
-            Issue.record("Expected cancelled outcome when a request throws CancellationError")
+            Issue.record("Expected cancelled outcome when task is cancelled externally")
         }
     }
 }

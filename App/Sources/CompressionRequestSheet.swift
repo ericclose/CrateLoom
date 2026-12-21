@@ -26,7 +26,7 @@ struct CompressionRequestSheet: View {
                 subtitle: sourceSummary
             ) {
                 StatusPillBadge(
-                    viewModel.draft.request.format.fileExtension.uppercased(),
+                    viewModel.draft.format.fileExtension.uppercased(),
                     color: CrateLoomTheme.brandPrimary,
                     isMonospaced: true
                 )
@@ -41,7 +41,7 @@ struct CompressionRequestSheet: View {
                 VStack(alignment: .leading, spacing: CrateLoomTheme.sectionSpacing) {
                     outputSettingsCard
 
-                    if !viewModel.draft.request.format.isSingleFileStream {
+                    if !viewModel.draft.isSingleFileStream {
                         filteringCard
                             .transition(.opacity.combined(with: .move(edge: .top)))
                     }
@@ -51,7 +51,7 @@ struct CompressionRequestSheet: View {
                             .transition(.opacity.combined(with: .move(edge: .top)))
                     }
 
-                    if viewModel.draft.request.format.supportsEncryption {
+                    if viewModel.draft.supportsEncryption {
                         encryptionCard
                             .transition(.opacity.combined(with: .move(edge: .top)))
                     }
@@ -62,7 +62,7 @@ struct CompressionRequestSheet: View {
                 }
                 .padding(.horizontal, CrateLoomTheme.windowPadding)
                 .padding(.vertical, 14)
-                .animation(.easeInOut(duration: 0.18), value: viewModel.draft.request.format)
+                .animation(.easeInOut(duration: 0.18), value: viewModel.draft.format)
                 .animation(.easeInOut(duration: 0.18), value: viewModel.draft.isEncryptionEnabled)
                 .animation(.easeInOut(duration: 0.18), value: viewModel.draft.splitPreset)
             }
@@ -92,7 +92,7 @@ struct CompressionRequestSheet: View {
                     }
                 }
 
-                if !viewModel.draft.isSeparateArchivesMode {
+                if !viewModel.draft.isEffectiveSeparateArchivesMode {
                     CardFieldRow("Archive Name") {
                         TextField(
                             "Archive Name",
@@ -314,7 +314,7 @@ struct CompressionRequestSheet: View {
                             .foregroundStyle(.red)
                     }
 
-                    if viewModel.draft.request.format.supportsHeaderEncryption {
+                    if viewModel.draft.supportsHeaderEncryption {
                         Toggle("Encrypt filenames (Header Encryption)", isOn: $viewModel.draft.encryptHeaders)
                             .toggleStyle(.checkbox)
                     }
@@ -332,7 +332,7 @@ struct CompressionRequestSheet: View {
             .buttonStyle(CapsuleSecondaryButtonStyle())
             .keyboardShortcut(.cancelAction)
 
-            Button(viewModel.draft.isSeparateArchivesMode
+            Button(viewModel.draft.isEffectiveSeparateArchivesMode
                    ? String(localized: "Create \(viewModel.draft.request.sources.count) Archives")
                    : String(localized: "Compress")) {
                 if let requests = viewModel.buildExecutionRequests() {

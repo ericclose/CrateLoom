@@ -89,7 +89,13 @@ public struct CompressionDraft: Sendable, Equatable {
         }
     }
 
-    public var customSplitValue: String = "200"
+    public var customSplitValue: String = "200" {
+        didSet {
+            if splitPreset == .custom && oldValue != customSplitValue {
+                recomputeUniqueNameIfNeeded()
+            }
+        }
+    }
     public var customSplitUnit: SplitVolumeUnit = .megabytes
 
     public var isEncryptionEnabled: Bool = false
@@ -111,6 +117,26 @@ public struct CompressionDraft: Sendable, Equatable {
 
     public var canUseSeparateArchivesMode: Bool {
         request.sources.count > 1
+    }
+
+    public var isEffectiveSeparateArchivesMode: Bool {
+        isSeparateArchivesMode && canUseSeparateArchivesMode
+    }
+
+    public var format: CompressionFormat {
+        request.format
+    }
+
+    public var isSingleFileStream: Bool {
+        request.format.isSingleFileStream
+    }
+
+    public var supportsEncryption: Bool {
+        request.format.supportsEncryption
+    }
+
+    public var supportsHeaderEncryption: Bool {
+        request.format.supportsHeaderEncryption
     }
 
     public var activeExclusionRules: [ExclusionRule] {
@@ -198,7 +224,7 @@ public struct CompressionDraft: Sendable, Equatable {
         snapshot.splitVolumeSize = resolvedSplitVolumeSize
         snapshot.exclusionRules = request.format.isSingleFileStream ? [] : activeExclusionRules
 
-        if isSeparateArchivesMode && canUseSeparateArchivesMode {
+        if isEffectiveSeparateArchivesMode {
             return try snapshot.expandIntoSeparateRequests()
         }
         return [snapshot]
@@ -208,7 +234,7 @@ public struct CompressionDraft: Sendable, Equatable {
         guard !request.sources.isEmpty else {
             return .emptySources
         }
-        if !isSeparateArchivesMode,
+        if !isEffectiveSeparateArchivesMode,
            request.archiveName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return .emptyArchiveName
         }
