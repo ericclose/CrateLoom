@@ -39,6 +39,28 @@ struct ArchiveBrowserView: View {
     }
 
     var body: some View {
+        browserWithObservers
+            .modifier(BrowserSheetsModifier(
+                viewModel: viewModel,
+                compressionSheetViewModel: $compressionSheetViewModel,
+                isShowingInfoSheet: $isShowingInfoSheet,
+                localInfoItem: $localInfoItem,
+                isShowingGoToFolder: $isShowingGoToFolder,
+                goToFolderSheet: AnyView(goToFolderSheet)
+            ))
+            .quickLookPreview($viewModel.previewURL)
+            .background(
+                WindowCloseGuard(
+                    isDocumentEdited: !viewModel.pendingModifiedEdits.isEmpty,
+                    hasUnappliedEdits: { !viewModel.pendingModifiedEdits.isEmpty },
+                    onUpdateAndClose: { await viewModel.writeBackAllPendingEdits() },
+                    onDiscard: { viewModel.closeSession() }
+                )
+            )
+            .frame(minWidth: 780, minHeight: 480)
+    }
+
+    private var browserShell: some View {
         NavigationSplitView {
             BrowserSidebarView(viewModel: viewModel, recentArchives: recentArchives)
                 .navigationSplitViewColumnWidth(min: 170, ideal: 200, max: 260)
@@ -105,130 +127,120 @@ struct ArchiveBrowserView: View {
                 .help("Toggle Inspector (⌥⌘I)")
             }
         }
-        .alert("Operation Failed", isPresented: Binding(
-            get: { viewModel.errorMessage != nil },
-            set: { if !$0 { viewModel.errorMessage = nil } }
-        )) {
-            Button("OK", role: .cancel) {
-                viewModel.errorMessage = nil
-            }
-        } message: {
-            Text(viewModel.errorMessage ?? "")
-        }
-        .confirmationDialog(
-            trashConfirmationTitle,
-            isPresented: Binding(
-                get: { !pendingTrashItems.isEmpty },
-                set: { if !$0 { pendingTrashItems = [] } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("Move to Trash", role: .destructive) {
-                let items = pendingTrashItems
-                pendingTrashItems = []
-                listingState.localSelection.subtract(items.map(\.id))
-                viewModel.trashLocalItems(items)
-            }
-            Button("Cancel", role: .cancel) {
-                pendingTrashItems = []
-            }
-        } message: {
-            Text("The selected item(s) will be moved to the Trash.")
-        }
-        .overlay {
-            if isDropTargeted {
-                let isEditableOpen = viewModel.contents?.isEditable == true
-                ModernDropOverlay(
-                    title: isEditableOpen
-                        ? String(localized: "Drop to Add to Archive")
-                        : String(localized: "Drop to Open Archive or Compress"),
-                    systemImage: isEditableOpen ? "plus.rectangle.on.folder" : "arrow.down.doc"
-                )
-            }
-        }
-        .alert("New Folder", isPresented: $isShowingNewFolderAlert) {
-            TextField("Folder Name", text: $newFolderName)
-            Button("Cancel", role: .cancel) {}
-            Button("Create") {
-                viewModel.createFolder(named: newFolderName, in: newFolderTargetDirectory)
-            }
-            .disabled(newFolderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
-        .alert(
-            "Rename Entry",
-            isPresented: Binding(
-                get: { renamingEntry != nil },
-                set: { if !$0 { renamingEntry = nil } }
-            )
-        ) {
-            TextField("New Name", text: $renameText)
-            Button("Cancel", role: .cancel) { renamingEntry = nil }
-            Button("Rename") {
-                if let target = renamingEntry {
-                    viewModel.renameEntry(at: target.path, to: renameText)
+    }
+
+    private var browserWithAlerts: some View {
+        browserShell
+            .alert("Operation Failed", isPresented: Binding(
+                get: { viewModel.errorMessage != nil },
+                set: { if !$0 { viewModel.errorMessage = nil } }
+            )) {
+                Button("OK", role: .cancel) {
+                    viewModel.errorMessage = nil
                 }
-                renamingEntry = nil
+            } message: {
+                Text(viewModel.errorMessage ?? "")
             }
-            .disabled(renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
-        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
-            handleDroppedProviders(providers)
-        }
-        .onAppear {
-            listingState.recompute(using: viewModel)
-        }
-        .onDisappear {
-            listingState.cancelPendingTasks()
-        }
-        .onChange(of: viewModel.searchFocusTrigger) { _, _ in
-            isSearchPresented = true
-        }
-        .onChange(of: viewModel.goToFolderTrigger) { _, _ in
-            goToFolderInput = viewModel.navigator.location.localDirectoryURL?.path
-                ?? viewModel.sessionStack.rootLayer?.session.archiveURL.deletingLastPathComponent().path
-                ?? viewModel.navigator.location.archiveURL?.deletingLastPathComponent().path
-                ?? viewModel.navigator.homeDirectory.path
-            goToFolderError = nil
-            isShowingGoToFolder = true
-        }
-        .onChange(of: listingState.localSortOrder) { _, _ in
-            listingState.recompute(using: viewModel)
-        }
-        .onChange(of: listingState.archiveSortOrder) { _, _ in
-            listingState.recompute(using: viewModel)
-        }
-        .onChange(of: viewModel.navigator.location) { _, _ in
-            listingState.handleLocationChange(using: viewModel)
-        }
-        .onChange(of: listingState.searchText) { _, newValue in
-            listingState.handleSearchTextChange(newValue, using: viewModel)
-        }
-        .onChange(of: viewModel.localItems) { _, _ in
-            listingState.recompute(using: viewModel)
-        }
-        .onChange(of: viewModel.contents) { oldContents, newContents in
-            if listingState.handleContentsChange(oldContents: oldContents, newContents: newContents, viewModel: viewModel) {
-                isShowingInfoSheet = false
+            .confirmationDialog(
+                trashConfirmationTitle,
+                isPresented: Binding(
+                    get: { !pendingTrashItems.isEmpty },
+                    set: { if !$0 { pendingTrashItems = [] } }
+                ),
+                titleVisibility: .visible
+            ) {
+                Button("Move to Trash", role: .destructive) {
+                    let items = pendingTrashItems
+                    pendingTrashItems = []
+                    listingState.localSelection.subtract(items.map(\.id))
+                    viewModel.trashLocalItems(items)
+                }
+                Button("Cancel", role: .cancel) {
+                    pendingTrashItems = []
+                }
+            } message: {
+                Text("The selected item(s) will be moved to the Trash.")
             }
-        }
-        .modifier(BrowserSheetsModifier(
-            viewModel: viewModel,
-            compressionSheetViewModel: $compressionSheetViewModel,
-            isShowingInfoSheet: $isShowingInfoSheet,
-            localInfoItem: $localInfoItem,
-            isShowingGoToFolder: $isShowingGoToFolder,
-            goToFolderSheet: AnyView(goToFolderSheet)
-        ))
-        .quickLookPreview($viewModel.previewURL)
-        .background(
-            WindowCloseGuard(
-                isDocumentEdited: !viewModel.pendingModifiedEdits.isEmpty,
-                hasUnappliedEdits: { !viewModel.pendingModifiedEdits.isEmpty },
-                onUpdateAndClose: { await viewModel.writeBackAllPendingEdits() },
-                onDiscard: { viewModel.closeSession() }
-            )
-        )
-        .frame(minWidth: 780, minHeight: 480)
+            .overlay {
+                if isDropTargeted {
+                    let isEditableOpen = viewModel.contents?.isEditable == true
+                    ModernDropOverlay(
+                        title: isEditableOpen
+                            ? String(localized: "Drop to Add to Archive")
+                            : String(localized: "Drop to Open Archive or Compress"),
+                        systemImage: isEditableOpen ? "plus.rectangle.on.folder" : "arrow.down.doc"
+                    )
+                }
+            }
+            .alert("New Folder", isPresented: $isShowingNewFolderAlert) {
+                TextField("Folder Name", text: $newFolderName)
+                Button("Cancel", role: .cancel) {}
+                Button("Create") {
+                    viewModel.createFolder(named: newFolderName, in: newFolderTargetDirectory)
+                }
+                .disabled(newFolderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .alert(
+                "Rename Entry",
+                isPresented: Binding(
+                    get: { renamingEntry != nil },
+                    set: { if !$0 { renamingEntry = nil } }
+                )
+            ) {
+                TextField("New Name", text: $renameText)
+                Button("Cancel", role: .cancel) { renamingEntry = nil }
+                Button("Rename") {
+                    if let target = renamingEntry {
+                        viewModel.renameEntry(at: target.path, to: renameText)
+                    }
+                    renamingEntry = nil
+                }
+                .disabled(renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+    }
+
+    private var browserWithObservers: some View {
+        browserWithAlerts
+            .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+                handleDroppedProviders(providers)
+            }
+            .onAppear {
+                listingState.recompute(using: viewModel)
+            }
+            .onDisappear {
+                listingState.cancelPendingTasks()
+            }
+            .onChange(of: viewModel.searchFocusTrigger) { _, _ in
+                isSearchPresented = true
+            }
+            .onChange(of: viewModel.goToFolderTrigger) { _, _ in
+                goToFolderInput = viewModel.navigator.location.localDirectoryURL?.path
+                    ?? viewModel.sessionStack.rootLayer?.session.archiveURL.deletingLastPathComponent().path
+                    ?? viewModel.navigator.location.archiveURL?.deletingLastPathComponent().path
+                    ?? viewModel.navigator.homeDirectory.path
+                goToFolderError = nil
+                isShowingGoToFolder = true
+            }
+            .onChange(of: listingState.localSortOrder) { _, _ in
+                listingState.recompute(using: viewModel)
+            }
+            .onChange(of: listingState.archiveSortOrder) { _, _ in
+                listingState.recompute(using: viewModel)
+            }
+            .onChange(of: viewModel.navigator.location) { _, _ in
+                listingState.handleLocationChange(using: viewModel)
+            }
+            .onChange(of: listingState.searchText) { _, newValue in
+                listingState.handleSearchTextChange(newValue, using: viewModel)
+            }
+            .onChange(of: viewModel.localItems) { _, _ in
+                listingState.recompute(using: viewModel)
+            }
+            .onChange(of: viewModel.contents) { oldContents, newContents in
+                if listingState.handleContentsChange(oldContents: oldContents, newContents: newContents, viewModel: viewModel) {
+                    isShowingInfoSheet = false
+                }
+            }
     }
 
     // MARK: - Detail Pane
