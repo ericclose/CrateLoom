@@ -4,38 +4,38 @@ This directory is the maintained source for verifying the user-facing behavior o
 
 ## Baseline preconditions
 
-- Build the latest Release bundle with `./scripts/package-dmg.sh` when source files changed.
-- Ensure no other `CrateLoom` process is running; macOS LaunchServices shares `crateloom://` URL routing by bundle ID.
-- Start a PID-tracked run with `.cursor/skills/verify-crateloom/scripts/verify-crateloom.sh launch --run-id "$RUN_ID"`.
-- Seed fixtures exist at `/tmp/crateloom-verify-$RUN_ID/fixtures/` (`alpha.txt`, `beta.txt`, `nested/readme.md`, `sample.zip`).
-- Run `.cursor/skills/verify-crateloom/scripts/verify-crateloom.sh doctor --run-id "$RUN_ID"` and require all checks to report `OK`.
-- Never drive an instance that was not started by this verification run.
+- Run on macOS 14.0+ (Apple Silicon `arm64`) with Xcode 16+, `xcodegen`, `zstd`, and `7zz` installed.
+- Set a unique `RUN_ID` (for example `export RUN_ID="verify-$(date +%Y%m%d-%H%M%S)"`).
+- Build the app and UI test runner once: `.cursor/skills/verify-crateloom/scripts/verify-crateloom.sh build --run-id "${RUN_ID}"`.
+- Run `.cursor/skills/verify-crateloom/scripts/verify-crateloom.sh doctor --run-id "${RUN_ID}"` and require `DOCTOR OK`.
+- Never drive two desktop UI scenarios concurrently; `verify-crateloom.sh` enforces `/tmp/crateloom-verify.lock`.
 
 ## Driving conventions
 
-- Start every recipe from the baseline state unless its preconditions say otherwise.
-- Drive Finder handoffs through `.cursor/skills/verify-crateloom/scripts/verify-crateloom.sh drive` rather than calling internal Swift methods.
-- Verify real filesystem side effects (created Archives, extracted files, byte equality, or `7zz t` integrity checks) alongside window presence and process health.
-- Run `evidence` before `cleanup`; `cleanup` deletes `/tmp/crateloom-verify-$RUN_ID/` and preserves `/tmp/crateloom-evidence-$RUN_ID/`.
+- Drive every desktop journey through `.cursor/skills/verify-crateloom/scripts/verify-crateloom.sh drive <scenario> --run-id "${RUN_ID}"`.
+- Address UI controls by `AccessibilityID` handles (from `App/Sources/AccessibilityIdentifiers.swift`) and real keyboard shortcuts (`Space`, `Return`, `⌥⌘I`), never raw screen coordinates.
+- Always run `.cursor/skills/verify-crateloom/scripts/verify-crateloom.sh cleanup --run-id "${RUN_ID}"` after finishing or failing a run. Cleanup removes `/tmp/crateloom-verify-${RUN_ID}-dd` and locks while preserving `build/verification/${RUN_ID}/`.
 
 ## Proof and skip reporting
 
-- Capture both the driven action and the resulting state (process liveness, window list/dimensions, and disk side effects).
-- Record the feature ID and entry point used in the `--name` argument to `evidence`.
-- If a path requires macOS UI permissions not available in a headless session (for example, Screen Recording for pixel screenshots or Finder right-click click-through), report the unmet precondition honestly rather than claiming that entry point was verified through another path.
+- Capture both the action state (sheet/prompt/menu) and the resulting state (updated browser, unlocked Archive, or file written on disk).
+- Desktop UI proof includes PNG screenshots in `build/verification/${RUN_ID}/screenshots/`, the `.xcresult` bundle, and the scenario log.
+- Mutation proof (compression, conversion, bookmark pinning) verifies the resulting filesystem artifact or persisted state.
+- Report any unreachable entry point (such as macOS Finder Sync right-click extension menus requiring System Settings approval) with the exact unmet precondition rather than claiming it was verified through another path.
 
 ## Feature entry contract
 
-Each feature file starts with an H1 title and one paragraph describing the user-visible behavior, followed by exactly four H2 sections in this order:
+Each feature file starts with an H1 title and one paragraph describing the user-visible behavior. It then uses exactly four H2 sections in this order:
 
-1. `Sub-features` lists short IDs with one line per behavior.
+1. `Sub-features` lists short IDs with one line for each behavior.
 2. `How to get to it (user POV)` lists every user entry point.
-3. `Driving it with verify-crateloom` starts with `Preconditions:` and pairs each user action with an exact command and observable result.
+3. `Driving it with verify-crateloom` starts with `Preconditions:` and uses labeled bullets pairing each action with its exact command and observable result.
 4. `Gotchas` lists traps that can waste or invalidate a verification run.
 
 ## Features
 
-- [Compress and Quick Compress](./compress-and-quick-compress.md) covers `Compress with Options…`, `Quick Compression`, multi-format creation, Split Archives, and Separate Archives Mode.
-- [Extract, Integrity Test, and Checksum](./extract-and-integrity.md) covers `Extract Here`, `Extract to Folder`, `Archive Integrity Test`, and `Checksum` standalone windows.
-- [Unified File Browser and Search](./unified-browser-and-search.md) covers `~` startup, sidebar shortcuts, local-to-Archive drill-down, `⌘↑` step-up, and `⌘F` recursive Archive search / local folder filter.
-- [Quick Look and Release Packaging](./quick-look-and-packaging.md) covers `CrateLoomQuickLook.appex`, `CrateLoomFinderExtension.appex`, bundled `7zz`/`zstd`, and DMG release verification.
+- [Local browsing and Sidebar Bookmarks](./local-browsing.md) covers local directory browsing, List/Icons switching, the floating Action Dock, and pinning Sidebar Bookmarks.
+- [Compression and Exclusion Rules](./compression.md) covers the Compression Request sheet, Exclusion Rules disclosure, compression execution, and on-disk Archive verification.
+- [Archive browsing, Inspector, Preview Guard, and Encryption](./archive-browsing.md) covers opening Archives, List/Icons views, the Inspector Pane, in-Archive search, binary Quick Info guard, and encrypted `.7z` unlock.
+- [Archive Conversion](./archive-conversion.md) covers batch Archive Conversion configuration, execution, and collision-safe output verification.
+- [Settings and Onboarding Wizard](./settings-and-onboarding.md) covers all Settings sections, appearance/language controls, extension SVG setup guides, Preview Cache clearing, and first-launch onboarding progression.

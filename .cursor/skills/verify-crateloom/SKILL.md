@@ -1,110 +1,103 @@
 ---
 name: verify-crateloom
-description: "Verify CrateLoom's native macOS desktop app, standalone Finder handoff windows, Unified File Browser, bundled 7zz/zstd helpers, and embedded Finder/Quick Look extensions by building, launching a PID-tracked instance, driving real crateloom:// actions, capturing evidence, and cleaning up scratch state."
+description: "Verify CrateLoom macOS desktop app behavior end-to-end by building the app, checking readiness, driving real XCUITest user journeys, and capturing PNG + xcresult + filesystem evidence. Use when proving UI changes, reproducing desktop regressions, or validating releases on macOS."
 ---
 
 # Verify CrateLoom
 
-Drive the real built macOS `dist/CrateLoom.app` bundle the way a user does (direct launch, `crateloom://` Finder handoff URLs, bundled `7zz`/`zstd` helpers, and embedded `.appex` plugins) and capture verifiable evidence before cleaning up.
+Drive the real `CrateLoom.app` macOS desktop UI (SwiftUI + AppKit, embedded Finder Sync & Quick Look extensions) through its `XCUITest` harness (`CrateLoomUITests/CrateLoomE2ETests`) and capture durable visual + filesystem proof.
 
-Read the feature map index at [`features/README.md`](./features/README.md) before driving a feature.
+Read [`features/README.md`](features/README.md) first to pick the exact feature journey to verify.
 
-## Isolation constraint
+## Isolation
 
-macOS LaunchServices routes `crateloom://` URLs by bundle identifier (`com.crateloom.app`). **Two instances cannot safely share URL handoffs side-by-side.** The helper refuses to launch if another `CrateLoom` process is already running; never double-drive a user's live session.
+macOS UI automation drives the active desktop window session (keyboard focus, clicks, `com.crateloom.app` `UserDefaults`). **Do not run two `verify-crateloom` desktop drives concurrently.** If another `CrateLoom` verification run is active, wait for it to finish rather than double-driving the desktop. Each run isolates its Xcode DerivedData under `/tmp/crateloom-verify-<run-id>-dd` and its proof artifacts under `build/verification/<run-id>/`.
 
 ## Launch
 
-1. Ensure the Release bundle and DMG are freshly built and verified (only required when sources changed since the last build):
-   ```bash
-   ./scripts/package-dmg.sh
-   ```
-2. Choose a unique run ID and launch a PID-tracked instance with isolated scratch fixtures (`/tmp/crateloom-verify-<id>/`) and a separate evidence directory (`/tmp/crateloom-evidence-<id>/`):
-   ```bash
-   RUN_ID="run-$(date +%s)"
-   .cursor/skills/verify-crateloom/scripts/verify-crateloom.sh launch --run-id "${RUN_ID}"
-   ```
-   **Ready signal:** stdout prints `LAUNCHED pid=<pid> scratch=... evidence=...` after the binary stays alive past cold-start initialization and seeded fixtures (`alpha.txt`, `beta.txt`, `nested/readme.md`, `sample.zip`) exist in `/tmp/crateloom-verify-${RUN_ID}/fixtures/`.
+Build `CrateLoom.app` (including bundled `7zz` and `zstd` helpers and embedded `CrateLoomFinderExtension.appex` + `CrateLoomQuickLook.appex`) and the `CrateLoomUITests` runner once per run ID:
+
+```bash
+export RUN_ID="verify-$(date +%Y%m%d-%H%M%S)"
+.cursor/skills/verify-crateloom/scripts/verify-crateloom.sh build --run-id "${RUN_ID}"
+```
+
+Ready means:
+- `build` exits `0` and prints `READY: ...CrateLoom.app`.
+- `CrateLoom.app/Contents/Helpers/7zz`, `CrateLoom.app/Contents/Helpers/zstd`, `Contents/PlugIns/CrateLoomFinderExtension.appex`, and `Contents/PlugIns/CrateLoomQuickLook.appex` all exist in the built bundle.
+- Because `CrateLoom.app` is a desktop app (not a long-lived server), each `drive` command launches a fresh `CrateLoom.app` instance via `XCTest` with `--uitesting` flags against a fresh temporary fixture directory and terminates it when the scenario finishes.
 
 ## Doctor
 
-Run this read-only check before driving any feature or whenever behavior looks off:
+Run this read-only preflight check before driving or whenever a run behaves unexpectedly:
 
 ```bash
 .cursor/skills/verify-crateloom/scripts/verify-crateloom.sh doctor --run-id "${RUN_ID}"
 ```
 
-It verifies:
-- `dist/CrateLoom.app` exists.
-- Bundled `Contents/Helpers/7zz` and `Contents/Helpers/zstd` are executable.
-- Both `CrateLoomFinderExtension.appex` and `CrateLoomQuickLook.appex` are present and pass `codesign --verify --strict`.
-- The exact PID recorded in `/tmp/crateloom-verify-${RUN_ID}/app.pid` is alive and running `dist/CrateLoom.app/Contents/MacOS/CrateLoom`.
+`doctor` verifies without modifying state:
+1. Host is macOS `arm64` with `xcodebuild`, `xcodegen`, `xcrun`, and a `7zz` binary available.
+2. The built `CrateLoom.app` and `CrateLoomUITests-Runner.app` exist in `/tmp/crateloom-verify-${RUN_ID}-dd`.
+3. Both bundled helpers (`7zz`, `zstd`) and both app extensions (`CrateLoomFinderExtension.appex`, `CrateLoomQuickLook.appex`) are present and executable inside `CrateLoom.app`.
+4. No conflicting `verify-crateloom` lock file is held by another run.
 
 ## Drive
 
-Drive real user entry points via `verify-crateloom.sh drive` (which dispatches real `crateloom://` handoff URLs through `open -a dist/CrateLoom.app` and verifies the tracked PID stays alive without crashing):
+Run any mapped scenario from `CrateLoomUITests/CrateLoomE2ETests` using the built bundle (no rebuild):
 
-- **Compress with Options (multi-item):**
-  ```bash
-  .cursor/skills/verify-crateloom/scripts/verify-crateloom.sh drive --run-id "${RUN_ID}" \
-    --action compress \
-    --path "/tmp/crateloom-verify-${RUN_ID}/fixtures/alpha.txt" \
-    --path "/tmp/crateloom-verify-${RUN_ID}/fixtures/beta.txt"
-  ```
-- **Quick Compression (`.zip` or `.7z`):**
-  ```bash
-  .cursor/skills/verify-crateloom/scripts/verify-crateloom.sh drive --run-id "${RUN_ID}" \
-    --action quick-compress --format zip \
-    --path "/tmp/crateloom-verify-${RUN_ID}/fixtures/alpha.txt"
-  ```
-- **Smart Extraction (`extract-here`) / Forced-Folder (`extract-to-folder`):**
-  ```bash
-  .cursor/skills/verify-crateloom/scripts/verify-crateloom.sh drive --run-id "${RUN_ID}" \
-    --action extract-here \
-    --path "/tmp/crateloom-verify-${RUN_ID}/fixtures/sample.zip"
-  ```
-- **Archive Integrity Test (`test`) / Checksum (`checksum`):**
-  ```bash
-  .cursor/skills/verify-crateloom/scripts/verify-crateloom.sh drive --run-id "${RUN_ID}" \
-    --action checksum --algorithm all \
-    --path "/tmp/crateloom-verify-${RUN_ID}/fixtures/alpha.txt" \
-    --path "/tmp/crateloom-verify-${RUN_ID}/fixtures/beta.txt"
-  ```
-- **Core engine & domain seam tests (sandbox-safe):**
-  ```bash
-  CLANG_MODULE_CACHE_PATH=/tmp/clang-module-cache swift test \
-    --package-path Packages/CrateLoomCore \
-    --scratch-path /tmp/crateloom-build \
-    --disable-sandbox --no-parallel
-  ```
+```bash
+.cursor/skills/verify-crateloom/scripts/verify-crateloom.sh drive <scenario> --run-id "${RUN_ID}"
+```
+
+Available scenarios (list via `verify-crateloom.sh list`):
+- `test01_LocalBrowsingAndSidebarBookmarks`
+- `test02_CompressionOptionsAndExclusionRules`
+- `test03_ArchiveBrowsingSearchAndInspectorPane`
+- `test04_SpacebarQuickLookAndBinaryQuickInfoCard`
+- `test05_EncryptedArchiveUnlock`
+- `test06_BatchArchiveConversion`
+- `test07_SidebarSettingsAndPreviewCache`
+- `test08_OnboardingWizardProgression`
+
+Stable accessibility handles (defined in `App/Sources/AccessibilityIdentifiers.swift`):
+- Browser: `LocalFilesTable`, `LocalFilesGrid`, `ArchiveEntriesTable`, `ArchiveEntriesGrid`, `BrowserViewModeSwitcher`, `SidebarList`, `InspectorPane`
+- Action Dock & HUD: `ActionDock`, `DockCompressButton`, `DockExtractAllButton`, `DockExtractSelectedButton`, `DockPreviewButton`, `DockTestButton`, `ProgressHUD`, `ProgressHUDCancelButton`
+- Sheets: `CompressSubmitButton`, `ConvertSubmitButton`, `ExclusionRulesToggle`, `ExtensionSetupGuideOpenSettingsButton`, `ExtensionSetupGuideDoneButton`
+- Settings & Onboarding: `SettingsSectionGeneral`, `SettingsSectionExtraction`, `SettingsSectionFinder`, `SettingsSectionPreviewCache`, `SettingsSectionAbout`, `SettingsAppearanceLight`, `SettingsAppearanceDark`, `SettingsAppearanceAutomatic`, `SettingsLanguagePicker`, `SettingsFileProviderHelpButton`, `SettingsQuickLookHelpButton`, `SettingsExternalStorageToggle`, `ClearPreviewCacheButton`, `OnboardingGetStartedButton`, `OnboardingNextButton`, `OnboardingFinishButton`, `OnboardingExternalStorageToggle`
+
+For non-UI core logic verification alongside desktop proof, run:
+
+```bash
+swift test --package-path Packages/CrateLoomCore --no-parallel
+```
 
 ## Evidence
 
-Capture evidence into `/tmp/crateloom-evidence-${RUN_ID}/` **before** running cleanup:
-
-```bash
-.cursor/skills/verify-crateloom/scripts/verify-crateloom.sh evidence \
-  --run-id "${RUN_ID}" \
-  --name "<feature-id>" \
-  --check-file "<expected-output-path>"
-```
+Proof artifacts are written to `build/verification/${RUN_ID}/` and **survive cleanup**:
+- `build/verification/${RUN_ID}/build.log` — full `build-for-testing` output.
+- `build/verification/${RUN_ID}/<scenario>.log` — full `test-without-building` transcript and exit status.
+- `build/verification/${RUN_ID}/<scenario>.xcresult` — Xcode result bundle with full UI test timeline and attachments.
+- `build/verification/${RUN_ID}/screenshots/*.png` — direct PNG screenshots captured before/after actions (plus exported `.xcresult` attachments under `screenshots/<scenario>/`).
 
 Proof standards:
-- Exercise the real `dist/CrateLoom.app` binary and real `crateloom://` URL handoffs (not test-only shortcuts).
-- Record both the driven action and the resulting state: live PID, window list/bounds (`CGWindowListCopyWindowInfo`), and filesystem side effects (e.g., created Archive verified with `dist/CrateLoom.app/Contents/Helpers/7zz t <archive>`, or extracted files matching source bytes).
-- For bundle/extension claims, include `./scripts/verify-release.sh` output.
+- Drive real user controls (`AccessibilityID` buttons, tables, keyboard shortcuts like `Space` / `⌥⌘I` / `Return`), never internal test-only state setters.
+- Capture both the action state (e.g., open sheet / password prompt / expanded rules) and the resulting state (e.g., unlocked table / created archive / navigated browser).
+- Verify filesystem side effects (for example, `CompressMe.zip` or `convert-me (2).zip` actually written on disk) in addition to visible UI state.
+- `--uitesting` launch flags only select the initial window/fixture directory and suppress the first-launch wizard unless `--uitesting-onboarding` is passed; all compression, extraction, encryption, and UI rendering run through the real production code paths and bundled `7zz`/`zstd` helpers.
 
 ## Cleanup
 
-Always tear down ONLY the PID started by this run (never `killall CrateLoom`):
+Tear down scratch state (DerivedData, lock file, and any PIDs started by this run) **without deleting `build/verification/${RUN_ID}/`**:
 
 ```bash
 .cursor/skills/verify-crateloom/scripts/verify-crateloom.sh cleanup --run-id "${RUN_ID}"
 ```
 
-Cleanup sends `SIGTERM` to `/tmp/crateloom-verify-${RUN_ID}/app.pid`, deletes `/tmp/crateloom-verify-${RUN_ID}/`, and **preserves** `/tmp/crateloom-evidence-${RUN_ID}/`. Confirm evidence files still exist in `/tmp/crateloom-evidence-${RUN_ID}/` after cleanup.
+Rules:
+- Never kill by process name (`killall CrateLoom` is forbidden); `cleanup` only terminates PIDs recorded by this run.
+- Always run `cleanup` even after a failed `build` or `drive` attempt so `/tmp/crateloom-verify-${RUN_ID}-dd` and locks are not left behind.
+- After `cleanup`, verify `ls -la build/verification/${RUN_ID}/screenshots/` still contains the captured proof PNGs.
 
 ## Helpers
 
-- [`scripts/verify-crateloom.sh`](./scripts/verify-crateloom.sh): executable harness (`launch`, `doctor`, `drive`, `evidence`, `cleanup`).
-- [`scripts/package-dmg.sh`](../../../../scripts/package-dmg.sh) and [`scripts/verify-release.sh`](../../../../scripts/verify-release.sh): Release build, ad-hoc/Developer ID signing, DMG packaging, and bundle/extension verification.
+- [`.cursor/skills/verify-crateloom/scripts/verify-crateloom.sh`](scripts/verify-crateloom.sh) — executable driver supporting `build`, `doctor`, `list`, `drive <scenario>`, and `cleanup`. All invocations are shown in the sections above.
