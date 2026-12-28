@@ -59,7 +59,7 @@ public typealias ConflictHandler = @Sendable (FileConflict) async -> ConflictDec
 public enum ConflictNameGenerator {
     public static func uniqueURL(for targetURL: URL) -> URL {
         let fm = FileManager.default
-        if !fm.fileExists(atPath: targetURL.path) {
+        if !ArchiveEngine.pathExistsOrSymlink(at: targetURL) {
             return targetURL
         }
 
@@ -68,16 +68,16 @@ public enum ConflictNameGenerator {
         let exists = fm.fileExists(atPath: targetURL.path, isDirectory: &isDir)
         let treatAsDirectory = (exists && isDir.boolValue) || targetURL.hasDirectoryPath
 
-        let ext = treatAsDirectory ? "" : targetURL.pathExtension
-        let stem = treatAsDirectory
-            ? targetURL.lastPathComponent
-            : (ext.isEmpty ? targetURL.lastPathComponent : targetURL.deletingPathExtension().lastPathComponent)
+        let (stem, ext) = ArchiveFormat.splitStemAndExtension(
+            from: targetURL.lastPathComponent,
+            isDirectory: treatAsDirectory
+        )
 
         var counter = 2
         while true {
-            let candidateName = ext.isEmpty ? "\(stem) (\(counter))" : "\(stem) (\(counter)).\(ext)"
+            let candidateName = ArchiveFormat.numberedFilename(stem: stem, ext: ext, counter: counter)
             let candidateURL = directory.appendingPathComponent(candidateName)
-            if !fm.fileExists(atPath: candidateURL.path) {
+            if !ArchiveEngine.pathExistsOrSymlink(at: candidateURL) {
                 return candidateURL
             }
             counter += 1

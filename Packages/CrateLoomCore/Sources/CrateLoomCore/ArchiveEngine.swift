@@ -72,14 +72,60 @@ public enum ArchiveFormat: String, Sendable, Equatable, CaseIterable {
             && !trimmed.contains("\0")
     }
 
+    private static let compoundSuffixes = [
+        ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst",
+        ".7z.001", ".zip.001", ".rar.001",
+    ]
+
+    private static let singleFileStreamSuffixes = [
+        ".zst", ".zstd", ".gz", ".gzip", ".bz2", ".bzip2", ".xz", ".lzma",
+    ]
+
+    /// Formats a collision-numbered filename while preserving `ext` (e.g. `"report (2).pdf"`).
+    public static func numberedFilename(stem: String, ext: String, counter: Int) -> String {
+        ext.isEmpty ? "\(stem) (\(counter))" : "\(stem) (\(counter)).\(ext)"
+    }
+
+    /// Splits a filename into `(stem, extensionWithoutLeadingDot)` while preserving compound
+    /// archive suffixes (such as `.tar.gz`, `.7z.001`, and wrapped single-file streams like
+    /// `report.pdf.zst`) and keeping dotfiles extensionless.
+    public static func splitStemAndExtension(
+        from filename: String,
+        isDirectory: Bool = false
+    ) -> (stem: String, ext: String) {
+        guard !isDirectory else { return (filename, "") }
+        let lower = filename.lowercased()
+        for suffix in compoundSuffixes where lower.hasSuffix(suffix) {
+            let stem = String(filename.dropLast(suffix.count))
+            guard !stem.isEmpty else { return (filename, "") }
+            let ext = String(filename.suffix(suffix.count - 1))
+            return (stem, ext)
+        }
+        for suffix in singleFileStreamSuffixes where lower.hasSuffix(suffix) {
+            let inner = String(filename.dropLast(suffix.count))
+            guard !inner.isEmpty else { return (filename, "") }
+            let outerExt = String(filename.suffix(suffix.count - 1))
+            let (innerStem, innerExt) = splitSimpleExtension(from: inner)
+            if !innerExt.isEmpty {
+                return (innerStem, "\(innerExt).\(outerExt)")
+            }
+            return (inner, outerExt)
+        }
+        return splitSimpleExtension(from: filename)
+    }
+
+    private static func splitSimpleExtension(from filename: String) -> (stem: String, ext: String) {
+        let ext = (filename as NSString).pathExtension
+        guard !ext.isEmpty else { return (filename, "") }
+        let stem = (filename as NSString).deletingPathExtension
+        guard !stem.isEmpty else { return (filename, "") }
+        return (stem, ext)
+    }
+
     public static func stripArchiveExtension(from filename: String) -> String {
         let lower = filename.lowercased()
-        let multiSuffixes = [
-            ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst",
-            ".7z.001", ".zip.001", ".rar.001",
-        ]
         let candidate: String
-        if let matched = multiSuffixes.first(where: { lower.hasSuffix($0) }) {
+        if let matched = compoundSuffixes.first(where: { lower.hasSuffix($0) }) {
             candidate = String(filename.dropLast(matched.count))
         } else {
             let stem = (filename as NSString).deletingPathExtension

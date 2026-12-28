@@ -338,20 +338,20 @@ extension ArchiveEngine {
         return (tracker, chunkHandler)
     }
 
-    private static func uniqueEntryName(
+    static func uniqueEntryName(
         baseName: String,
         in targetDirectory: String,
         existingPaths: Set<String>,
         isDirectory: Bool
     ) -> String {
-        let ext = isDirectory ? "" : (baseName as NSString).pathExtension
-        let stem = isDirectory || ext.isEmpty
-            ? baseName
-            : (baseName as NSString).deletingPathExtension
+        let (stem, ext) = ArchiveFormat.splitStemAndExtension(
+            from: baseName,
+            isDirectory: isDirectory
+        )
 
         var counter = 2
         while true {
-            let candidate = ext.isEmpty ? "\(stem) (\(counter))" : "\(stem) (\(counter)).\(ext)"
+            let candidate = ArchiveFormat.numberedFilename(stem: stem, ext: ext, counter: counter)
             let fullPath = targetDirectory.isEmpty ? candidate : "\(targetDirectory)/\(candidate)"
             if !existingPaths.contains(fullPath) {
                 return candidate

@@ -535,9 +535,13 @@ public struct CompressionRequest: Sendable, Equatable {
             return sanitized
         }
 
+        let (stem, innerExt) = format.isSingleFileStream
+            ? ArchiveFormat.splitStemAndExtension(from: sanitized, isDirectory: false)
+            : (sanitized, "")
+
         var counter = 2
         while true {
-            let candidate = "\(sanitized) (\(counter))"
+            let candidate = ArchiveFormat.numberedFilename(stem: stem, ext: innerExt, counter: counter)
             if isAvailable(candidate) {
                 return candidate
             }

@@ -158,6 +158,7 @@ struct ExpandedFormatsTests {
 
             let extracted = try await engine.extractAll(from: createdURL, to: extractDir)
             #expect(extracted.count == 1)
+            #expect(extracted[0].lastPathComponent == "backup.sql")
             let restored = try Data(contentsOf: extracted[0])
             #expect(restored == originalData)
 

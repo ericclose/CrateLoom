@@ -62,13 +62,7 @@ public struct CompressionDraft: Sendable, Equatable {
                 if !request.format.supportsSplitVolumes {
                     splitPreset = .off
                 }
-                if !hasCustomArchiveName {
-                    baseArchiveName = CompressionRequest.defaultBaseName(
-                        for: request.sources,
-                        format: request.format,
-                        destinationDirectory: request.destinationDirectory
-                    )
-                }
+                reconcileArchiveNameForFormatChange(from: oldValue.format, to: request.format)
             }
             if formatChanged || destChanged {
                 recomputeUniqueNameIfNeeded()
@@ -112,6 +106,7 @@ public struct CompressionDraft: Sendable, Equatable {
 
     private var baseArchiveName: String
     private var hasCustomArchiveName: Bool = false
+    private var autoAppendedSourceExtension: String?
 
     public init(request: CompressionRequest) {
         self.request = request
@@ -231,9 +226,11 @@ public struct CompressionDraft: Sendable, Equatable {
     }
 
     public mutating func updateArchiveName(_ newName: String) {
+        guard newName != request.archiveName else { return }
         request.archiveName = newName
         baseArchiveName = newName
         hasCustomArchiveName = true
+        autoAppendedSourceExtension = nil
     }
 
     public mutating func clearPasswords() {
@@ -292,7 +289,45 @@ public struct CompressionDraft: Sendable, Equatable {
         return nil
     }
 
+    private mutating func reconcileArchiveNameForFormatChange(
+        from oldFormat: CompressionFormat,
+        to newFormat: CompressionFormat
+    ) {
+        if !hasCustomArchiveName {
+            baseArchiveName = CompressionRequest.defaultBaseName(
+                for: request.sources,
+                format: newFormat,
+                destinationDirectory: request.destinationDirectory
+            )
+            autoAppendedSourceExtension = nil
+            return
+        }
+
+        guard request.sources.count == 1, let onlySource = request.sources.first else { return }
+        let trimmed = baseArchiveName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        let (_, sourceExt) = ArchiveFormat.splitStemAndExtension(
+            from: onlySource.lastPathComponent,
+            isDirectory: false
+        )
+        if !oldFormat.isSingleFileStream && newFormat.isSingleFileStream, !sourceExt.isEmpty {
+            if !trimmed.lowercased().hasSuffix(".\(sourceExt.lowercased())") {
+                baseArchiveName = "\(trimmed).\(sourceExt)"
+                autoAppendedSourceExtension = sourceExt
+            }
+        } else if oldFormat.isSingleFileStream && !newFormat.isSingleFileStream,
+                  let appendedExt = autoAppendedSourceExtension
+        {
+            if trimmed.lowercased().hasSuffix(".\(appendedExt.lowercased())") {
+                baseArchiveName = String(trimmed.dropLast(appendedExt.count + 1))
+            }
+            autoAppendedSourceExtension = nil
+        }
+    }
+
     private mutating func recomputeUniqueNameIfNeeded() {
+        guard !baseArchiveName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         let unique = CompressionRequest.uniqueArchiveName(
             base: baseArchiveName,
             format: request.format,

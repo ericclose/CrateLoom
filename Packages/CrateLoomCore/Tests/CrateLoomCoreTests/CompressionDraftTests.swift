@@ -171,13 +171,91 @@ struct CompressionDraftTests {
 
         let expanded = try draft.buildRequests()
         #expect(expanded.count == 2)
-        #expect(expanded[0].outputURL.lastPathComponent == "a.txt (2).gz")
+        #expect(expanded[0].outputURL.lastPathComponent == "a (2).txt.gz")
         #expect(expanded[1].outputURL.lastPathComponent == "b.txt.gz")
 
         // Turning Separate Archives Mode off reverts single-file stream format back to .zip
         draft.isSeparateArchivesMode = false
         #expect(draft.request.format == .zip)
         #expect(draft.canStart)
+    }
+
+    @Test("Single-file stream formats (.zst, .gz, .bz2, .xz) preserve file extension across format switches, edits, and collisions")
+    func singleFileStreamPreservesExtensionAcrossSwitchesAndCollisions() throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let report = dir.appendingPathComponent("report.pdf")
+        try Data("pdf".utf8).write(to: report)
+
+        for streamFormat in [CompressionFormat.zst, .gz, .bz2, .xz] {
+            // 1. No-op updateArchiveName (e.g. SwiftUI TextField commit) must not prevent switching .zip -> stream from adding .pdf
+            var draft = try CompressionDraft(request: CompressionRequest.makeDefault(for: [report]))
+            #expect(draft.request.archiveName == "report")
+            draft.updateArchiveName("report")
+            draft.request.format = streamFormat
+            #expect(draft.request.archiveName == "report.pdf")
+            #expect(draft.request.outputURL.lastPathComponent == "report.pdf.\(streamFormat.fileExtension)")
+
+            // 2. Customizing name in .zip then switching to stream preserves .pdf; switching back to .zip strips auto-appended .pdf
+            var customDraft = try CompressionDraft(request: CompressionRequest.makeDefault(for: [report]))
+            customDraft.updateArchiveName("quarterly ")
+            customDraft.request.format = streamFormat
+            #expect(customDraft.request.archiveName == "quarterly.pdf")
+            #expect(customDraft.request.outputURL.lastPathComponent == "quarterly.pdf.\(streamFormat.fileExtension)")
+            customDraft.request.format = .zip
+            #expect(customDraft.request.archiveName == "quarterly")
+            #expect(customDraft.request.outputURL.lastPathComponent == "quarterly.zip")
+
+            // 3. Clearing the name then switching to stream must remain invalid (never become ".pdf.<ext>")
+            var emptyDraft = try CompressionDraft(request: CompressionRequest.makeDefault(for: [report]))
+            emptyDraft.updateArchiveName("   ")
+            emptyDraft.request.format = streamFormat
+            #expect(!emptyDraft.canStart)
+            #expect(throws: CompressionDraftError.emptyArchiveName) {
+                _ = try emptyDraft.buildRequests()
+            }
+        }
+
+        // 4. Collision numbering for single-file streams inserts (2) before the inner extension
+        let existingZst = dir.appendingPathComponent("report.pdf.zst")
+        try Data("existing".utf8).write(to: existingZst)
+        let unique = CompressionRequest.uniqueArchiveName(base: "report.pdf", format: .zst, in: dir)
+        #expect(unique == "report (2).pdf")
+        #expect(CompressionRequest.archiveURL(name: unique, format: .zst, in: dir).lastPathComponent == "report (2).pdf.zst")
+
+        // 5. ConflictNameGenerator & ArchiveEngine.uniqueEntryName preserve compound suffixes, wrapped single-file streams, dotfiles, and dangling symlinks
+        let uniqueStreamConflict = ConflictNameGenerator.uniqueURL(for: existingZst)
+        #expect(uniqueStreamConflict.lastPathComponent == "report (2).pdf.zst")
+
+        let tarGz = dir.appendingPathComponent("backup.tar.gz")
+        try Data("tgz".utf8).write(to: tarGz)
+        let uniqueTarGz = ConflictNameGenerator.uniqueURL(for: tarGz)
+        #expect(uniqueTarGz.lastPathComponent == "backup (2).tar.gz")
+        #expect(ArchiveFormat.detect(from: uniqueTarGz) == .tarGz)
+
+        let dangling = dir.appendingPathComponent("dangling.txt")
+        try FileManager.default.createSymbolicLink(atPath: dangling.path, withDestinationPath: "/nonexistent/target")
+        let uniqueDangling = ConflictNameGenerator.uniqueURL(for: dangling)
+        #expect(uniqueDangling.lastPathComponent == "dangling (2).txt")
+
+        let dotfileSplit = ArchiveFormat.splitStemAndExtension(from: ".tar.gz", isDirectory: false)
+        #expect(dotfileSplit.stem == ".tar.gz" && dotfileSplit.ext.isEmpty)
+
+        let uniqueEntryTarGz = ArchiveEngine.uniqueEntryName(
+            baseName: "backup.tar.gz",
+            in: "nested",
+            existingPaths: ["nested/backup.tar.gz"],
+            isDirectory: false
+        )
+        #expect(uniqueEntryTarGz == "backup (2).tar.gz")
+        let uniqueEntryZst = ArchiveEngine.uniqueEntryName(
+            baseName: "report.pdf.zst",
+            in: "",
+            existingPaths: ["report.pdf.zst"],
+            isDirectory: false
+        )
+        #expect(uniqueEntryZst == "report (2).pdf.zst")
     }
 
     @Test("BatchOperationRunner executes expanded CompressionDraft requests and handles cancellation")

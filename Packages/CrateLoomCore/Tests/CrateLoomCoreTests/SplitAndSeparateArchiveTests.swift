@@ -114,7 +114,7 @@ struct SplitAndSeparateArchiveTests {
             format: .zst
         )
         let expandedZst = try validZstBatch.expandIntoSeparateRequests()
-        #expect(expandedZst.map(\.outputURL.lastPathComponent) == ["report.txt.zst", "report.txt (2).zst"])
+        #expect(expandedZst.map(\.outputURL.lastPathComponent) == ["report.txt.zst", "report (2).txt.zst"])
 
         let invalidZstBatch = CompressionRequest(
             sources: [fileA, folderC],
